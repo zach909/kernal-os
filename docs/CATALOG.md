@@ -355,3 +355,936 @@ The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in 
 | `system-info` | System Information and Diagnostics | `service:system` | `doctor`, `firmware` | Which kernel protections this machine has, whether this is the KOS kernel, firmware control and the firmware plan. Replaces `kos doctor` and `kos firmware`. It reports only what KOS checks; it is not a hardware inventory. |
 | `software-updates` | Software Updates | `service:packages` | `install`, `update`, `remove`, `permit`, `list` | Installed apps with their run permits: install, update, remove, permit and revoke. Each scans first, then asks your password. Replaces `kos install`, `update`, `remove`, `permit`, `list`. Apps only: there is no OS update, and `kos update all` is not here. |
 | `firewall` | Firewall Management | `service:firewall` | - | Rules that let one app make one kind of connection to one typed-out address and port; everything else is blocked by the KOS kernel. The OS's own connections and connections from outside the sandbox are not covered yet, and a change reaches an app the next time it is opened. |
+
+General File Viewer
+File Manager
+File Explorer
+Text File Viewer
+Plain Text Editor
+Rich Text Editor
+Document Viewer
+Word Processor
+PDF Viewer
+PDF Editor
+Spreadsheet Viewer
+Spreadsheet Editor
+Presentation Viewer
+Presentation Editor
+Ebook Reader
+EPUB Reader
+MOBI Reader
+Comic Book Reader
+Markdown Viewer
+Markdown Editor
+HTML Viewer
+XML Viewer
+JSON Viewer
+CSV Viewer
+TSV Viewer
+Code Editor
+Source Code Viewer
+Programming IDE
+Terminal Emulator
+Log File Viewer
+Configuration File Editor
+Database Viewer
+Database Editor
+SQL Editor
+Data File Viewer
+Binary File Viewer
+Hexadecimal Editor
+Image Viewer
+Image Editor
+Photo Viewer
+Photo Editor
+Vector Graphics Viewer
+Vector Graphics Editor
+Drawing Viewer
+Diagram Viewer
+Diagram Editor
+Screenshot Viewer
+RAW Image Viewer
+GIF Viewer
+SVG Viewer
+Audio Player
+Music Player
+Sound File Editor
+Audio Waveform Viewer
+Audio Recording Editor
+Video Player
+Video Editor
+Video Converter
+Subtitle Viewer
+Subtitle Editor
+Media Metadata Viewer
+3D Model Viewer
+3D Model Editor
+CAD File Viewer
+CAD Editor
+Architectural Drawing Viewer
+Technical Drawing Viewer
+Animation Viewer
+Animation Editor
+Game Asset Viewer
+Font Viewer
+Font Manager
+Font Editor
+Archive Viewer
+Archive Extractor
+Archive Creator
+Compressed File Manager
+Disk Image Viewer
+Disk Image Mounter
+Virtual Disk Manager
+ISO File Viewer
+Email Viewer
+Email Archive Viewer
+Calendar File Viewer
+Contact File Viewer
+vCard Viewer
+Map File Viewer
+GIS File Viewer
+GPS Track Viewer
+Scientific Data Viewer
+Mathematical File Viewer
+Statistical Data Viewer
+Electronic Circuit Viewer
+PCB Design Viewer
+Presentation Notes Viewer
+Digital Signature Viewer
+Certificate Viewer
+Metadata Editor
+File Comparison Viewer
+File Difference Editor
+File Recovery Tool
+File Conversion Tool
+File Preview Tool
+File Search Tool
+Document Scanner
+OCR Document Reader
+OCR Text Extractor
+Digital Book Manager
+Reference Document Viewer
+Mind Map Viewer
+Flowchart Viewer
+Project File Viewer
+Project Planning File Editor
+Diagram Export Viewer
+Web Archive Viewer
+Offline Website Viewer
+RSS Feed Reader
+Podcast Player
+Streaming Media Player
+Virtual Machine File Viewer
+Container File Viewer
+Package File Viewer
+Installer Package Viewer
+Executable File Inspector
+System File Viewer
+Backup File Viewer
+Encrypted File Viewer
+Password-Protected Document Viewer
+Digital Notebook
+Handwriting Viewer
+Handwriting Editor
+General File Viewer
+File Manager
+File Explorer
+Text File Viewer
+Plain Text Editor
+Rich Text Editor
+Document Viewer
+Word Processor
+PDF Viewer
+PDF Editor
+Spreadsheet Viewer
+Spreadsheet Editor
+Presentation Viewer
+Presentation Editor
+Ebook Reader
+EPUB Reader
+MOBI Reader
+Comic Book Reader
+Markdown Viewer
+Markdown Editor
+HTML Viewer
+XML Viewer
+JSON Viewer
+CSV Viewer
+TSV Viewer
+Code Editor
+Source Code Viewer
+Programming IDE
+Terminal Emulator
+Log File Viewer
+Configuration File Editor
+Database Viewer
+Database Editor
+SQL Editor
+Data File Viewer
+Binary File Viewer
+Hexadecimal Editor
+Image Viewer
+Image Editor
+Photo Viewer
+Photo Editor
+Vector Graphics Viewer
+Vector Graphics Editor
+Drawing Viewer
+Diagram Viewer
+Diagram Editor
+Screenshot Viewer
+RAW Image Viewer
+GIF Viewer
+SVG Viewer
+Audio Player
+Music Player
+Sound File Editor
+Audio Waveform Viewer
+Audio Recording Editor
+Video Player
+Video Editor
+Video Converter
+Subtitle Viewer
+Subtitle Editor
+Media Metadata Viewer
+3D Model Viewer
+3D Model Editor
+CAD File Viewer
+CAD Editor
+Architectural Drawing Viewer
+Technical Drawing Viewer
+Animation Viewer
+Animation Editor
+Game Asset Viewer
+Font Viewer
+Font Manager
+Font Editor
+Archive Viewer
+Archive Extractor
+Archive Creator
+Compressed File Manager
+Disk Image Viewer
+Disk Image Mounter
+Virtual Disk Manager
+ISO File Viewer
+Email Viewer
+Email Archive Viewer
+Calendar File Viewer
+Contact File Viewer
+vCard Viewer
+Map File Viewer
+GIS File Viewer
+GPS Track Viewer
+Scientific Data Viewer
+Mathematical File Viewer
+Statistical Data Viewer
+Electronic Circuit Viewer
+PCB Design Viewer
+Presentation Notes Viewer
+Digital Signature Viewer
+Certificate Viewer
+Metadata Editor
+File Comparison Viewer
+File Difference Editor
+File Recovery Tool
+File Conversion Tool
+File Preview Tool
+File Search Tool
+Document Scanner
+OCR Document Reader
+OCR Text Extractor
+Digital Book Manager
+Reference Document Viewer
+Mind Map Viewer
+Flowchart Viewer
+Project File Viewer
+Project Planning File Editor
+Diagram Export Viewer
+Web Archive Viewer
+Offline Website Viewer
+RSS Feed Reader
+Podcast Player
+Streaming Media Player
+Virtual Machine File Viewer
+Container File Viewer
+Package File Viewer
+Installer Package Viewer
+Executable File Inspector
+System File Viewer
+Backup File Viewer
+Encrypted File Viewer
+Password-Protected Document Viewer
+Digital Notebook
+Handwriting Viewer
+Handwriting Editor
+DOCUMENT CREATION
+Word processing
+Spreadsheet creation
+Presentation creation
+Database management
+Note taking
+Document publishing
+PDF management
+Collaborative document editing
+
+COMMUNICATION
+Email management
+Video conferencing
+Voice calling
+Instant messaging
+Team communication
+Contact management
+Meeting scheduling
+Email marketing
+
+STORAGE AND FILE MANAGEMENT
+Cloud storage
+File synchronization
+File sharing
+Document management
+File backup
+Archive management
+Content management
+
+ORGANIZATION AND PRODUCTIVITY
+Calendar management
+Task management
+Project management
+Workflow management
+Team planning
+Appointment scheduling
+Resource scheduling
+Personal reminders
+Knowledge management
+
+DATA AND ANALYTICS
+Data analysis
+Business intelligence
+Data visualization
+Reporting
+Data collection
+Survey creation
+Form building
+Data processing
+
+DESIGN AND MEDIA
+Graphic design
+Video editing
+Video recording
+Digital illustration
+Image editing
+Digital publishing
+Screen recording
+Whiteboarding
+Diagram creation
+
+AUTOMATION AND DEVELOPMENT
+Application development
+Low-code development
+No-code development
+Workflow automation
+Script development
+Database application development
+Website creation
+API integration
+
+ARTIFICIAL INTELLIGENCE
+AI assistant
+AI research assistant
+AI writing assistant
+AI data analysis
+AI document assistance
+AI meeting assistance
+AI content generation
+
+SECURITY AND ADMINISTRATION
+User administration
+Device management
+Identity management
+Access control
+Endpoint protection
+Threat detection
+Data loss prevention
+Compliance management
+Security monitoring
+Information governance
+
+BUSINESS MANAGEMENT
+Customer relationship management
+Business process management
+Employee management
+Business scheduling
+Business analytics
+Team collaboration
+Internal communications
+Business reporting
+Word processing
+Spreadsheet management
+Presentation creation
+Email management
+Calendar management
+Cloud storage
+File synchronization
+Note taking
+Task management
+Project management
+Database management
+Form creation
+Survey creation
+Video conferencing
+Team messaging
+Document collaboration
+Whiteboarding
+Diagram creation
+Website creation
+Intranet management
+Workflow automation
+Business intelligence
+Data visualization
+Video editing
+Graphic design
+Desktop publishing
+PDF management
+Digital signature management
+Contact management
+Appointment scheduling
+Online publishing
+Classroom management
+Learning management
+Password management
+AI assistance
+Meeting transcription
+Meeting recording
+File sharing
+Knowledge management
+GENERAL DESKTOP APPLICATIONS
+
+PRODUCTIVITY
+- Word processing
+- Spreadsheet editor
+- Presentation creator
+- Plain text editor
+- Rich text editor
+- Document viewer
+- PDF viewer
+- Document scanner
+- Notes and notepad
+- Sticky notes
+- Task manager
+- To-do lists
+- Calendar
+- Contacts
+- Email client
+- Personal information manager
+- Calculator
+- Dictionary
+- Reference library
+- Desktop publishing
+
+INTERNET AND COMMUNICATION
+- Internet browser
+- Email and messaging
+- Video calling
+- Voice calling
+- Contact synchronization
+- Device synchronization
+- Wireless file transfer
+- Network sharing
+- Remote desktop access
+- Screen sharing
+- Online account management
+- Application marketplace
+
+MEDIA AND ENTERTAINMENT
+- Photo viewer
+- Photo library manager
+- Image editor
+- Video player
+- Video editor
+- Audio player
+- Audio recorder
+- Voice recorder
+- Music library manager
+- Podcast player
+- Television and video streaming
+- Movie player
+- Webcam application
+- Photo booth
+- Music creation studio
+- Media file converter
+- Disc player
+
+CREATIVE APPLICATIONS
+- Digital drawing
+- Image creation
+- Video production
+- Audio production
+- Music composition
+- Graphic design
+- Color management
+- Font management
+- Presentation design
+- Freeform drawing canvas
+- Mathematical graphing
+
+SYSTEM MANAGEMENT
+- System settings
+- File manager
+- Application manager
+- Device manager
+- Storage management
+- Disk management
+- Disk partitioning
+- Backup and recovery
+- System migration
+- System information
+- Activity monitor
+- Process monitor
+- Resource monitor
+- Network monitor
+- Software updates
+- Printer management
+- Bluetooth management
+- Wireless network management
+- Power management
+- User account management
+- Security center
+- Firewall management
+- Password manager
+- Credential manager
+
+DEVELOPMENT AND AUTOMATION
+- Command-line terminal
+- Script editor
+- Task automation
+- Workflow automation
+- Application installer
+- Package management
+- System configuration tools
+- Developer utilities
+- Mathematical equation editor
+- Programming calculator
+
+SCREEN AND ACCESSIBILITY
+- Screenshot capture
+- Screen recording
+- Screen magnification
+- Screen reader
+- Voice control
+- Speech recognition
+- Text-to-speech
+- Accessibility settings
+- Color identification
+- Display calibration
+- Screen time management
+- Focus management
+
+ORGANIZATION AND PERSONAL MANAGEMENT
+- Reminders
+- Alarm clock
+- Stopwatch
+- Countdown timer
+- World clock
+- Weather
+- Maps
+- Navigation
+- Location services
+- News reader
+- Financial market tracker
+- Journal
+- Home device management
+- Game library
+- Chess
+- Casual games
+
+SUPPORT AND MAINTENANCE
+- Help center
+- Troubleshooting
+- Feedback submission
+- Remote assistance
+- System diagnostics
+- Error reporting
+- System logs
+- Console
+- Device configuration
+- File recovery
+- Data transfer
+- Migration assistant
+- Print queue management
+
+ADDITIONAL SYSTEM UTILITIES
+- Font installer
+- Audio device configuration
+- MIDI configuration
+- Color profile management
+- Digital color measurement
+- Directory services management
+- Bluetooth file exchange
+- Wireless device configuration
+- Optical disc utilities
+- Voice accessibility configuration
+- Window management
+- Desktop workspace management
+- Application shortcuts
+- File indexing
+- Search utility
+Apps 
+NEURAL INTERFACE APPLICATIONS
+
+CORE APPLICATIONS
+- Neural Signal Monitor
+- Neural Signal Processor
+- Intent Recognition
+- Thought-to-Text
+- Speech Interface
+- Neural Keyboard
+- Neural Mouse
+- Neural Navigation
+- Motor Control
+- Prosthetic Control
+- Sensory Feedback
+- Neurofeedback
+- Memory Assistance
+- Attention Monitor
+- Sleep Monitor
+- Environmental Control
+- Mobility Control
+- Rehabilitation Training
+- Neural Learning
+- Adaptive Calibration
+- Neural Communication
+- Visual Interface
+- Audio Interface
+- Haptic Interface
+- Neural Gaming
+- Creative Interface
+- Cognitive Training
+- Neural Analytics
+- Signal Diagnostics
+- Neural Security
+- Device Integration
+- Neural Data Manager
+- Real-Time Translation
+- Feedback Controller
+- Neural Research Laboratory
+
+SYSTEM APPLICATIONS
+- Neural Operating Environment
+- Application Launcher
+- Settings and Configuration
+- Permissions Manager
+- Profile Manager
+- Identity Management
+- Data Visualization
+- Event History
+- Device Management
+- Software Development Kit
+- Automation Engine
+- Accessibility Center
+- Privacy Manager
+- Diagnostics Center
+- Update Manager
+
+TECHNICAL SERVICES
+- Signal Acquisition
+- Signal Filtering
+- Feature Extraction
+- Neural Decoding
+- Intent Classification
+- Real-Time Processing
+- Feedback Generation
+- Device Communication
+- Neural Calibration
+- Data Encryption
+- Data Storage
+- Data Synchronization
+- Model Training
+- Model Evaluation
+- Pattern Recognition
+- Signal Reconstruction
+- Error Detection
+- Hardware Monitoring
+Make apps in store
+Search the internet for information.
+AI assistant for conversations, reasoning, research and content creation.
+Voice-controlled personal assistant.
+Browse the internet.
+Send, receive and organize emails.
+Manage schedules, appointments and events.
+Store and manage contacts.
+Store and organize files online.
+Create and edit documents.
+Create and edit spreadsheets.
+Create presentations.
+Create surveys, questionnaires and quizzes.
+Build websites.
+Create notes and lists.
+Manage tasks and to-do lists.
+Communicate through messages.
+Make video and audio calls.
+Manage classes, assignments and educational materials.
+Navigate and find locations.
+Explore a 3D representation of Earth.
+Explore locations through panoramic street imagery.
+Identify objects and extract information from images.
+Store, organize and edit photographs and videos.
+Capture photographs and videos.
+Send and receive text messages.
+Make and receive phone calls.
+Browse, organize and share files.
+Generate authentication codes.
+Store and manage passwords.
+Store payment cards, tickets and digital identification.
+Make digital payments.
+Control smart home devices.
+Manage children's devices and parental controls.
+Locate devices and personal belongings.
+Monitor and manage device usage.
+Translate languages and conversations.
+Discover and read news.
+Find and install applications.
+Discover and play games.
+Read digital books and audiobooks.
+Scan applications for security threats.
+Discover and watch television and movies.
+Watch, upload and share videos.
+Stream and discover music.
+Provide children with age-appropriate videos.
+Manage video channels and content.
+Edit and produce videos.
+Stream live television.
+Explore art, museums and cultural collections.
+Track physical activity and fitness.
+Share health and fitness data between applications.
+Track fitness, activity, sleep and health measurements.
+Make calls and send messages using a virtual phone number.
+Navigate using traffic and road information.
+Search and compare flights.
+Organize and research trips.
+Discover and compare products.
+Follow financial markets and stock information.
+Analyze search trends and public interest.
+Search academic research and scientific publications.
+Search and explore books.
+Create animations using geographic imagery.
+Remotely access computers.
+Type using a virtual keyboard.
+Enter text through handwriting.
+Convert speech into text and provide speech synthesis.
+Record, transcribe and search audio.
+Generate and edit images.
+Research and organize information using source-grounded AI.
+Create and publish blogs.
+Manage business listings.
+Create and manage advertisements.
+Analyze website and application activity.
+Monetize websites with advertisements.
+Monetize mobile applications.
+Manage website tracking tags.
+Monitor website search performance.
+Manage cloud infrastructure and services.
+Build and manage applications and backend services.
+Experiment with and build AI applications.
+Write and execute Python notebooks.
+Analyze satellite imagery and geographic data.
+Discover and use fonts.
+Run cloud-based command-line tools.
+Publish and manage mobile applications.
+Read and organize digital notebooks.
+Create collaborative workspaces and documents.
+Organize projects and team tasks.
+Create collaborative digital whiteboards.
+Manage websites, documents and organizational content.
+Create diagrams, flowcharts and technical drawings.
+Plan and manage projects.
+Create and manage relational databases.
+Create publications and page layouts.
+Create interactive presentations and web-based reports.
+Edit and produce videos.
+Create graphics, images and designs using AI.
+Capture screenshots and record screens.
+Connect and synchronize phones with computers.
+Provide remote computer assistance.
+Maintain and optimize computers.
+Protect devices against security threats.
+Manage family screen time and digital safety.
+Discover news, information and personalized content.
+Configure gaming accessories.
+Manage children's gaming activities.
+Access gaming tools and screen recording.
+Earn and redeem rewards through eligible activities.
+Play digital card games.
+Play digital Mahjong.
+Play Minesweeper puzzles.
+Solve Sudoku puzzles.
+Simulate aircraft and aviation.
+Explore, build and interact in a block-based world.
+Develop and debug software.
+Write, edit and debug code.
+Host, manage and collaborate on software projects.
+Manage Git repositories using a graphical interface.
+Manage cloud computing resources.
+Configure and manage cloud services.
+Manage and query databases.
+Analyze data and create interactive reports.
+Build business applications.
+Automate workflows and repetitive tasks.
+Automate desktop computer operations.
+Build business websites.
+Build and manage AI agents.
+Manage business operations and customer relationships.
+Manage sales activities and customers.
+Manage customer support operations.
+Manage business finances and operations.
+Manage computers and software deployments.
+Manage Windows servers and computers.
+Create and manage virtual machines.
+Monitor computer performance.
+Inspect system resource usage.
+View and modify system configuration databases.
+Browse and insert special characters.
+Read screen content aloud.
+Control a computer using voice commands.
+Convert spoken commands into computer actions.
+Configure accessibility features.
+Scan documents and extract text from images.
+Check spelling, grammar and writing clarity.
+Manage and share business videos.
+Manage appointments and reservations.
+Coordinate workplace locations and schedules.
+Communicate through organizational communities.
+Analyze work habits and productivity.
+Organize and access workplace learning.
+Access organizational information and resources.
+Manage email and messaging infrastructure.
+Manage organizational users and services.
+Manage identities and access permissions.
+Manage security alerts and protection.
+Manage data governance and compliance.
+Import and transform data.
+Build data models and calculations.
+Synchronize files between computers and cloud storage.
+Create computer installation media.
+Upgrade computer operating systems.
+Download and install system updates.
+Inspect graphics and audio hardware.
+Remove unnecessary files.
+Optimize storage drives.
+Configure system startup and services.
+Monitor and manage running applications.
+Browse and manage files and folders.
+Configure computer system settings.
+Monitor computer security status.
+Manage network access rules.
+Send faxes and scan documents.
+Manage printers and print services.
+Enlarge screen content.
+Create and edit three-dimensional models.
+View and inspect 3D models.
+Access compatible mixed-reality environments.
+Manage compatible mixed-reality devices.
+Put these apps in store for download 
+VR / AR SYSTEM APPLICATIONS
+
+1. Home Environment
+2. Virtual Desktop
+3. Application Library
+4. App Store
+5. Web Browser
+6. Settings
+7. File Manager
+8. Photo Gallery
+9. Video Player
+10. Music Player
+11. Media Library
+12. Camera
+13. Screen Recording
+14. Screenshot Tool
+15. Voice Assistant
+16. Voice Recorder
+17. Notifications
+18. Quick Settings
+19. User Profile
+20. Account Management
+21. Device Management
+22. Network Settings
+23. Wi-Fi Management
+24. Bluetooth Management
+25. Controller Configuration
+26. Hand Tracking
+27. Eye Tracking
+28. Face Tracking
+29. Spatial Tracking
+30. Guardian / Boundary Setup
+31. Room Calibration
+32. Floor Calibration
+33. Play Area Setup
+34. Movement Calibration
+35. Accessibility Settings
+36. Display Settings
+37. Audio Settings
+38. Microphone Settings
+39. Language Settings
+40. Privacy Settings
+41. Security Settings
+42. Permission Manager
+43. Storage Manager
+44. Battery Manager
+45. Device Update Manager
+46. Application Update Manager
+47. System Diagnostics
+48. Device Help
+49. Tutorials
+50. User Guide
+51. Remote Assistance
+52. Casting / Screen Sharing
+53. Wireless Streaming
+54. Virtual Keyboard
+55. Text Input
+56. Communication
+57. Video Calling
+58. Messaging
+59. Contacts
+60. Calendar
+61. Clock
+62. Timer
+63. Stopwatch
+64. Weather
+65. Calculator
+66. Notes
+67. Tasks
+68. Social Spaces
+69. Multiplayer Hub
+70. Avatar Customization
+71. Virtual Meeting Rooms
+72. Education Environment
+73. 3D Model Viewer
+74. Spatial Workspace
+75. Immersive Environments
+76. Meditation Environment
+77. Fitness Environment
+78. Exercise Tracking
+79. Travel Experiences
+80. Interactive Experiences
+81. 360-Degree Video Viewer
+82. 3D Video Viewer
+83. Mixed Reality Viewer
+84. Passthrough View
+85. Environment Customization
+86. Background Customization
+87. Sound Environment
+88. Device Pairing
+89. Controller Pairing
+90. Companion Device Connection
+91. Cloud Synchronization
+92. Backup and Restore
+93. Data Management
+94. Parental Controls
+95. Digital Wellbeing
+96. Usage Statistics
+97. Troubleshooting
+98. System Recovery
+99. Power Management
+100. System Information
+
