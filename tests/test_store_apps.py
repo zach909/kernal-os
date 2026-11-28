@@ -124,7 +124,9 @@ class TestWholeStore(unittest.TestCase):
             m = Manifest.parse((STORE / e["id"] / "manifest.json").read_bytes())
             asked[e["id"]] = set(m.permissions)
         want = {"notes": {"storage"}, "text-editor": {"storage"}, "journal": {"storage"}, "reminders": {"storage"},
-                "contacts": {"storage"}, "passwords": {"passwords"}}
+                "contacts": {"storage"}, "passwords": {"passwords"},
+                # the apps that ask the OS for one function: exactly one service group each (tests/test_store_service_apps.py)
+                "camera": {"service:camera"}, "magnifier": {"service:camera"}, "hardware-info": {"service:compute"}}
         for i, perms in asked.items():
             self.assertEqual(perms, want.get(i, set()), i)       # nothing asks for network, system or a device
 

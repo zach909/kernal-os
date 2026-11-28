@@ -6,6 +6,8 @@
   "modes": [
     "tui"
   ],
-  "permissions": [],
-  "description": "Inspect graphics and audio hardware."
+  "permissions": [
+    "service:compute"
+  ],
+  "description": "Lists the compute hardware the OS knows: processor, graphics (GPU) and neural (NPU) accelerators, kernel cells and linked devices. Compute devices only. Audio hardware, screens, printers and sensors a"
 }

@@ -6,6 +6,8 @@
   "modes": [
     "tui"
   ],
-  "permissions": [],
-  "description": "Zoom in on what the camera sees."
+  "permissions": [
+    "service:camera"
+  ],
+  "description": "Takes one still picture with a camera and zooms into it from 1 to 4 times, panning with the arrow keys. Magnifies one greyscale still (160 x 120), not live video: each new picture asks your password, "
 }

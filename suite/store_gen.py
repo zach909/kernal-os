@@ -903,9 +903,481 @@ def main():
             app.screen(TITLE, lines(sel, rows(app) - 4), status="up/down choose   Esc leave")
 '''
 
+# --- apps that ask the OS for one function through a service ------------------------------------------------
+# The OS asks the password in its own prompt; the app never sees it. Every answer is hostile input: it is checked
+# for shape and size before anything is shown, and a refusal is shown as the OS gave it. Whole numbers only.
+# Prose is wrapped to the width the OS reported, because the terminal cuts a longer line without saying so.
+
+CAMERA_COMMON = '''
+RAMP = " .:-=+*#%@"           # dark to bright
+
+
+def say(app, text):
+    """The text as indented lines that fit the screen."""
+    width = app.width - 4 if isinstance(app.width, int) and app.width > 34 else 72
+    return textwrap.wrap(text, width, initial_indent="  ", subsequent_indent="  ")
+
+
+def decode(data):
+    """(width, height, brightness bytes, seconds) from a capture answer, or None if it is not a picture we can trust."""
+    try:
+        w, h, s = data["w"], data["h"], data["sets"][0]
+        if type(w) is not int or type(h) is not int or not 1 <= w <= 320 or not 1 <= h <= 240:
+            return None
+        frame = bytes.fromhex(s["frames"][0])
+        t = s["t"]
+    except (KeyError, TypeError, IndexError, ValueError, AttributeError):
+        return None
+    if len(frame) != w * h:
+        return None
+    return w, h, frame, (t if type(t) is int and t >= 0 else 0)
+
+
+def clock(t):
+    s = t % 86400
+    return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d} UTC"
+
+
+def block(frame, w, x0, x1, y0, y1):
+    """The average brightness (0 to 255, whole numbers) of the pixels in one block of the picture."""
+    total = 0
+    for y in range(y0, y1):
+        total += sum(frame[y * w + x0:y * w + x1])
+    return total // ((x1 - x0) * (y1 - y0))
+
+
+def shade(frame, w, x0, x1, y0, y1):
+    return RAMP[block(frame, w, x0, x1, y0, y1) * len(RAMP) // 256]
+
+
+def waiting(app, text):
+    app.screen(TITLE, [""] + say(app, text), status="waiting for you at the OS prompt")
+'''
+
+CAMERA = '''import textwrap
+
+from kos.sdk import App
+
+TITLE = "@TITLE@"
+WIDTH, HEIGHT = 128, 96       # asked of the camera; the OS may answer with another size, so the answer is checked
+@COMMON@@CAMERA_COMMON@
+
+def names(data):
+    """The cameras the OS listed, as (name that capture takes, label). Anything that is not a plain number is dropped."""
+    items = data.get("cameras") if isinstance(data, dict) else None
+    out = []
+    for c in (items if isinstance(items, list) else [])[:16]:
+        if isinstance(c, dict) and type(c.get("node")) is int and 0 <= c["node"] <= 999:
+            out.append(("video" + str(c["node"]), clean(c.get("name", "camera"), 60)))
+    return out
+
+
+def picture(frame, w, h, cols, lines):
+    """The picture as text: each character is the average brightness of its block of pixels."""
+    out = []
+    for cy in range(lines):
+        y0 = cy * h // lines
+        y1 = max(y0 + 1, (cy + 1) * h // lines)
+        row = ""
+        for cx in range(cols):
+            x0 = cx * w // cols
+            x1 = max(x0 + 1, (cx + 1) * w // cols)
+            row += shade(frame, w, x0, x1, y0, y1)
+        out.append(row)
+    return out
+
+
+def fit(app, w, h):
+    """Columns and lines of text for the picture. A character is about twice as tall as wide, so the shape stays right."""
+    width = app.width if isinstance(app.width, int) and app.width > 12 else 80
+    cols = min(w, width - 4)
+    lines = max(1, cols * h // (2 * w))
+    room = max(4, rows(app) - 2)
+    if lines > room:
+        lines = room
+        cols = max(1, min(w, lines * 2 * w // h))
+    return cols, lines
+
+
+def chosen(state):
+    return state["cams"][state["sel"]][0] if state["cams"] else "video0"
+
+
+def ask_list(app, state):
+    waiting(app, "Asking the OS which cameras are plugged in. Type your password in its prompt.")
+    reply = app.service("camera.list")
+    if not reply.get("ok"):
+        state["msg"] = ["Refused: " + clean(reply.get("detail", "the OS did not say why")), "No camera was listed."]
+        return
+    state["cams"], state["sel"] = names(reply.get("data")), 0
+    if state["cams"]:
+        state["msg"] = ["n and p choose a camera, c takes one picture."]
+    else:
+        state["msg"] = ["The OS lists no camera, so there is nothing to take a picture with."]
+
+
+def take(app, state):
+    if state["cams"] == []:
+        state["msg"] = ["No camera is listed, so nothing was asked of the OS."]
+        return
+    cam = chosen(state)
+    waiting(app, "Asking the OS for one picture. Type your password in its prompt. The camera opens only for this.")
+    reply = app.service("camera.capture", cams=[cam], width=WIDTH, height=HEIGHT, count=1, every_ms=0)
+    if not reply.get("ok"):
+        state["shot"] = None
+        state["msg"] = ["Refused: " + clean(reply.get("detail", "the OS did not say why")), "No picture was taken."]
+        return
+    got = decode(reply.get("data"))
+    if got is None:
+        state["shot"] = None
+        state["msg"] = ["The OS answered in a form this program does not understand, so nothing is shown."]
+        return
+    state["shot"] = (cam,) + got
+    state["msg"] = []
+
+
+def lines(app, state):
+    out = [""]
+    if state["cams"]:
+        name, label = state["cams"][state["sel"]]
+        out += say(app, f"Camera {state['sel'] + 1} of {len(state['cams'])}: {name}  {label}")
+    elif state["cams"] is None:
+        out += say(app, "Camera: video0   (l lists the cameras first)")
+    else:
+        out += say(app, "No camera is listed.")
+    shot = state["shot"]
+    if shot is not None:
+        cam, w, h, frame, t = shot
+        cols, n = fit(app, w, h)
+        out += ["  " + row for row in picture(frame, w, h, cols, n)]
+        out += say(app, f"{cam}: {w} x {h} greyscale, taken {clock(t)}, shown as {cols} x {n} characters")
+    for paragraph in state["msg"]:
+        out += [""] + say(app, paragraph)
+    return out
+
+
+def main():
+    app = App()
+    state = {"cams": None, "sel": 0, "shot": None,
+             "msg": ["l lists the cameras. c takes one still picture: the camera opens only for that, and the OS asks for "
+                     "your password each time."]}
+    for ev in app.events():
+        if ev["cmd"] == "key":
+            k = ev["key"]
+            if k == "escape":
+                app.exit(0)
+                return
+            if k == "l":
+                ask_list(app, state)
+            elif k in ("c", "enter"):
+                take(app, state)
+            elif k in ("n", "right") and state["cams"]:
+                state["sel"] = (state["sel"] + 1) % len(state["cams"])
+            elif k in ("p", "left") and state["cams"]:
+                state["sel"] = (state["sel"] - 1) % len(state["cams"])
+        if ev["cmd"] != "pointer":
+            app.screen(TITLE, lines(app, state), status="l list cameras   n p choose   c take a picture   Esc leave")
+'''
+
+MAGNIFIER = '''import textwrap
+
+from kos.sdk import App
+
+TITLE = "@TITLE@"
+WIDTH, HEIGHT = 160, 120      # asked of the camera; the OS may answer with another size, so the answer is checked
+MAX_ZOOM = 4
+@COMMON@@CAMERA_COMMON@
+
+def view(frame, w, h, cols, lines, zoom, cx, cy):
+    """cols x lines characters showing the 1/zoom part of the picture (each way) centred as near (cx, cy) as it fits."""
+    cw, ch = max(1, w // zoom), max(1, h // zoom)
+    left = min(max(cx - cw // 2, 0), w - cw)
+    top = min(max(cy - ch // 2, 0), h - ch)
+    out = []
+    for j in range(lines):
+        y0 = top + j * ch // lines
+        y1 = max(y0 + 1, top + (j + 1) * ch // lines)
+        row = ""
+        for i in range(cols):
+            x0 = left + i * cw // cols
+            x1 = max(x0 + 1, left + (i + 1) * cw // cols)
+            row += shade(frame, w, x0, x1, y0, y1)
+        out.append(row)
+    return out
+
+
+def fit(app, w, h):
+    """Columns and lines of text for the view. A character is about twice as tall as wide, so the shape stays right."""
+    width = app.width if isinstance(app.width, int) and app.width > 12 else 80
+    cols = width - 4
+    lines = max(1, cols * h // (2 * w))
+    room = max(4, rows(app) - 3)
+    if lines > room:
+        lines = room
+        cols = max(1, lines * 2 * w // h)
+    return cols, lines
+
+
+def capture(app, state):
+    cam = "video" + str(state["cam"])
+    waiting(app, "Asking the OS for one picture from " + cam + ". Type your password in its prompt.")
+    reply = app.service("camera.capture", cams=[cam], width=WIDTH, height=HEIGHT, count=1, every_ms=0)
+    if not reply.get("ok"):
+        state["shot"] = None
+        state["msg"] = ["Refused: " + clean(reply.get("detail", "the OS did not say why")), "No picture was taken."]
+        return
+    got = decode(reply.get("data"))
+    if got is None:
+        state["shot"] = None
+        state["msg"] = ["The OS answered in a form this program does not understand, so nothing is shown."]
+        return
+    w, h, frame, t = got
+    state["shot"], state["cx"], state["cy"], state["msg"] = (cam, w, h, frame, t), w // 2, h // 2, []
+
+
+def lines(app, state):
+    out = [""] + say(app, f"camera video{state['cam']}   zoom {state['zoom']}x of {MAX_ZOOM}x")
+    shot = state["shot"]
+    if shot is not None:
+        cam, w, h, frame, t = shot
+        cols, n = fit(app, w, h)
+        out += ["  " + row for row in view(frame, w, h, cols, n, state["zoom"], state["cx"], state["cy"])]
+        out += say(app, f"{cam}: {w} x {h} greyscale, taken {clock(t)}")
+    for paragraph in state["msg"]:
+        out += [""] + say(app, paragraph)
+    return out
+
+
+def main():
+    app = App()
+    state = {"cam": 0, "zoom": 2, "cx": 0, "cy": 0, "shot": None,
+             "msg": ["c takes one still picture: the camera opens only for that, and the OS asks for your password.",
+                     "+ and - zoom, the arrow keys move, 0 to 9 choose the camera. This does not stream: it magnifies "
+                     "the one picture."]}
+    for ev in app.events():
+        if ev["cmd"] == "key":
+            k = ev["key"]
+            if k == "escape":
+                app.exit(0)
+                return
+            if k in ("c", "enter"):
+                capture(app, state)
+            elif k in ("+", "=") and state["zoom"] < MAX_ZOOM:
+                state["zoom"] += 1
+            elif k in ("-", "_") and state["zoom"] > 1:
+                state["zoom"] -= 1
+            elif len(k) == 1 and k in "0123456789":
+                state["cam"] = int(k)
+            elif state["shot"] is not None and k in ("left", "right", "up", "down"):
+                w, h = state["shot"][1], state["shot"][2]
+                dx, dy = max(1, w // state["zoom"] // 4), max(1, h // state["zoom"] // 4)
+                state["cx"] = min(max(state["cx"] + (dx if k == "right" else -dx if k == "left" else 0), 0), w - 1)
+                state["cy"] = min(max(state["cy"] + (dy if k == "down" else -dy if k == "up" else 0), 0), h - 1)
+        if ev["cmd"] != "pointer":
+            app.screen(TITLE, lines(app, state), status="c take a picture   + - zoom   arrows move   0-9 camera   Esc leave")
+'''
+
+INSPECT = '''import textwrap
+
+from kos.sdk import App
+
+TITLE = "@TITLE@"
+KINDS = ("cpu", "gpu", "npu", "cell", "linked")
+LABEL = {"cpu": "Processor", "gpu": "Graphics (GPU)", "npu": "Neural accelerator (NPU)", "cell": "Kernel cells",
+         "linked": "Linked devices"}
+MAX_DEVICES = 64
+@COMMON@
+
+def say(width, text, indent="  "):
+    return textwrap.wrap(text, width, initial_indent=indent, subsequent_indent=indent)
+
+
+def whole(v):
+    return type(v) is int and v >= 0
+
+
+def devices(data):
+    """(devices, skipped, note) from a compute.list answer, or None. A device that is not well formed is counted, never shown."""
+    items = data.get("devices") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return None
+    good, skipped = [], max(0, len(items) - MAX_DEVICES)
+    for d in items[:MAX_DEVICES]:
+        if (isinstance(d, dict) and d.get("kind") in KINDS and isinstance(d.get("id"), str)
+                and isinstance(d.get("name"), str) and whole(d.get("units")) and whole(d.get("memory_mb"))):
+            good.append(d)
+        else:
+            skipped += 1
+    note = data.get("note")
+    return good, skipped, (clean(note, 160) if isinstance(note, str) else "")
+
+
+def lines(state, width):
+    if state["got"] is None:
+        out = []
+        for paragraph in state["msg"]:
+            out += [""] + say(width, paragraph)
+        return out
+    good, skipped, note = state["got"]
+    out = [""] + say(width, f"{len(good)} device" + ("" if len(good) == 1 else "s") + " known to the OS")
+    for kind in KINDS:
+        group = [d for d in good if d["kind"] == kind]
+        if not group:
+            continue
+        out += ["", "  " + LABEL[kind]]
+        for d in group:
+            out += say(width, clean(d["id"], 24) + "   " + clean(d["name"], 44), "    ")
+            facts = [str(d["units"]) + " units" if d["units"] else "units not known",
+                     str(d["memory_mb"]) + " MB" if d["memory_mb"] else "memory not known",
+                     "online" if d.get("online") is True else "offline"]
+            if d.get("remote") is True:
+                facts.append("work on it leaves this machine")
+            if d.get("isolated") is True:
+                facts.append("runs apart from the main kernel")
+            facts.append("KOS can put work on it" if d.get("runs") is True else "listed only: KOS cannot run work on it yet")
+            out += say(width, ", ".join(facts), "      ")
+    if skipped:
+        out += [""] + say(width, f"{skipped} entries were not well formed and are not shown.")
+    if note:
+        out += [""] + say(width, "Note: " + note)
+    return out + [""] + say(width, "Read only: this lists, it starts nothing on any device. Audio, screens, printers and "
+                                   "sensors are not listed because no service reads them.")
+
+
+def wide(app):
+    return app.width - 4 if isinstance(app.width, int) and app.width > 34 else 72
+
+
+def ask(app, state):
+    app.screen(TITLE, [""] + say(wide(app), "Asking the OS. Type your password in its prompt."),
+               status="waiting for you at the OS prompt")
+    reply = app.service("compute.list")
+    state["top"], state["got"] = 0, None
+    if not reply.get("ok"):
+        state["msg"] = ["Refused: " + clean(reply.get("detail", "the OS did not say why")), "Nothing was listed."]
+        return
+    state["got"] = devices(reply.get("data"))
+    if state["got"] is None:
+        state["msg"] = ["The OS answered in a form this program does not understand, so nothing is shown."]
+
+
+def main():
+    app = App()
+    state = {"got": None, "top": 0,
+             "msg": ["Press Enter to ask the OS what compute hardware it knows. It asks for your password in its own prompt."]}
+    for ev in app.events():
+        if ev["cmd"] == "key":
+            k = ev["key"]
+            if k == "escape":
+                app.exit(0)
+                return
+            if k in ("enter", "r"):
+                ask(app, state)
+            elif k == "down":
+                state["top"] += 1
+            elif k == "up":
+                state["top"] -= 1
+            elif k == "pagedown":
+                state["top"] += 10
+            elif k == "pageup":
+                state["top"] -= 10
+            elif k == "home":
+                state["top"] = 0
+        if ev["cmd"] != "pointer":
+            shown = lines(state, wide(app))
+            room = max(4, app.height if isinstance(app.height, int) else 22)
+            state["top"] = max(0, min(state["top"], len(shown) - room))
+            app.screen(TITLE, shown[state["top"]:state["top"] + room], status="Enter ask the OS   up/down scroll   Esc leave")
+'''
+
+TIPS = '''import textwrap
+
+from kos.sdk import App
+
+TITLE = "@TITLE@"
+# (heading, lesson). Each is a fact from the README rules or the code it names; tests/test_store_service_apps.py checks
+# that every `kos ...` command named here is a real one.
+LESSONS = @LESSONS_R@
+@COMMON@
+
+def lines(app, i):
+    width = app.width - 4 if isinstance(app.width, int) and app.width > 34 else 72
+    head, body = LESSONS[i]
+    out = ["", f"  Tip {i + 1} of {len(LESSONS)}", ""]
+    out += textwrap.wrap(head, width, initial_indent="  ", subsequent_indent="  ") + [""]
+    return out + textwrap.wrap(body, width, initial_indent="  ", subsequent_indent="  ")
+
+
+def main():
+    app = App()
+    i = top = 0
+    for ev in app.events():
+        if ev["cmd"] == "key":
+            k = ev["key"]
+            if k == "escape":
+                app.exit(0)
+                return
+            if k in ("n", "right", "enter", " "):
+                i, top = (i + 1) % len(LESSONS), 0
+            elif k in ("p", "left", "backspace"):
+                i, top = (i - 1) % len(LESSONS), 0
+            elif k == "down":
+                top += 1
+            elif k == "up":
+                top -= 1
+        if ev["cmd"] != "pointer":
+            shown = lines(app, i)
+            room = max(4, app.height if isinstance(app.height, int) else 22)
+            top = max(0, min(top, len(shown) - room))      # a lesson taller than the screen scrolls; none is cut off
+            app.screen(TITLE, shown[top:top + room], status="n next   p back   up/down scroll   Esc leave")
+'''
+
+TIP_LESSONS = [
+    ("Every action asks for your password",
+     "KOS has no background services, no cached logins and no autostart. Opening an app, reading a file or changing a "
+     "setting each need the password for that one action, typed in the OS's own prompt."),
+    ("The password prompt belongs to the OS",
+     "An app cannot draw over the prompt or fake one. If a password box appears inside an app's own window, do not type "
+     "your password into it: the real prompt is drawn by the OS, never by an app."),
+    ("Apps are sealed and sandboxed",
+     "An app is a sealed zip file (.kapp) that runs in a Landlock and namespace sandbox. By default it has no files, no "
+     "network and no devices, and it cannot see the OS's own state: it asks the OS for each of those."),
+    ("A privilege is asked for when it is used",
+     "When an app uses a privilege, KOS asks at that moment, after the password that started the app. The grant lasts "
+     "until the app exits, unless you make it permanent, which costs another password."),
+    ("Every connection is blocked until a rule allows it",
+     "A firewall rule names one app, one host, one port and one protocol, with no wildcards unless typed out. Plain-text "
+     "connections such as http:// and FTP are refused, never upgraded. The Firewall Management app lists and changes "
+     "the rules."),
+    ("Websites can see your IP address",
+     "The browser tells you so on every page. A website installed as an app is blocked like any other app until a "
+     "firewall rule allows its host."),
+    ("Whole numbers and fractions, never decimals",
+     "KOS writes 7/2, never 3.5. Apps may use whole numbers only, and the command protocol refuses any number with a "
+     "point or an exponent."),
+    ("An app must carry a proof",
+     "Every app ships a proof.json that KOS recomputes from the app's own bytes when it is installed and every time it "
+     "is launched. No proof, or a single changed byte, and it does not run. It is a rule check plus a compile, not a "
+     "formal proof that the app is safe."),
+    ("The Audit Log keeps what was allowed and refused",
+     "Every allowed and every blocked attempt is written to the audit log. The Audit Log app, or kos audit, reads it and "
+     "checks that its hash chain has not been tampered with."),
+    ("Apps share through folders, never through each other",
+     "Apps never call one another. One app owns a shared folder, a partner declares that it uses it, and you let the "
+     "partner in with kos grant APP space:NAME. The Shared Folders app shows who may use which folder."),
+    ("Run any app as plain text",
+     "kos run text NAME shows an app as a plain transcript: no colours, no cursor movement, no mouse. It works on a "
+     "serial console and with a screen reader. Every OS line starts with KOS| and every app line with app|, so an app "
+     "cannot pretend to be the OS."),
+    ("Ask kos help",
+     "kos help lists the commands, or explains one. Many commands are only launchers for the app that now does the job."),
+]
+
 BODIES = {"calc": CALC, "clock": CLOCK, "calendar": CALENDAR, "notes": NOTES, "checklist": CHECKLIST,
-          "contacts": CONTACTS, "secrets": SECRETS, "chars": CHARS, "units": UNITS, "catalog": CATALOG, "info": INFO}
-PERMS = {"notes": ["storage"], "checklist": ["storage"], "contacts": ["storage"], "secrets": ["passwords"]}
+          "contacts": CONTACTS, "secrets": SECRETS, "chars": CHARS, "units": UNITS, "catalog": CATALOG, "info": INFO,
+          "camera": CAMERA, "magnifier": MAGNIFIER, "inspect": INSPECT, "tips": TIPS}
+PERMS = {"notes": ["storage"], "checklist": ["storage"], "contacts": ["storage"], "secrets": ["passwords"],
+         "camera": ["service:camera"], "magnifier": ["service:camera"], "inspect": ["service:compute"]}
 PREFIX = {"notes": "n", "journal": "j"}
 
 
@@ -936,6 +1408,9 @@ def build(e):
     elif e["arch"] == "catalog":
         apps = [(x["id"], x["title"], scope(x), devices(x), x["does"], x["note"]) for x in D.E]
         body = body.replace("@APPS_R@", "(\n    " + ",\n    ".join(repr(a) for a in apps) + ",\n)")
+    elif e["arch"] == "tips":
+        body = body.replace("@LESSONS_R@", "(\n    " + ",\n    ".join(repr(t) for t in TIP_LESSONS) + ",\n)")
+    body = body.replace("@CAMERA_COMMON@", CAMERA_COMMON)
     body = (body.replace("@TITLE@", e["title"]).replace("@PREFIX@", PREFIX.get(e["id"], "n"))
             .replace("@DATED@", "True" if e["id"] == "journal" else "False")
             .replace("@CIVIL@", CIVIL).replace("@COMMON@", COMMON).replace("@LISTED@", LISTED))
