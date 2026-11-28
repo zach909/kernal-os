@@ -66,8 +66,13 @@ def valid_color(text):
     return text.lower() if ok and all(ch in "0123456789abcdefABCDEF" for ch in text[1:]) else None
 
 
+def short(name):
+    """The part of an app's name people read: store.notes shows as NOTES."""
+    return name.rsplit(".", 1)[-1] or name
+
+
 def icon_color(name):
-    return PALETTE[sum(ord(ch) for ch in name) % len(PALETTE)]
+    return PALETTE[sum(ord(ch) for ch in short(name)) % len(PALETTE)]
 
 
 def icons(installed):
@@ -88,14 +93,24 @@ def columns(width):
     return max(1, (width - MARGIN) // CELL_W)
 
 
+def rows_shown(height):
+    return max(1, (height - BAR_H - HEADER) // CELL_H)
+
+
+def scroll_to(top, sel, width, height):
+    """The first visible row, moved just far enough that the selected icon's row is on screen."""
+    row, shown = sel // columns(width), rows_shown(height)
+    return row if row < top else (row - shown + 1 if row >= top + shown else top)
+
+
 def cell_xy(n, width):
     per = columns(width)
     return MARGIN + (n % per) * CELL_W, HEADER + (n // per) * CELL_H
 
 
-def icon_at(x, y, width, count):
-    """Index of the icon under (x, y), or None."""
-    col, row = (x - MARGIN) // CELL_W, (y - HEADER) // CELL_H
+def icon_at(x, y, width, count, top=0):
+    """Index of the icon under (x, y), or None. `top` is the first visible row."""
+    col, row = (x - MARGIN) // CELL_W, (y - HEADER) // CELL_H + top
     if x < MARGIN or y < HEADER or col >= columns(width):
         return None
     n = row * columns(width) + col
@@ -108,13 +123,13 @@ def chips(width, open_list):
     for inst in running(open_list):
         if x + CHIP_W > width - TRAY_W - PAD:
             break
-        out.append((x, 0, CHIP_W, CHIP_H, inst["name"][:12].upper(), inst["id"]))
+        out.append((x, 0, CHIP_W, CHIP_H, short(inst["name"])[:12].upper(), inst["id"]))
         x += CHIP_W + 6
     return out
 
 
 def label_of(entry):
-    return entry.get("label") or entry["name"].upper()
+    return entry.get("label") or short(entry["name"]).upper()
 
 
 def mode_for(entry, graphical):
@@ -185,11 +200,18 @@ def draw_graphical(app, st):
     count = f"{len(items) - 1} APPS"
     c.text(w - MARGIN - 6 * len(count), 14, count, mix(base, "#ffffff", 55))
     c.rect(MARGIN, HEADER - 8, w - 2 * MARGIN, 1, mix(base, "#ffffff", 14))
-    for n, entry in enumerate(items):
-        x, y = cell_xy(n, w)
+    per, top = columns(w), st.get("top", 0)
+    for i, entry in enumerate(items[top * per:]):
+        x, y = cell_xy(i, w)
         if y + CELL_H > h - BAR_H or len(c.ops) > ICON_OPS:
             break
-        draw_icon(c, entry, x, y, n == st["sel"], base)
+        draw_icon(c, entry, x, y, top * per + i == st["sel"], base)
+    total = (len(items) + per - 1) // per
+    if total > rows_shown(h):                                                   # a scroll bar on the right edge
+        track = h - BAR_H - HEADER - 8
+        thumb = max(12, track * rows_shown(h) // total)
+        c.rect(w - 6, HEADER, 3, track, mix(base, "#ffffff", 10))
+        c.rect(w - 6, HEADER + (track - thumb) * top // max(1, total - rows_shown(h)), 3, thumb, mix(base, "#ffffff", 45))
     draw_bar(c, w, h, st)
     if st["note"]:
         note = st["note"][:60].upper()
@@ -215,7 +237,7 @@ def tui_lines(st):
 
 def main():
     app = App()
-    st = {"installed": [], "open": [], "sel": 0, "note": "", "background": BACKGROUND}
+    st = {"installed": [], "open": [], "sel": 0, "top": 0, "note": "", "background": BACKGROUND}
 
     def focus(name):
         inst = find(st["open"], name)
@@ -244,6 +266,8 @@ def main():
         elif cmd == "apps":
             st["installed"], st["open"] = ev["installed"], ev["open"]
             st["sel"] = min(st["sel"], max(0, len(icons(st["installed"])) - 1))
+            if app.mode == "graphical":
+                st["top"] = scroll_to(min(st["top"], st["sel"] // columns(app.width)), st["sel"], app.width, app.height)
         elif cmd == "result":
             if ev["action"] == "open" and ev.get("ok"):
                 st["note"] = ""
@@ -271,6 +295,8 @@ def main():
                 focus(LIBRARY)
             elif k == "r":
                 app.request_apps()
+            if app.mode == "graphical":
+                st["top"] = scroll_to(st["top"], st["sel"], app.width, app.height)
         elif cmd == "button" and ev["pressed"] and ev["button"] == "left" and app.mode == "graphical":
             x, y = ev["x"], ev["y"]
             by = app.height - BAR_H
@@ -281,7 +307,7 @@ def main():
                     if cx <= x < cx + cw and by + BAR_PAD <= y < by + BAR_PAD + ch:
                         app.request_focus(ident)
             else:
-                n = icon_at(x, y, app.width, count)
+                n = icon_at(x, y, app.width, count, st["top"])
                 if n is not None:
                     if n == st["sel"]:
                         open_entry(n)
