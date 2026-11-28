@@ -6,6 +6,8 @@
   "modes": [
     "tui"
   ],
-  "permissions": [],
-  "description": "Take photos and video (Camera, Photo Booth, Photo and Video Capture are one function)."
+  "permissions": [
+    "service:camera"
+  ],
+  "description": "Lists the cameras the OS can see and takes one still picture, drawn as text (Camera, Photo Booth, Photo and Video Capture are one function). One greyscale still, 128 x 96, drawn as text: no video, no "
 }

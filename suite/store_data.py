@@ -88,7 +88,9 @@ S("video-calls", "Video Calls", "info", "AND IOS WIN GLS", "net", "Video calling
 S("mail", "Mail", "info", "AND IOS MAC WIN LIN VIS", "net", "Read and write email (Mail, Gmail, Outlook and Thunderbird are one function).", see="`email-client` in the productivity suite (`bin/suite list`) is a local mail app with no network")
 S("browser", "Browser", "info", "AND IOS MAC WIN LIN VIS GVR", "net", "Browse websites (Chrome, Safari, Edge, Firefox and the VR browser are one function).", see="`examples/web` is KOS's own text browser: https only, certificates checked, firewall rule per host")
 S("search", "Search", "info", "GLS IGL", "net", "Search the web by typing or speaking.", see="Ctrl-N in any suite app, or `/` in the App Library, searches installed apps, commands and files (never the web)")
-S("camera", "Camera", "info", "AND IOS MAC WIN LIN VIS GLS IGL", "cam", "Take photos and video (Camera, Photo Booth, Photo and Video Capture are one function).")
+add("camera", "Camera", "camera", "AND IOS MAC WIN LIN VIS GLS IGL",
+    does="Lists the cameras the OS can see and takes one still picture, drawn as text (Camera, Photo Booth, Photo and Video Capture are one function).",
+    note="One greyscale still, 128 x 96, drawn as text: no video, no colour, no saving (no write service). The camera opens only for the one capture and each capture asks your password. Written against the documented camera.capture answer and tested with a stand-in: not yet run against a real camera.")
 S("photos", "Photos", "info", "AND IOS MAC WIN LIN VIS GVR", "media", "View and organise pictures (Photos, Preview, Image Viewer, Shotwell, VR Photos).", note="`Canvas.image` can draw pixels, but there is no image decoder app yet.")
 S("video-player", "Video Player", "info", "MAC WIN LIN GVR IGL", "media", "Play video (QuickTime Player, Media Player, Videos, VR Cinema and Videos).")
 S("tv", "TV", "info", "AND IOS MAC VIS", "net", "Watch shows and films from a streaming service (Apple TV, Google TV, TV).")
@@ -107,7 +109,9 @@ S("voice-assistant", "Voice Assistant", "info", "AND IOS MAC GLS IGL", "ai", "An
 S("voice-memos", "Voice Memos", "info", "AND IOS MAC WIN", "aud", "Record and play back short audio.")
 S("live-captions", "Live Captions", "info", "IGL", "aud", "Show speech as text as it happens.")
 S("visual-search", "Visual Search", "info", "IGL", "cam", "Recognise objects and read text the camera sees (Visual Search, Object and Text Recognition).")
-S("magnifier", "Magnifier", "info", "IOS", "cam", "Zoom in on what the camera sees.")
+add("magnifier", "Magnifier", "magnifier", "IOS",
+    does="Takes one still picture with a camera and zooms into it from 1 to 4 times, panning with the arrow keys.",
+    note="Magnifies one greyscale still (160 x 120), not live video: each new picture asks your password, and zoom shows the pixels the camera gave, not extra detail. Written against the documented camera.capture answer and tested with a stand-in: not yet run against a real camera.")
 S("measure", "Measure", "info", "IOS", "cam", "Measure real objects with the camera and motion sensors.", see="`unit-converter` converts units exactly, but does not measure anything")
 S("compass", "Compass", "info", "IOS", "sens", "Show which way you face.")
 S("wallet", "Wallet", "info", "AND IOS", "acct", "Cards, passes and payments.", note="A wallet is a payment surface: not built, and not something to fake.")
@@ -150,7 +154,9 @@ S("remote-desktop", "Remote Desktop", "info", "WIN LIN", "net", "Control another
 S("bittorrent", "BitTorrent", "info", "LIN", "net", "Download files over BitTorrent (Transmission).")
 S("feedback", "Feedback", "info", "WIN", "net", "Send feedback to the maker (Feedback Hub).")
 S("help", "Help", "info", "WIN LIN", "osread", "Help and tips (Get Help, Help, Tips).", see="`kos help` and `kos skills`")
-S("tips", "Tips", "info", "IOS MAC WIN VIS", "osread", "Short lessons on using the device.", see="`kos help`")
+add("tips", "Tips", "tips", "IOS MAC WIN VIS",
+    does="Short lessons on how KOS works and how to stay safe in it, one at a time.",
+    note="Twelve fixed lessons about KOS itself, kept in the app: nothing is fetched, nothing is tracked, no per-device tips. `kos help` lists the commands.")
 S("mindfulness", "Mindfulness", "info", "VIS", "gfx", "Guided breathing and reflection.")
 S("encounter-dinosaurs", "Encounter Dinosaurs", "info", "VIS", "gfx", "A 3D augmented-reality demo.")
 S("vr-home", "VR Home", "info", "GVR", "gfx", "The headset's home space.")
@@ -246,7 +252,10 @@ N("server-management", "Server Management", "GEN", "osread", "Manage Windows ser
 N("registry-editor", "Registry Editor", "GEN", "osread", "View and modify system configuration databases.", ["View and modify system configuration databases"], see="`config-editor` edits JSON, TOML, INI and .env text you paste")
 N("install-media", "Install Media Creator", "GEN", "file", "Create computer installation media.", ["Create computer installation media"])
 N("os-upgrade", "OS Upgrade", "GEN", "osread", "Upgrade computer operating systems.", ["Upgrade computer operating systems"], note="Software Updates (`software-updates`) says plainly that an app cannot update the OS.")
-N("hardware-info", "Hardware Inspector", "GEN", "osread", "Inspect graphics and audio hardware.", ["Inspect graphics and audio hardware"], see="System Information (`kernel`)")
+add("hardware-info", "Hardware Inspector", "inspect", "GEN",
+    does="Lists the compute hardware the OS knows: processor, graphics (GPU) and neural (NPU) accelerators, kernel cells and linked devices.",
+    note="Compute devices only. Audio hardware, screens, printers and sensors are not listed: no service reads them. Read only; it starts nothing on any device. Kernel protections are in System Information (`kernel`).",
+    asks=["Inspect graphics and audio hardware"])
 N("fax", "Fax", "GEN", "hw", "Send faxes and scan documents.", ["Send faxes and scan documents"])
 N("model-editor-3d", "3D Model Editor", "GEN FIL", "gfx", "Create and edit three-dimensional models.", ["Create and edit three-dimensional models", "3D Model Editor"], see="`model-viewer-3d` in the productivity suite views models")
 

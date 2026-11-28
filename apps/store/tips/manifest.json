@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "Short lessons on using the device."
+  "description": "Short lessons on how KOS works and how to stay safe in it, one at a time. Twelve fixed lessons about KOS itself, kept in the app: nothing is fetched, nothing is tracked, no per-device tips. `kos help`"
 }
