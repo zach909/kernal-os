@@ -10,10 +10,54 @@ from kos.sdk import App, Canvas
 
 SYSTEM = ("desktop", "taskbar", "app-library", "search")
 LIBRARY, SEARCH, HOME = "app-library", "search", "desktop"
-CELL_W, CELL_H, MARGIN, ICON = 72, 64, 8, 32
-BAR_H, START_W, CHIP_W, CHIP_H = 28, 60, 90, 22
-BACKGROUND, BAR, ACCENT = "#101820", "#1f3a5f", "#2f6db5"
+CELL_W, CELL_H, MARGIN, ICON = 88, 90, 16, 48
+HEADER = 34
+BAR_H, START_W, CHIP_W, CHIP_H, PAD, TRAY_W = 34, 80, 104, 24, 8, 84
+BAR_PAD = (BAR_H - CHIP_H) // 2
+BACKGROUND, BAR, ACCENT = "#101820", "#12233a", "#2f6db5"
 PALETTE = ["#c04040", "#40a060", "#4070c0", "#c09030", "#8050b0", "#30a0a0", "#b05080", "#708030"]
+# How much of each corner a rounded rectangle cuts away, row by row from its edge (whole pixels, no curves).
+ICON_OPS = 4000     # stop adding icons past this many draw ops: the protocol allows 5000 a frame, and the bar needs room
+CORNERS = {2: [2, 1], 3: [3, 1, 1], 4: [4, 2, 1, 1], 6: [6, 4, 3, 2, 1, 1]}
+
+
+def rgb(color):
+    return int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
+
+
+def hexed(r, g, b):
+    return "#" + "".join(f"{max(0, min(255, v)):02x}" for v in (r, g, b))
+
+
+def shade(color, amount):
+    """The colour lightened (amount > 0) or darkened (amount < 0) by that many steps of 255."""
+    r, g, b = rgb(color)
+    return hexed(r + amount, g + amount, b + amount)
+
+
+def mix(a, b, part, whole=100):
+    """`part` out of `whole` of colour b blended into colour a, in whole numbers."""
+    (ar, ag, ab), (br, bg, bb) = rgb(a), rgb(b)
+    keep = whole - part
+    return hexed((ar * keep + br * part) // whole, (ag * keep + bg * part) // whole, (ab * keep + bb * part) // whole)
+
+
+def rrect(c, x, y, w, h, r, color):
+    """A filled rectangle with rounded corners, drawn as the middle plus one thin strip per corner row."""
+    cuts = CORNERS.get(r, [])
+    if not cuts or w < 2 * r or h < 2 * r:
+        c.rect(x, y, w, h, color)
+        return
+    c.rect(x, y + len(cuts), w, h - 2 * len(cuts), color)
+    for i, cut in enumerate(cuts):
+        c.rect(x + cut, y + i, w - 2 * cut, 1, color)
+        c.rect(x + cut, y + h - 1 - i, w - 2 * cut, 1, color)
+
+
+def label_text(c, x, y, s, color, shadow):
+    """Text with a one pixel drop shadow so it stays readable on any wallpaper."""
+    c.text(x + 1, y + 1, s, shadow)
+    c.text(x, y, s, color)
 
 
 def valid_color(text):
@@ -46,13 +90,13 @@ def columns(width):
 
 def cell_xy(n, width):
     per = columns(width)
-    return MARGIN + (n % per) * CELL_W, MARGIN + (n // per) * CELL_H
+    return MARGIN + (n % per) * CELL_W, HEADER + (n // per) * CELL_H
 
 
 def icon_at(x, y, width, count):
     """Index of the icon under (x, y), or None."""
-    col, row = (x - MARGIN) // CELL_W, (y - MARGIN) // CELL_H
-    if x < MARGIN or y < MARGIN or col >= columns(width):
+    col, row = (x - MARGIN) // CELL_W, (y - HEADER) // CELL_H
+    if x < MARGIN or y < HEADER or col >= columns(width):
         return None
     n = row * columns(width) + col
     return n if 0 <= n < count else None
@@ -60,12 +104,12 @@ def icon_at(x, y, width, count):
 
 def chips(width, open_list):
     """(x, y, w, h, label, id) for every running app on the bar, to the right of Start."""
-    out, x = [], 4 + START_W + 8
+    out, x = [], PAD + START_W + 10
     for inst in running(open_list):
-        if x + CHIP_W > width:
+        if x + CHIP_W > width - TRAY_W - PAD:
             break
         out.append((x, 0, CHIP_W, CHIP_H, inst["name"][:12].upper(), inst["id"]))
-        x += CHIP_W + 4
+        x += CHIP_W + 6
     return out
 
 
@@ -78,27 +122,82 @@ def mode_for(entry, graphical):
     return "graphical" if graphical and "graphical" in modes else ("tui" if "tui" in modes else modes[0])
 
 
-def draw_graphical(app, st):
-    w, h = app.width, app.height
-    c = Canvas().clear(st["background"])
-    items = icons(st["installed"])
-    for n, entry in enumerate(items):
-        x, y = cell_xy(n, w)
-        if y + CELL_H > h - BAR_H:
-            break
-        if n == st["sel"]:
-            c.rect(x, y, CELL_W - 4, CELL_H - 4, "#3a5a8a")
-        c.rect(x + 20, y + 4, ICON, ICON, icon_color(entry["name"]))
-        c.text(x + 20 + (ICON - 6) // 2, y + 4 + (ICON - 7) // 2, label_of(entry)[0], "#ffffff")
-        label = label_of(entry)[:10]
-        c.text(x + (CELL_W - 4 - 6 * len(label)) // 2, y + 4 + ICON + 6, label, "#ffffff")
+def wallpaper(c, w, h, base):
+    """A soft vertical gradient: a little darker at the top, a little lighter toward the taskbar."""
+    top, low, band = shade(base, -8), shade(base, 22), max(6, h // 80)
+    rows = max(1, h // band)
+    for i in range(rows + 1):
+        c.rect(0, i * band, w, band, mix(top, low, i, rows))
+
+
+def draw_icon(c, entry, x, y, selected, base):
+    tile = icon_color(entry["name"])
+    ix, iy = x + (CELL_W - 4 - ICON) // 2, y + 8
+    if selected:
+        rrect(c, x, y, CELL_W - 4, CELL_H - 4, 6, ACCENT)
+        rrect(c, x + 1, y + 1, CELL_W - 6, CELL_H - 6, 6, mix(base, "#ffffff", 14))
+    rrect(c, ix + 2, iy + 4, ICON, ICON, 6, mix(base, "#000000", 45))          # shadow
+    rrect(c, ix, iy, ICON, ICON, 6, shade(tile, -34))                           # rim
+    rrect(c, ix + 1, iy + 1, ICON - 2, ICON - 2, 6, tile)                       # body
+    rrect(c, ix + 1, iy + 1, ICON - 2, (ICON - 2) // 2, 6, shade(tile, 16))     # gloss on the upper half
+    c.rect(ix + 7, iy + 2, ICON - 14, 1, shade(tile, 70))                       # highlight line
+    letter = label_of(entry)[0]
+    gx, gy = ix + (ICON - 15) // 2, iy + (ICON - 21) // 2
+    c.text(gx + 1, gy + 2, letter, shade(tile, -60), 3)
+    c.text(gx, gy + 1, letter, "#ffffff", 3)
+    name = label_of(entry)[:11]
+    label_text(c, x + (CELL_W - 4 - 6 * len(name)) // 2, iy + ICON + 10, name,
+               "#ffffff" if selected else "#d5e0f0", mix(base, "#000000", 70))
+
+
+def draw_bar(c, w, h, st):
     by = h - BAR_H
     c.rect(0, by, w, BAR_H, BAR)
-    c.rect(4, by + 3, START_W, CHIP_H, ACCENT).text(14, by + 10, "START", "#ffffff")
+    c.rect(0, by, w, 1, mix(BAR, ACCENT, 60))                                   # lit top edge
+    sx, sy = PAD, by + BAR_PAD
+    rrect(c, sx, sy, START_W, CHIP_H, 4, shade(ACCENT, -30))
+    rrect(c, sx + 1, sy + 1, START_W - 2, CHIP_H - 2, 4, ACCENT)
+    rrect(c, sx + 1, sy + 1, START_W - 2, (CHIP_H - 2) // 2, 4, shade(ACCENT, 14))
+    for i, tint in enumerate(("#ff7a6b", "#6bd48a", "#6bb3ff", "#ffd36b")):    # four panes: the Start mark
+        c.rect(sx + 8 + (i % 2) * 6, sy + 6 + (i // 2) * 6, 5, 5, tint)
+    c.text(sx + 24, sy + 9, "START", "#ffffff")
     for x, _, cw, ch, label, _id in chips(w, st["open"]):
-        c.rect(x, by + 3, cw, ch, "#2a4f80").text(x + 6, by + 10, label, "#ffffff")
+        rrect(c, x, by + BAR_PAD, cw, ch, 4, "#2c4d7c")
+        rrect(c, x + 1, by + BAR_PAD + 1, cw - 2, ch - 2, 4, "#1e3a62")
+        c.rect(x + 10, by + BAR_PAD + ch - 3, cw - 20, 2, "#6bb3ff")            # open marker
+        c.rect(x + 8, by + BAR_PAD + 9, 5, 5, "#6bd48a")                        # status dot
+        c.text(x + 18, by + BAR_PAD + 8, label, "#eaf2ff")
+    run = len(running(st["open"]))
+    tx = w - TRAY_W - PAD
+    rrect(c, tx, by + BAR_PAD, TRAY_W, CHIP_H, 4, "#0b1626")
+    tray = "KOS" if not run else f"{run} OPEN"
+    c.text(tx + (TRAY_W - 6 * len(tray)) // 2, by + BAR_PAD + 8, tray, "#8fb4e8")
+
+
+def draw_graphical(app, st):
+    w, h = app.width, app.height
+    base = st["background"]
+    c = Canvas().clear(base)
+    wallpaper(c, w, h, base)
+    items = icons(st["installed"])
+    label_text(c, MARGIN, 11, "KOS", "#ffffff", mix(base, "#000000", 60))
+    c.text(MARGIN + 28, 14, "DESKTOP", mix(base, "#ffffff", 55))
+    count = f"{len(items) - 1} APPS"
+    c.text(w - MARGIN - 6 * len(count), 14, count, mix(base, "#ffffff", 55))
+    c.rect(MARGIN, HEADER - 8, w - 2 * MARGIN, 1, mix(base, "#ffffff", 14))
+    for n, entry in enumerate(items):
+        x, y = cell_xy(n, w)
+        if y + CELL_H > h - BAR_H or len(c.ops) > ICON_OPS:
+            break
+        draw_icon(c, entry, x, y, n == st["sel"], base)
+    draw_bar(c, w, h, st)
     if st["note"]:
-        c.text(6, by - 12, st["note"][:60].upper(), "#ffcc00")
+        note = st["note"][:60].upper()
+        nw = 6 * len(note) + 20
+        nx, ny = (w - nw) // 2, h - BAR_H - 30
+        rrect(c, nx, ny, nw, 22, 4, "#ffcc00")
+        rrect(c, nx + 1, ny + 1, nw - 2, 20, 4, "#1b1b2f")
+        c.text(nx + 10, ny + 7, note, "#ffcc00")
     app.present(c)
 
 
@@ -176,10 +275,10 @@ def main():
             x, y = ev["x"], ev["y"]
             by = app.height - BAR_H
             if y >= by:
-                if 4 <= x < 4 + START_W:
+                if PAD <= x < PAD + START_W:
                     focus(SEARCH)
                 for cx, _, cw, ch, _label, ident in chips(app.width, st["open"]):
-                    if cx <= x < cx + cw and by + 3 <= y < by + 3 + ch:
+                    if cx <= x < cx + cw and by + BAR_PAD <= y < by + BAR_PAD + ch:
                         app.request_focus(ident)
             else:
                 n = icon_at(x, y, app.width, count)
