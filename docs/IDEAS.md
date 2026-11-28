@@ -116,6 +116,22 @@ land instead of getting lost in chat.
   the kernel itself hold an open *pending* until KOS has scanned the file's
   content, which is a stronger and more general mechanism than a mode bit -
   worth it if directory-level locking turns out not to be enough.
+- **Make the Store's screen-only apps real.** 198 apps in `apps/store/` are screens that say what they need and do nothing else. Each waits on one missing piece of KOS; build the piece and every app under it can be built. Full checklist: `docs/STORE_TODO.md` (generated from `suite/store_data.py`). Largest groups first:
+  - `osread` (36): Accessibility Settings, Additional Drivers, Battery, Color Profiles, Data Encryption, Device Health Services, Device Setup, Disk Images, Disk Partitioning, Disk Utility, Fonts, Hardware Inspector, Health Data Sharing, Help, Language Support, Logs, Network Monitor, Network Settings, Notifications, OS Upgrade, Power Statistics, Privacy Controls, Quick Settings, Registry Editor, Screen Recording, Screenshot, Script Editor, Security Center, Server Management, Settings, Shortcuts, Startup Applications, Task Manager, Tips, Troubleshooting, Window Management.
+  - `net` (32): BitTorrent, Browser, Casting, Cloud Shell, Cloud Synchronization, Earth Timelapse, Email Marketing, Error Reporting, Feedback, Find My, Live TV, Mail, Maps, Messages, Multiplayer Hub, Network Sharing, News, Podcasts, Remote Desktop, Satellite Imagery Analysis, Search, Social Spaces, Software Updater, Stocks, Street View, Translate, TV, Video Calls, Virtual Phone Number, Weather, Wireless Streaming, YouTube.
+  - `neural` (31): Adaptive Calibration, Attention Monitor, Audio Interface, Cognitive Training, Creative Interface, Device Communication, Environmental Control, Feedback Controller, Haptic Interface, Intent Recognition, Memory Assistance, Mobility Control, Motor Control, Neural Communication, Neural Gaming, Neural Keyboard, Neural Learning, Neural Mouse, Neural Navigation, Neural Operating Environment, Neural Security, Neural Signal Monitor, Neural Signal Processor, Neurofeedback, Prosthetic Control, Rehabilitation Training, Sensory Feedback, Sleep Monitor, Speech Interface, Thought-to-Text, Visual Interface.
+  - `gfx` (25): 3D Model Editor, Block World, CAD, Circuit and PCB Viewer, Earth Explorer, Education Environment, Encounter Dinosaurs, Environment Customization, Fitness Environment, Flight Simulator, Font Editor, Freeform, Game Asset Viewer, Game Bar, Immersive Environments, Mindfulness, Mixed Reality Viewer, Paint, Screen Magnifier, Spatial Workspace, Virtual Desktop, VR Experiences, VR Games, VR Home, VR Tutorial.
+  - `file` (12): Archive Manager, Digital Signatures, Document Viewer, Encrypted File Viewer, Executable File Inspector, File Viewer, Files, Font Installer, Hex Editor, Install Media Creator, Metadata Editor, PDF Tools.
+  - `sens` (12): Boundary Setup, Compass, Eye Tracking, Fitness, Floor Calibration, Handwriting Input, Health, Location Services, Movement Calibration, Navigation, Room Calibration, Spatial Tracking.
+  - `aud` (9): Audio Settings, Live Captions, Microphone Settings, Screen Reader, Sound Environment, Speech Recognition, Text to Speech, Voice Control, Voice Memos.
+  - `cam` (9): Camera, Color Identifier, Document Scanner, Face Tracking, Hand Tracking, Magnifier, Measure, Passthrough View, Visual Search.
+  - `media` (9): 360-Degree Video Viewer, 3D Video Viewer, Comic Book Reader, Media Converter, Media Library, Music, OCR, Photos, Video Player.
+  - `radio` (8): Bluetooth, Device Pairing, Firmware Updater, Phone, Safety, VR Controller Setup, Wi-Fi, Wireless File Transfer.
+  - `hw` (7): Color Measurement, Disc Player, Disc Utilities, Display Calibration, Fax, MIDI Configuration, Printer Management.
+  - `acct` (5): Books, Cloud Drive, Online Accounts, User Profile, Wallet.
+  - `ai` (1): Voice Assistant.
+  - `render` (1): Web File Viewer.
+  - `run` (1): Python Notebooks.
 
 ## Backlog - from the addresses / extensions / layers round
 
