@@ -1,0 +1,11 @@
+{
+  "name": "store.block-world",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Explore, build and interact in a block-based world."
+}

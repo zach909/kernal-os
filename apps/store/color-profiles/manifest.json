@@ -1,0 +1,11 @@
+{
+  "name": "store.color-profiles",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Choose the colour profile for each screen and printer."
+}

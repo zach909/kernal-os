@@ -1,0 +1,11 @@
+{
+  "name": "store.color-measurement",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Measure colour with a colorimeter."
+}

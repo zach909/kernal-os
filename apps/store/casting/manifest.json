@@ -1,0 +1,11 @@
+{
+  "name": "store.casting",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Show what you see on another screen (Casting and Screen Sharing are one function)."
+}

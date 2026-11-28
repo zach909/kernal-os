@@ -1,0 +1,11 @@
+{
+  "name": "store.printers",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Add printers, see the print queue and manage print services (printers and the print queue are one function)."
+}

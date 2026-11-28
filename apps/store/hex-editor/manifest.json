@@ -1,0 +1,11 @@
+{
+  "name": "store.hex-editor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "View and edit any file as raw bytes (binary viewer and hexadecimal editor are one function)."
+}

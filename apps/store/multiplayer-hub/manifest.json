@@ -1,0 +1,11 @@
+{
+  "name": "store.multiplayer-hub",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Find and join games with other people."
+}

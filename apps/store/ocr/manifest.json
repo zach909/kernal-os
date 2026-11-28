@@ -1,0 +1,11 @@
+{
+  "name": "store.ocr",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Read the text out of scanned pages and pictures (document reader and text extractor are one function)."
+}

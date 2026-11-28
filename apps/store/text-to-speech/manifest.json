@@ -1,0 +1,11 @@
+{
+  "name": "store.text-to-speech",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Speak text aloud (speech synthesis)."
+}

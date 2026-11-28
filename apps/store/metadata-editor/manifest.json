@@ -1,0 +1,11 @@
+{
+  "name": "store.metadata-editor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Read and change the hidden details inside media and documents."
+}

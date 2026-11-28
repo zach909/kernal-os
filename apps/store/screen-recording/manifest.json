@@ -1,0 +1,11 @@
+{
+  "name": "store.screen-recording",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Record the screen as video. Apps cannot read the screen by design: a recorder would break the security model, and the trusted password overlay must never be capturable."
+}

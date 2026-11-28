@@ -1,0 +1,131 @@
+General File Viewer
+File Manager
+File Explorer
+Text File Viewer
+Plain Text Editor
+Rich Text Editor
+Document Viewer
+Word Processor
+PDF Viewer
+PDF Editor
+Spreadsheet Viewer
+Spreadsheet Editor
+Presentation Viewer
+Presentation Editor
+Ebook Reader
+EPUB Reader
+MOBI Reader
+Comic Book Reader
+Markdown Viewer
+Markdown Editor
+HTML Viewer
+XML Viewer
+JSON Viewer
+CSV Viewer
+TSV Viewer
+Code Editor
+Source Code Viewer
+Programming IDE
+Terminal Emulator
+Log File Viewer
+Configuration File Editor
+Database Viewer
+Database Editor
+SQL Editor
+Data File Viewer
+Binary File Viewer
+Hexadecimal Editor
+Image Viewer
+Image Editor
+Photo Viewer
+Photo Editor
+Vector Graphics Viewer
+Vector Graphics Editor
+Drawing Viewer
+Diagram Viewer
+Diagram Editor
+Screenshot Viewer
+RAW Image Viewer
+GIF Viewer
+SVG Viewer
+Audio Player
+Music Player
+Sound File Editor
+Audio Waveform Viewer
+Audio Recording Editor
+Video Player
+Video Editor
+Video Converter
+Subtitle Viewer
+Subtitle Editor
+Media Metadata Viewer
+3D Model Viewer
+3D Model Editor
+CAD File Viewer
+CAD Editor
+Architectural Drawing Viewer
+Technical Drawing Viewer
+Animation Viewer
+Animation Editor
+Game Asset Viewer
+Font Viewer
+Font Manager
+Font Editor
+Archive Viewer
+Archive Extractor
+Archive Creator
+Compressed File Manager
+Disk Image Viewer
+Disk Image Mounter
+Virtual Disk Manager
+ISO File Viewer
+Email Viewer
+Email Archive Viewer
+Calendar File Viewer
+Contact File Viewer
+vCard Viewer
+Map File Viewer
+GIS File Viewer
+GPS Track Viewer
+Scientific Data Viewer
+Mathematical File Viewer
+Statistical Data Viewer
+Electronic Circuit Viewer
+PCB Design Viewer
+Presentation Notes Viewer
+Digital Signature Viewer
+Certificate Viewer
+Metadata Editor
+File Comparison Viewer
+File Difference Editor
+File Recovery Tool
+File Conversion Tool
+File Preview Tool
+File Search Tool
+Document Scanner
+OCR Document Reader
+OCR Text Extractor
+Digital Book Manager
+Reference Document Viewer
+Mind Map Viewer
+Flowchart Viewer
+Project File Viewer
+Project Planning File Editor
+Diagram Export Viewer
+Web Archive Viewer
+Offline Website Viewer
+RSS Feed Reader
+Podcast Player
+Streaming Media Player
+Virtual Machine File Viewer
+Container File Viewer
+Package File Viewer
+Installer Package Viewer
+Executable File Inspector
+System File Viewer
+Backup File Viewer
+Encrypted File Viewer
+Password-Protected Document Viewer
+Digital Notebook
+Handwriting Viewer
+Handwriting Editor

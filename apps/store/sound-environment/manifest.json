@@ -1,0 +1,11 @@
+{
+  "name": "store.sound-environment",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Choose the sound of a virtual place."
+}

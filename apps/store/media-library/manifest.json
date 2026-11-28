@@ -1,0 +1,11 @@
+{
+  "name": "store.media-library",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Browse all your music, videos and photos in one place."
+}

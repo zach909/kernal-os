@@ -1,0 +1,11 @@
+{
+  "name": "store.voice-control",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Control a computer using voice commands, and set up how it listens."
+}

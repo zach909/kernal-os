@@ -1,0 +1,11 @@
+{
+  "name": "store.neurofeedback",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Show you your own brain activity so you can learn to change it."
+}

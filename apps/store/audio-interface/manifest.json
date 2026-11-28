@@ -1,0 +1,11 @@
+{
+  "name": "store.audio-interface",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Deliver or read sound through the neural link. Anything that moves a limb or a chair, or stimulates a person, is safety-critical and needs clinical-grade verification that this repository cannot provi"
+}

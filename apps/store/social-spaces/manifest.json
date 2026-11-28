@@ -1,0 +1,11 @@
+{
+  "name": "store.social-spaces",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Meet people in shared virtual spaces. Also needs 3D graphics."
+}

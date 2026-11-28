@@ -1,0 +1,11 @@
+{
+  "name": "store.data-encryption",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Encrypt and decrypt data for an app. KOS encrypts its volume at boot, but the vault apps use is not encrypted yet (rule 8) and no service encrypts data for an app."
+}

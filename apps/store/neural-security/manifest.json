@@ -1,0 +1,11 @@
+{
+  "name": "store.neural-security",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Protect the neural link and the signals that pass over it."
+}

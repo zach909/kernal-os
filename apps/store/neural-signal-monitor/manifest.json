@@ -1,0 +1,11 @@
+{
+  "name": "store.neural-signal-monitor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Watch brain and nerve signals live, and the health of the device that records them (acquisition and hardware monitoring are one function)."
+}

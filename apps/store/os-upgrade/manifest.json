@@ -1,0 +1,11 @@
+{
+  "name": "store.os-upgrade",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Upgrade computer operating systems. Software Updates (`software-updates`) says plainly that an app cannot update the OS."
+}

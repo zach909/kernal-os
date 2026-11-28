@@ -1,0 +1,11 @@
+{
+  "name": "store.creative-interface",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Draw, compose and make things by intent."
+}

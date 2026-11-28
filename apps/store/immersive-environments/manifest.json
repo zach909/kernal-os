@@ -1,0 +1,11 @@
+{
+  "name": "store.immersive-environments",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Places you can step into."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "store.comic-reader",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Read comic books (CBZ, CBR and similar)."
+}

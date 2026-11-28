@@ -1,0 +1,11 @@
+{
+  "name": "store.encrypted-file-viewer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Open encrypted and password-protected files. KOS's vault is not encrypted yet (rule 8), so an app cannot use it for this."
+}

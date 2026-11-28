@@ -1,0 +1,11 @@
+{
+  "name": "store.passthrough-view",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "See the real room through the headset cameras."
+}

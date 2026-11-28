@@ -1,0 +1,11 @@
+{
+  "name": "store.attention-monitor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Notice how well you are focusing."
+}

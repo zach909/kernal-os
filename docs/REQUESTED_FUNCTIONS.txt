@@ -1,0 +1,178 @@
+Search the internet for information.
+AI assistant for conversations, reasoning, research and content creation.
+Voice-controlled personal assistant.
+Browse the internet.
+Send, receive and organize emails.
+Manage schedules, appointments and events.
+Store and manage contacts.
+Store and organize files online.
+Create and edit documents.
+Create and edit spreadsheets.
+Create presentations.
+Create surveys, questionnaires and quizzes.
+Build websites.
+Create notes and lists.
+Manage tasks and to-do lists.
+Communicate through messages.
+Make video and audio calls.
+Manage classes, assignments and educational materials.
+Navigate and find locations.
+Explore a 3D representation of Earth.
+Explore locations through panoramic street imagery.
+Identify objects and extract information from images.
+Store, organize and edit photographs and videos.
+Capture photographs and videos.
+Send and receive text messages.
+Make and receive phone calls.
+Browse, organize and share files.
+Generate authentication codes.
+Store and manage passwords.
+Store payment cards, tickets and digital identification.
+Make digital payments.
+Control smart home devices.
+Manage children's devices and parental controls.
+Locate devices and personal belongings.
+Monitor and manage device usage.
+Translate languages and conversations.
+Discover and read news.
+Find and install applications.
+Discover and play games.
+Read digital books and audiobooks.
+Scan applications for security threats.
+Discover and watch television and movies.
+Watch, upload and share videos.
+Stream and discover music.
+Provide children with age-appropriate videos.
+Manage video channels and content.
+Edit and produce videos.
+Stream live television.
+Explore art, museums and cultural collections.
+Track physical activity and fitness.
+Share health and fitness data between applications.
+Track fitness, activity, sleep and health measurements.
+Make calls and send messages using a virtual phone number.
+Navigate using traffic and road information.
+Search and compare flights.
+Organize and research trips.
+Discover and compare products.
+Follow financial markets and stock information.
+Analyze search trends and public interest.
+Search academic research and scientific publications.
+Search and explore books.
+Create animations using geographic imagery.
+Remotely access computers.
+Type using a virtual keyboard.
+Enter text through handwriting.
+Convert speech into text and provide speech synthesis.
+Record, transcribe and search audio.
+Generate and edit images.
+Research and organize information using source-grounded AI.
+Create and publish blogs.
+Manage business listings.
+Create and manage advertisements.
+Analyze website and application activity.
+Monetize websites with advertisements.
+Monetize mobile applications.
+Manage website tracking tags.
+Monitor website search performance.
+Manage cloud infrastructure and services.
+Build and manage applications and backend services.
+Experiment with and build AI applications.
+Write and execute Python notebooks.
+Analyze satellite imagery and geographic data.
+Discover and use fonts.
+Run cloud-based command-line tools.
+Publish and manage mobile applications.
+Read and organize digital notebooks.
+Create collaborative workspaces and documents.
+Organize projects and team tasks.
+Create collaborative digital whiteboards.
+Manage websites, documents and organizational content.
+Create diagrams, flowcharts and technical drawings.
+Plan and manage projects.
+Create and manage relational databases.
+Create publications and page layouts.
+Create interactive presentations and web-based reports.
+Edit and produce videos.
+Create graphics, images and designs using AI.
+Capture screenshots and record screens.
+Connect and synchronize phones with computers.
+Provide remote computer assistance.
+Maintain and optimize computers.
+Protect devices against security threats.
+Manage family screen time and digital safety.
+Discover news, information and personalized content.
+Configure gaming accessories.
+Manage children's gaming activities.
+Access gaming tools and screen recording.
+Earn and redeem rewards through eligible activities.
+Play digital card games.
+Play digital Mahjong.
+Play Minesweeper puzzles.
+Solve Sudoku puzzles.
+Simulate aircraft and aviation.
+Explore, build and interact in a block-based world.
+Develop and debug software.
+Write, edit and debug code.
+Host, manage and collaborate on software projects.
+Manage Git repositories using a graphical interface.
+Manage cloud computing resources.
+Configure and manage cloud services.
+Manage and query databases.
+Analyze data and create interactive reports.
+Build business applications.
+Automate workflows and repetitive tasks.
+Automate desktop computer operations.
+Build business websites.
+Build and manage AI agents.
+Manage business operations and customer relationships.
+Manage sales activities and customers.
+Manage customer support operations.
+Manage business finances and operations.
+Manage computers and software deployments.
+Manage Windows servers and computers.
+Create and manage virtual machines.
+Monitor computer performance.
+Inspect system resource usage.
+View and modify system configuration databases.
+Browse and insert special characters.
+Read screen content aloud.
+Control a computer using voice commands.
+Convert spoken commands into computer actions.
+Configure accessibility features.
+Scan documents and extract text from images.
+Check spelling, grammar and writing clarity.
+Manage and share business videos.
+Manage appointments and reservations.
+Coordinate workplace locations and schedules.
+Communicate through organizational communities.
+Analyze work habits and productivity.
+Organize and access workplace learning.
+Access organizational information and resources.
+Manage email and messaging infrastructure.
+Manage organizational users and services.
+Manage identities and access permissions.
+Manage security alerts and protection.
+Manage data governance and compliance.
+Import and transform data.
+Build data models and calculations.
+Synchronize files between computers and cloud storage.
+Create computer installation media.
+Upgrade computer operating systems.
+Download and install system updates.
+Inspect graphics and audio hardware.
+Remove unnecessary files.
+Optimize storage drives.
+Configure system startup and services.
+Monitor and manage running applications.
+Browse and manage files and folders.
+Configure computer system settings.
+Monitor computer security status.
+Manage network access rules.
+Send faxes and scan documents.
+Manage printers and print services.
+Enlarge screen content.
+Create and edit three-dimensional models.
+View and inspect 3D models.
+Access compatible mixed-reality environments.
+Manage compatible mixed-reality devices.

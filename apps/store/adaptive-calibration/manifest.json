@@ -1,0 +1,11 @@
+{
+  "name": "store.adaptive-calibration",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Keep the interface tuned to the person as their signals drift (adaptive and neural calibration are one function)."
+}

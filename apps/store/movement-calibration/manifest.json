@@ -1,0 +1,11 @@
+{
+  "name": "store.movement-calibration",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Tune how your movements are read."
+}

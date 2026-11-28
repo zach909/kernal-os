@@ -1,4 +1,4 @@
-"""The Store (``apps/store``): 88 apps generated from ``suite/store_data.py``. Every one packs through the proof gate
+"""The Store (``apps/store``): the apps generated from ``suite/store_data.py``. Every one packs through the proof gate
 under ``store.<folder>``; the generated files are what the generator would write; each working app is driven through
 its real ``main()`` with a fake SDK, including refusals and hostile input. Shell apps are checked to claim nothing."""
 
@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "suite"))
 
 import store_data as D  # noqa: E402
 import store_gen  # noqa: E402
+import store_requests as R  # noqa: E402
 from kos.kapp import Manifest, pack_tree  # noqa: E402
 
 STORE = ROOT / "apps" / "store"
@@ -103,7 +104,7 @@ class TestWholeStore(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             made = pack_tree(STORE, Path(t) / "out")
         self.assertEqual(sorted(m.name for m in made), sorted("store." + e["id"] for e in D.E))
-        self.assertEqual(len(made), 88)
+        self.assertEqual(len(made), len(D.E))
 
     def test_what_is_on_disk_is_what_the_generator_writes(self):
         for p, want in store_gen.outputs().items():
@@ -132,6 +133,30 @@ class TestWholeStore(unittest.TestCase):
         self.assertIn("GOOGLE GLASS", listed)
         self.assertTrue(set(d for e in D.E for d in e["dev"]) <= set(D.DEVICES))
         self.assertEqual({d for e in D.E for d in e["dev"]}, set(D.DEVICES))
+
+    def test_every_line_of_every_request_list_is_answered_by_an_app_that_exists(self):
+        have, bad = R.answers(D.E)
+        self.assertEqual(bad, [], "a key that matches no line of any docs/REQUESTED_*.txt")
+        self.assertEqual([k for k, who in have.items() if not who], [], "a requested line nothing answers")
+        ids, suite = {e["id"] for e in D.E}, R.suite_ids()
+        for target, _ in R.MAP:
+            kind, name = target.split(":", 1)
+            if kind == "store":
+                self.assertIn(name, ids, target)
+            elif kind == "suite":
+                self.assertIn(name, suite, target)
+            else:
+                self.assertIn(name, R.OS, target)
+                self.assertTrue((ROOT / R.OS[name]).exists(), target)
+
+    def test_an_app_made_for_a_request_names_the_lines_it_answers_and_one_app_per_function(self):
+        existing = {e["id"] for e in D.E if not e.get("asks")}
+        titles = [e["title"].casefold() for e in D.E]
+        self.assertEqual(len(titles), len(set(titles)), "two apps with one title")
+        for e in D.E:
+            for key in e.get("asks", ()):
+                self.assertIn(R.normal(key), {R.normal(t) for _, t in R.lines()}, e["id"])
+        self.assertTrue(existing, "the original default-app list is still here")
 
     def test_a_shell_claims_nothing_and_always_leaves_on_escape(self):
         for e in D.E:

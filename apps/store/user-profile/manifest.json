@@ -1,0 +1,11 @@
+{
+  "name": "store.user-profile",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Your name, picture and personal details on the device. KOS keeps no cached logins or profiles by design: every action needs the password."
+}

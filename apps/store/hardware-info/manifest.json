@@ -1,0 +1,11 @@
+{
+  "name": "store.hardware-info",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Inspect graphics and audio hardware."
+}
