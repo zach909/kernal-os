@@ -1,0 +1,11 @@
+{
+  "name": "store.email-marketing",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Design and send email campaigns to lists of people."
+}

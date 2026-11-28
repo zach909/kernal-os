@@ -1,0 +1,11 @@
+{
+  "name": "store.speech-interface",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Produce speech from intended words."
+}

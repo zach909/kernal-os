@@ -1,0 +1,11 @@
+{
+  "name": "store.disk-images",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Open, mount and manage disk, ISO, virtual-machine and container images."
+}

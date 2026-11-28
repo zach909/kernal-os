@@ -1,0 +1,11 @@
+{
+  "name": "store.intent-recognition",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Work out what the person means to do from their signals (decoding and intent classification are one function)."
+}

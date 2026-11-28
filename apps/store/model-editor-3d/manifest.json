@@ -1,0 +1,11 @@
+{
+  "name": "store.model-editor-3d",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Create and edit three-dimensional models."
+}

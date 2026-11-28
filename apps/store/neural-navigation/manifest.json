@@ -1,0 +1,11 @@
+{
+  "name": "store.neural-navigation",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Move around screens and menus by intent."
+}

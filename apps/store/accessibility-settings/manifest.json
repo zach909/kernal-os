@@ -1,0 +1,11 @@
+{
+  "name": "store.accessibility-settings",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Configure accessibility features: larger text, contrast, captions and other aids."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "store.web-file-viewer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Open saved web pages and archives, and HTML files, offline."
+}

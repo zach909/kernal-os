@@ -1,0 +1,11 @@
+{
+  "name": "store.color-identifier",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Name the colour of what the camera sees."
+}

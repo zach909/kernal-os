@@ -1,0 +1,11 @@
+{
+  "name": "store.display-calibration",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Calibrate the screen's brightness, contrast and colour."
+}

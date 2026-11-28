@@ -1,0 +1,11 @@
+{
+  "name": "store.online-accounts",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Add and manage the online accounts apps use. KOS keeps no cached logins by design: every action needs the password."
+}

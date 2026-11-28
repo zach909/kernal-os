@@ -1,0 +1,11 @@
+{
+  "name": "store.virtual-desktop",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Use your computer's desktop and windows inside a virtual space."
+}

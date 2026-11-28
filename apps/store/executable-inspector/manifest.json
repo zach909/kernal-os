@@ -1,0 +1,11 @@
+{
+  "name": "store.executable-inspector",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Look inside a program file and say what it is and what it does."
+}

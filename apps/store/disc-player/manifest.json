@@ -1,0 +1,11 @@
+{
+  "name": "store.disc-player",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Play CDs, DVDs and Blu-ray discs."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "store.file-viewer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Look at any file and preview it before opening (General File Viewer and File Preview Tool are one function)."
+}

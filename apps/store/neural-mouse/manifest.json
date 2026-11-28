@@ -1,0 +1,11 @@
+{
+  "name": "store.neural-mouse",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Point and click by intent."
+}

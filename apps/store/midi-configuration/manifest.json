@@ -1,0 +1,11 @@
+{
+  "name": "store.midi-configuration",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Set up MIDI instruments and controllers."
+}

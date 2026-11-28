@@ -1,0 +1,11 @@
+{
+  "name": "store.fax",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Send faxes and scan documents."
+}

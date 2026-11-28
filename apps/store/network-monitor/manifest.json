@@ -1,0 +1,11 @@
+{
+  "name": "store.network-monitor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "See which programs use the network and how much."
+}

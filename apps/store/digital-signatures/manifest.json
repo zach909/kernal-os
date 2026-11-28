@@ -1,0 +1,11 @@
+{
+  "name": "store.digital-signatures",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Sign documents and check signatures and certificates. KOS seals apps, but no service lets an app sign or verify a document for you."
+}

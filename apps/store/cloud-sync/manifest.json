@@ -1,0 +1,11 @@
+{
+  "name": "store.cloud-sync",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Keep settings and files in step with an online service."
+}

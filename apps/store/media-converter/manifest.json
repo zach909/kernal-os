@@ -1,0 +1,11 @@
+{
+  "name": "store.media-converter",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Convert audio and video between formats."
+}

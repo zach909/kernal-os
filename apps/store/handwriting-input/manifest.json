@@ -1,0 +1,11 @@
+{
+  "name": "store.handwriting-input",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Enter text through handwriting; view and edit handwritten notes."
+}

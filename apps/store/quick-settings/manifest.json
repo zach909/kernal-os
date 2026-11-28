@@ -1,0 +1,11 @@
+{
+  "name": "store.quick-settings",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "A fast panel for the settings you change most."
+}

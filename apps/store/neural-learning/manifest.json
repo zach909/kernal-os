@@ -1,0 +1,11 @@
+{
+  "name": "store.neural-learning",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Learn a person's signal patterns over time."
+}

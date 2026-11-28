@@ -1,0 +1,11 @@
+{
+  "name": "store.mobility-control",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Drive a wheelchair or other mobility aid from intent. Anything that moves a limb or a chair, or stimulates a person, is safety-critical and needs clinical-grade verification that this repository canno"
+}

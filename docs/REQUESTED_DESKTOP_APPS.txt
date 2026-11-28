@@ -1,0 +1,171 @@
+GENERAL DESKTOP APPLICATIONS
+
+PRODUCTIVITY
+Word processing
+Spreadsheet editor
+Presentation creator
+Plain text editor
+Rich text editor
+Document viewer
+PDF viewer
+Document scanner
+Notes and notepad
+Sticky notes
+Task manager
+To-do lists
+Calendar
+Contacts
+Email client
+Personal information manager
+Calculator
+Dictionary
+Reference library
+Desktop publishing
+
+INTERNET AND COMMUNICATION
+Internet browser
+Email and messaging
+Video calling
+Voice calling
+Contact synchronization
+Device synchronization
+Wireless file transfer
+Network sharing
+Remote desktop access
+Screen sharing
+Online account management
+Application marketplace
+
+MEDIA AND ENTERTAINMENT
+Photo viewer
+Photo library manager
+Image editor
+Video player
+Video editor
+Audio player
+Audio recorder
+Voice recorder
+Music library manager
+Podcast player
+Television and video streaming
+Movie player
+Webcam application
+Photo booth
+Music creation studio
+Media file converter
+Disc player
+
+CREATIVE APPLICATIONS
+Digital drawing
+Image creation
+Video production
+Audio production
+Music composition
+Graphic design
+Color management
+Font management
+Presentation design
+Freeform drawing canvas
+Mathematical graphing
+
+SYSTEM MANAGEMENT
+System settings
+File manager
+Application manager
+Device manager
+Storage management
+Disk management
+Disk partitioning
+Backup and recovery
+System migration
+System information
+Activity monitor
+Process monitor
+Resource monitor
+Network monitor
+Software updates
+Printer management
+Bluetooth management
+Wireless network management
+Power management
+User account management
+Security center
+Firewall management
+Password manager
+Credential manager
+
+DEVELOPMENT AND AUTOMATION
+Command-line terminal
+Script editor
+Task automation
+Workflow automation
+Application installer
+Package management
+System configuration tools
+Developer utilities
+Mathematical equation editor
+Programming calculator
+
+SCREEN AND ACCESSIBILITY
+Screenshot capture
+Screen recording
+Screen magnification
+Screen reader
+Voice control
+Speech recognition
+Text-to-speech
+Accessibility settings
+Color identification
+Display calibration
+Screen time management
+Focus management
+
+ORGANIZATION AND PERSONAL MANAGEMENT
+Reminders
+Alarm clock
+Stopwatch
+Countdown timer
+World clock
+Weather
+Maps
+Navigation
+Location services
+News reader
+Financial market tracker
+Journal
+Home device management
+Game library
+Chess
+Casual games
+
+SUPPORT AND MAINTENANCE
+Help center
+Troubleshooting
+Feedback submission
+Remote assistance
+System diagnostics
+Error reporting
+System logs
+Console
+Device configuration
+File recovery
+Data transfer
+Migration assistant
+Print queue management
+
+ADDITIONAL SYSTEM UTILITIES
+Font installer
+Audio device configuration
+MIDI configuration
+Color profile management
+Digital color measurement
+Directory services management
+Bluetooth file exchange
+Wireless device configuration
+Optical disc utilities
+Voice accessibility configuration
+Window management
+Desktop workspace management
+Application shortcuts
+File indexing
+Search utility

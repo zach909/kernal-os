@@ -1,0 +1,11 @@
+{
+  "name": "store.spatial-tracking",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Track where the headset and controllers are in the room."
+}

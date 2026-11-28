@@ -1,0 +1,11 @@
+{
+  "name": "store.font-installer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Install and remove font files."
+}

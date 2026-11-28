@@ -1,0 +1,102 @@
+VR / AR SYSTEM APPLICATIONS
+
+Home Environment
+Virtual Desktop
+Application Library
+App Store
+Web Browser
+Settings
+File Manager
+Photo Gallery
+Video Player
+Music Player
+Media Library
+Camera
+Screen Recording
+Screenshot Tool
+Voice Assistant
+Voice Recorder
+Notifications
+Quick Settings
+User Profile
+Account Management
+Device Management
+Network Settings
+Wi-Fi Management
+Bluetooth Management
+Controller Configuration
+Hand Tracking
+Eye Tracking
+Face Tracking
+Spatial Tracking
+Guardian / Boundary Setup
+Room Calibration
+Floor Calibration
+Play Area Setup
+Movement Calibration
+Accessibility Settings
+Display Settings
+Audio Settings
+Microphone Settings
+Language Settings
+Privacy Settings
+Security Settings
+Permission Manager
+Storage Manager
+Battery Manager
+Device Update Manager
+Application Update Manager
+System Diagnostics
+Device Help
+Tutorials
+User Guide
+Remote Assistance
+Casting / Screen Sharing
+Wireless Streaming
+Virtual Keyboard
+Text Input
+Communication
+Video Calling
+Messaging
+Contacts
+Calendar
+Clock
+Timer
+Stopwatch
+Weather
+Calculator
+Notes
+Tasks
+Social Spaces
+Multiplayer Hub
+Avatar Customization
+Virtual Meeting Rooms
+Education Environment
+3D Model Viewer
+Spatial Workspace
+Immersive Environments
+Meditation Environment
+Fitness Environment
+Exercise Tracking
+Travel Experiences
+Interactive Experiences
+360-Degree Video Viewer
+3D Video Viewer
+Mixed Reality Viewer
+Passthrough View
+Environment Customization
+Background Customization
+Sound Environment
+Device Pairing
+Controller Pairing
+Companion Device Connection
+Cloud Synchronization
+Backup and Restore
+Data Management
+Parental Controls
+Digital Wellbeing
+Usage Statistics
+Troubleshooting
+System Recovery
+Power Management
+System Information

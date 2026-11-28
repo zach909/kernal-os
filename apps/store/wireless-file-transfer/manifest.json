@@ -1,0 +1,11 @@
+{
+  "name": "store.wireless-file-transfer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Send files to a nearby device over Wi-Fi or Bluetooth (wireless transfer and Bluetooth file exchange are one function)."
+}

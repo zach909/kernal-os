@@ -1,0 +1,11 @@
+{
+  "name": "store.wireless-streaming",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Stream games and apps from a computer to a headset over Wi-Fi."
+}

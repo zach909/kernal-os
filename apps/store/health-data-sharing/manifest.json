@@ -1,0 +1,11 @@
+{
+  "name": "store.health-data-sharing",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Share health and fitness data between applications. Apps never call each other. The only route is a shared folder you grant (`kos grant APP space:NAME`)."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "store.circuit-viewer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "View electronic circuit and printed-circuit-board designs."
+}
