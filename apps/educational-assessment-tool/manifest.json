@@ -1,0 +1,13 @@
+{
+  "name": "educational-assessment-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Educational Assessment Tool - Multiple-choice (single/multi-answer), scored, with per-question statistics."
+}
