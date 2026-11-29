@@ -1,0 +1,14 @@
+{
+  "name": "debug-helper",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:logs"
+  ],
+  "description": "Debug Helper - Explains pasted Python tracebacks and JavaScript stacks and summarises pasted pstats text; it does not run code, attach a debugger or profile anything. Can read saved logs."
+}

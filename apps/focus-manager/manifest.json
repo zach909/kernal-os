@@ -1,0 +1,14 @@
+{
+  "name": "focus-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:tasks"
+  ],
+  "description": "Focus Manager - Pomodoro sessions (25/5, long break after 4), self-logged distractions and daily/weekly totals. Screen time and wellbeing numbers are SELF-REPORTED: an app cannot measure other apps or"
+}

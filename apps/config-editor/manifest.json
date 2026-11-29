@@ -1,0 +1,14 @@
+{
+  "name": "config-editor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:repos"
+  ],
+  "description": "Config Editor - Parse, validate, convert and diff JSON, TOML, INI, .env and .properties with line-numbered errors and light schema rules. No YAML (not in the standard library)."
+}

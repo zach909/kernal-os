@@ -1,0 +1,13 @@
+{
+  "name": "cloud-resource-inventory",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Cloud Resource Inventory - A register of cloud resources and their monthly cost you typed in. It reads no cloud account and manages nothing remotely."
+}

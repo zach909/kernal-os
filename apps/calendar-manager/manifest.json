@@ -1,0 +1,14 @@
+{
+  "name": "calendar-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:calendar"
+  ],
+  "description": "Calendar Manager - Creates the shared folder `calendar`; the Appointment Scheduler can put bookings on it once you grant write access."
+}

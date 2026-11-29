@@ -1,0 +1,13 @@
+{
+  "name": "digital-asset-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Digital Asset Manager - A catalogue of asset metadata and usage rights. It does not store the files."
+}

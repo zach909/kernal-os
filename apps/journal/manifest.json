@@ -1,0 +1,13 @@
+{
+  "name": "journal",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Journal - Dated entries (several per day, backdating allowed), mood tag, search, writing streak, entries from this date in earlier years, and export to one Markdown text (also saved to the vault as jo"
+}

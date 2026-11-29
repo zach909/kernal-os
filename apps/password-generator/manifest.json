@@ -1,0 +1,13 @@
+{
+  "name": "password-generator",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Password Generator - Random passwords and passphrases (secrets module), exact entropy, and an offline strength check. It never stores or shows saved passwords: a vault needs encryption KOS does not ha"
+}

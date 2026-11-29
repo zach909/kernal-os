@@ -1,0 +1,13 @@
+{
+  "name": "no-code-development-platform",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "No-Code Development Platform - Add fields one prompt at a time; no syntax to learn."
+}

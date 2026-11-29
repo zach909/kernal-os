@@ -1,0 +1,14 @@
+{
+  "name": "model-viewer-3d",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "3D Model Viewer - Wireframe only: reads OBJ vertices and faces (no materials, textures or normals), four built-in shapes, bounding box, area, volume of closed meshes, STL and OBJ export. No shading or"
+}

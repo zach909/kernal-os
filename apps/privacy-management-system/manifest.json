@@ -1,0 +1,13 @@
+{
+  "name": "privacy-management-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Privacy Management System - A register of processing activities, data-subject requests (deadline-flagged) and breaches. It does not discover personal data or contact anyone."
+}

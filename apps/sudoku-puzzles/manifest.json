@@ -1,0 +1,13 @@
+{
+  "name": "sudoku-puzzles",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Sudoku Puzzles - Unique-solution puzzles at three levels, conflict marking and a solved counter. Turn-based; no timer."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "org-admin-console",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Organization Administration Console - Accounts, groups and access policy in one console (registers and decisions; no directory enforcement)."
+}

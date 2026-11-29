@@ -1,0 +1,13 @@
+{
+  "name": "diagram-editor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Diagram Editor - Text-defined flow diagrams drawn as boxes and arrows; SVG export."
+}

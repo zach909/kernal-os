@@ -1,0 +1,13 @@
+{
+  "name": "book-catalogue",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Book Catalogue - Your books by shelf, with ISBN-10 and ISBN-13 check-digit validation. It does not search a library or bookshop."
+}

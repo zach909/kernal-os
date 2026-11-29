@@ -1,0 +1,13 @@
+{
+  "name": "data-archiving-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Data Archiving System - Register of archived datasets: location, checksum, retention, verification. It does not move or compress data."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "parental-controls",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Parental Controls - Rules for each child written down. It enforces nothing on any device: only the OS can limit apps, and KOS apps cannot manage other devices."
+}

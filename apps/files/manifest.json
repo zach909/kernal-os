@@ -1,0 +1,15 @@
+{
+  "name": "files",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:files",
+    "service:scan"
+  ],
+  "description": "Files - Browse folders and zip files (never extracted), read text, scan what is selected. Replaces `kos ls`, `cat`, `explore`, `view`. Writing a file stays `kos write`: it needs the exclusive administ"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "email-client",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:contacts",
+    "network"
+  ],
+  "description": "Email Client - Local accounts, folders, compose/reply/forward, search, rules and a relay queue. SMTP/IMAP to other servers only via an optional relay with network access; it does not fetch mail from o"
+}

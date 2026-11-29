@@ -1,0 +1,13 @@
+{
+  "name": "audit-log-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Audit Log Manager - Append-only, hash-chained log; verification pinpoints the first tampered entry."
+}

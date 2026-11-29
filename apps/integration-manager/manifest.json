@@ -1,0 +1,13 @@
+{
+  "name": "integration-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Integration Manager - A register of integrations (systems, status, owner, last sync). It does not run or monitor them."
+}

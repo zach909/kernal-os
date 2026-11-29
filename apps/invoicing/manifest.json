@@ -1,0 +1,15 @@
+{
+  "name": "invoicing",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:invoices",
+    "uses:contacts"
+  ],
+  "description": "Invoicing - Invoices with lines, discount and tax, sequential numbers, status, payments, balance due, ageing, text/HTML export. Single currency; no payment processing, no emailing or sending, no recur"
+}

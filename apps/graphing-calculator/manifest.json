@@ -1,0 +1,14 @@
+{
+  "name": "graphing-calculator",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Graphing Calculator - Plots up to four y=f(x) curves with roots and intersections; no parametric, polar or implicit plots."
+}

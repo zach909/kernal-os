@@ -1,0 +1,13 @@
+{
+  "name": "file-synchronization-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "File Synchronization Tool - Computes the sync plan (copy/update/delete/conflict, three-way with a base listing) from pasted file listings. It cannot read or move files itself."
+}

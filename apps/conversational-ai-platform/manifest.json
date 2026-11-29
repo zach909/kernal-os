@@ -1,0 +1,13 @@
+{
+  "name": "conversational-ai-platform",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Conversational AI Platform - Intent matching with multi-turn slot filling and analytics. Rule-based; not a generative model."
+}

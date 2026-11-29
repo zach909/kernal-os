@@ -1,0 +1,14 @@
+{
+  "name": "software-updates",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:packages"
+  ],
+  "description": "Software Updates - Installed apps with their run permits: install, update, remove, permit and revoke. Each scans first, then asks your password. Replaces `kos install`, `update`, `remove`, `permit`, `"
+}

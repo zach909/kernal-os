@@ -1,0 +1,13 @@
+{
+  "name": "video-channel-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Video Channel Manager - Plans videos from idea to published with view counts you type in. It uploads nothing and reads no channel."
+}

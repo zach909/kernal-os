@@ -1,0 +1,13 @@
+{
+  "name": "portal-builder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Portal Builder - A landing page of cards linking to resources, built as static HTML. No logins."
+}

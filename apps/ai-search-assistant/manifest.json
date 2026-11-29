@@ -1,0 +1,14 @@
+{
+  "name": "ai-search-assistant",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Search Assistant - Ranked (BM25) search over documents you add; answers need a connected model."
+}

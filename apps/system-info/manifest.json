@@ -1,0 +1,14 @@
+{
+  "name": "system-info",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:system"
+  ],
+  "description": "System Information and Diagnostics - Which kernel protections this machine has, whether this is the KOS kernel, firmware control and the firmware plan. Replaces `kos doctor` and `kos firmware`. It rep"
+}

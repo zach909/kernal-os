@@ -1,0 +1,13 @@
+{
+  "name": "business-intelligence-platform",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Business Intelligence Platform - SQL console, analysis, charts and dashboards over data you paste in. No live connections to external sources."
+}

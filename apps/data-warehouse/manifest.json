@@ -1,0 +1,13 @@
+{
+  "name": "data-warehouse",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Data Warehouse - A SQL database with saved queries run as an ordered pipeline (.runall). In-memory SQLite persisted as a dump: fine for small data, not a warehouse engine."
+}

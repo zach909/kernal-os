@@ -1,0 +1,13 @@
+{
+  "name": "backup-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Backup System - A register of backup jobs, results and restore tests. Apps cannot read your files, so it does not copy any."
+}

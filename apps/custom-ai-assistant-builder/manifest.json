@@ -1,0 +1,14 @@
+{
+  "name": "custom-ai-assistant-builder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "Custom AI Assistant Builder - Persona + searchable knowledge + chat. Offline it answers from your knowledge; a connected model makes it conversational."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "dashboard-builder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Dashboard Builder - KPI tiles, bar/histogram/line and table widgets over a pasted table, in text."
+}

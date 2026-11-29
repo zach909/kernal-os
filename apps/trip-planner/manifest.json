@@ -1,0 +1,13 @@
+{
+  "name": "trip-planner",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Trip Planner - Bookings, places and costs per trip with exact totals. Single-user and offline: it keeps what you type in your own vault and calculates from it. It books nothing."
+}

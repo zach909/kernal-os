@@ -1,0 +1,13 @@
+{
+  "name": "interactive-presentation-builder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Interactive Presentation Builder - Slides with live polls (votes counted on this device) and branching links."
+}

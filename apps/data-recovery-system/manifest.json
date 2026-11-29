@@ -1,0 +1,13 @@
+{
+  "name": "data-recovery-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Data Recovery System - Tracks restore requests and their approval/verification. It does not restore data itself."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "flight-planner",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Flight Planner - Compares itineraries you type in (price, duration, stops). It does not search airlines or prices; that needs the network."
+}

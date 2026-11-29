@@ -1,0 +1,14 @@
+{
+  "name": "deb-converter",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:packages"
+  ],
+  "description": "Debian Converter - Turns a .deb into an app (static programs only, no scripts run, no permissions). Replaces `kos convert`. The package is still read and parsed by the OS, not inside this app."
+}

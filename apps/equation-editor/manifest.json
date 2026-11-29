@@ -1,0 +1,13 @@
+{
+  "name": "equation-editor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Equation Editor - Turns typed plain math into LaTeX, MathML and 2-D text; no WYSIWYG editing, matrices or multi-line layouts."
+}

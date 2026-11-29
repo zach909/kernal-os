@@ -1,0 +1,13 @@
+{
+  "name": "data-engineering-platform",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Data Engineering Platform - SQL with saved-query pipelines, table transforms, flows. Small data only; no scheduler or connectors."
+}

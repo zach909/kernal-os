@@ -1,0 +1,13 @@
+{
+  "name": "macro-recorder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Macro Recorder - Record text/table steps with a live preview, save as a replayable macro. Records steps typed here, not keystrokes in other apps."
+}

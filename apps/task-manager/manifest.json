@@ -1,0 +1,14 @@
+{
+  "name": "task-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:tasks"
+  ],
+  "description": "Task Manager - Creates the shared folder `tasks`; the collaboration and workspace apps can show and edit the same tasks once granted."
+}

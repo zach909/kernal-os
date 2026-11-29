@@ -1,0 +1,13 @@
+{
+  "name": "plugin-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Plugin Manager - A plugin register: versions, permissions, enabled state. It does not install plugins."
+}

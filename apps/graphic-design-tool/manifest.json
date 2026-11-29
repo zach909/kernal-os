@@ -1,0 +1,14 @@
+{
+  "name": "graphic-design-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Graphic Design Tool - Shape and text layout on a snap grid with SVG export (graphical mode). No fonts, images or layers."
+}

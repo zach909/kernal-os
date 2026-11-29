@@ -1,0 +1,13 @@
+{
+  "name": "cloud-storage",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Cloud Storage - A local text-object store (create, edit, copy, search, export). There is no cloud: no remote storage, accounts or sync."
+}

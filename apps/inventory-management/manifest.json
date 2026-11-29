@@ -1,0 +1,14 @@
+{
+  "name": "inventory-management",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:inventory"
+  ],
+  "description": "Inventory Management - Items, an immutable movement ledger, computed on-hand, reorder points, low-stock report, weighted-average and FIFO valuation. Single location; no barcode scanning, no lots or se"
+}

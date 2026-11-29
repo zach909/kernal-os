@@ -1,0 +1,13 @@
+{
+  "name": "children-s-gaming-log",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Children's Gaming Log - Minutes per child and game you log. It cannot see what any console records."
+}

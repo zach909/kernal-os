@@ -1,0 +1,13 @@
+{
+  "name": "classroom-management-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Classroom Management System - Roster, attendance and assignments for one teacher on one device. No student logins or messaging."
+}

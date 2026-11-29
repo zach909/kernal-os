@@ -1,0 +1,13 @@
+{
+  "name": "application-builder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Application Builder - Define tables in a small schema language and use them immediately as record apps."
+}

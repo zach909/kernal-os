@@ -1,0 +1,352 @@
+from __future__ import annotations
+import qnum
+from typing import Any, Callable, Iterator, Optional
+CURSOR = '▌'
+
+class Host:
+    """What suite code needs from the OS. ``AppHost`` is the real one."""
+    width = 80
+    height = 22
+
+    def events(self) -> Iterator[dict]:
+        raise NotImplementedError
+
+    def screen(self, title: str, lines: list, status: str='') -> None:
+        raise NotImplementedError
+    error = ''
+
+    def get(self, key: str, space: Optional[str]=None) -> Optional[str]:
+        raise NotImplementedError
+
+    def put(self, key: str, value: str, space: Optional[str]=None) -> bool:
+        raise NotImplementedError
+
+    def keys(self, space: Optional[str]=None) -> list:
+        raise NotImplementedError
+
+    def delete(self, key: str, space: Optional[str]=None) -> bool:
+        raise NotImplementedError
+
+    def space_names(self) -> list:
+        return []
+
+    def exit(self, code: int=0) -> None:
+        raise NotImplementedError
+
+    def present(self, canvas) -> None:
+        raise NotImplementedError
+
+    def call(self, name: str, /, **args) -> dict:
+        """Ask the OS for one of its functions. Returns {'ok', 'detail', 'data'}; never raises."""
+        return {'ok': False, 'detail': 'this host has no OS services', 'data': {}}
+
+    def open_app(self, name: str, mode: str='tui') -> None:
+        """Ask the OS to open an app (needs the 'system' permission; the OS asks for the password)."""
+
+    def open_address(self, address: str) -> None:
+        """Ask the OS to open a kos:// address (the same)."""
+
+class AppHost(Host):
+
+    def __init__(self, app):
+        self.app = app
+
+    @property
+    def width(self):
+        return self.app.width
+
+    @property
+    def height(self):
+        return self.app.height
+
+    @property
+    def mode(self):
+        return self.app.mode
+
+    def events(self):
+        return self.app.events()
+
+    def screen(self, title, lines, status=''):
+        self.app.screen(title, lines, status)
+
+    def present(self, canvas):
+        self.app.present(canvas)
+
+    @property
+    def error(self):
+        return self.app.vault_error
+
+    def get(self, key, space=None):
+        return self.app.vault_get(key, space)
+
+    def put(self, key, value, space=None):
+        return self.app.vault_put(key, value, space)
+
+    def keys(self, space=None):
+        return self.app.vault_keys(space)
+
+    def delete(self, key, space=None):
+        return self.app.vault_delete(key, space)
+
+    def space_names(self):
+        return [s['space'] for s in self.app.vault_spaces() if isinstance(s.get('space'), str)]
+
+    def exit(self, code=0):
+        self.app.exit(code)
+
+    def call(self, name, /, **args):
+        r = self.app.service(name, **args)
+        return {'ok': bool(r.get('ok')), 'detail': str(r.get('detail', '')), 'data': r.get('data') or {}}
+
+    def open_app(self, name, mode='tui'):
+        self.app.request_open(name, mode)
+
+    def open_address(self, address):
+        self.app.request_address(address)
+
+class Store:
+    """JSON documents in the vault."""
+
+    def __init__(self, host: Host):
+        self.host = host
+
+    def load(self, key: str, default: Any=None) -> Any:
+        raw = self.host.get(key)
+        if raw is None:
+            return default
+        try:
+            return qnum.jloads(raw)
+        except ValueError:
+            return default
+
+    def save(self, key: str, value: Any) -> bool:
+        return self.host.put(key, qnum.jdumps(value, separators=(',', ':'), ensure_ascii=False))
+
+class TextInput:
+
+    def __init__(self, value: str=''):
+        self.value, self.pos = (value, len(value))
+
+    def key(self, k: str) -> bool:
+        """True if the key was an edit/move this widget consumed."""
+        if len(k) == 1 and k.isprintable():
+            self.value = self.value[:self.pos] + k + self.value[self.pos:]
+            self.pos += 1
+        elif k == 'backspace' and self.pos:
+            self.value = self.value[:self.pos - 1] + self.value[self.pos:]
+            self.pos -= 1
+        elif k == 'delete':
+            self.value = self.value[:self.pos] + self.value[self.pos + 1:]
+        elif k == 'left':
+            self.pos = max(0, self.pos - 1)
+        elif k == 'right':
+            self.pos = min(len(self.value), self.pos + 1)
+        elif k == 'home':
+            self.pos = 0
+        elif k == 'end':
+            self.pos = len(self.value)
+        elif k == 'ctrl-u':
+            self.value, self.pos = ('', 0)
+        else:
+            return False
+        return True
+
+    def render(self) -> str:
+        return self.value[:self.pos] + CURSOR + self.value[self.pos:]
+
+class ListNav:
+
+    def __init__(self, n: int=0):
+        self.n, self.sel, self.top = (n, 0, 0)
+
+    def resize(self, n: int) -> None:
+        self.n = n
+        self.sel = max(0, min(self.sel, n - 1))
+
+    def key(self, k: str, page: int=10) -> bool:
+        before = self.sel
+        if k == 'up':
+            self.sel -= 1
+        elif k == 'down':
+            self.sel += 1
+        elif k == 'pageup':
+            self.sel -= page
+        elif k == 'pagedown':
+            self.sel += page
+        elif k == 'home':
+            self.sel = 0
+        elif k == 'end':
+            self.sel = self.n - 1
+        else:
+            return False
+        self.sel = max(0, min(self.sel, self.n - 1))
+        return self.sel != before or True
+
+    def window(self, height: int) -> tuple[int, int]:
+        height = max(1, height)
+        if self.sel < self.top:
+            self.top = self.sel
+        if self.sel >= self.top + height:
+            self.top = self.sel - height + 1
+        return (self.top, min(self.n, self.top + height))
+
+def wrap(text: str, width: int) -> list:
+    out = []
+    for para in text.split('\n'):
+        line = ''
+        for word in para.split(' '):
+            while len(word) > width:
+                if line:
+                    out.append(line)
+                    line = ''
+                out.append(word[:width])
+                word = word[width:]
+            if not line:
+                line = word
+            elif len(line) + 1 + len(word) <= width:
+                line += ' ' + word
+            else:
+                out.append(line)
+                line = word
+        out.append(line)
+    return out
+
+class Screen:
+    title = ''
+    help = ''
+
+    def canvas(self, w: int, h: int):
+        return None
+
+    def event(self, ev: dict):
+        return None
+
+    def render(self, w: int, h: int) -> list:
+        return []
+
+    def status(self) -> str:
+        return self.help
+
+    def key(self, k: str):
+        return None
+
+    def on_enter(self):
+        return None
+
+class Message(Screen):
+
+    def __init__(self, title: str, lines: list):
+        self.title, self.lines = (title, lines)
+        self.help = 'any key to continue'
+        self.nav = ListNav(len(lines))
+
+    def render(self, w, h):
+        out = []
+        for l in self.lines:
+            out += wrap(l, w - 4)
+        return ['  ' + l for l in out[:h]]
+
+    def key(self, k):
+        if k in ('enter', 'escape', 'q', ' '):
+            return ('pop', None)
+
+class TextView(Screen):
+    """Scrollable read-only text."""
+
+    def __init__(self, title: str, lines: list):
+        self.title, self.lines, self.top = (title, lines, 0)
+        self.help = 'up/down scroll   Esc back'
+
+    def render(self, w, h):
+        self.top = max(0, min(self.top, max(0, len(self.lines) - h)))
+        return self.lines[self.top:self.top + h]
+
+    def key(self, k):
+        if k in ('escape', 'q', 'enter'):
+            return ('pop', None)
+        if k == 'up':
+            self.top -= 1
+        elif k == 'down':
+            self.top += 1
+        elif k == 'pageup':
+            self.top -= 15
+        elif k == 'pagedown':
+            self.top += 15
+        elif k == 'home':
+            self.top = 0
+        elif k == 'end':
+            self.top = 10 ** 6
+
+def run(host: Host, root: Screen, quit_keys=('ctrl-q',), agent=None) -> None:
+    """The screen-stack loop. Esc at the root exits the app.
+
+    `agent`, if given, is a function that makes the app's built-in assistant; Ctrl-N opens it from any
+    screen (kos/office/agent.py - imported only when used)."""
+    stack = [root]
+
+    def draw():
+        s = stack[-1]
+        if getattr(host, 'mode', 'tui') == 'graphical':
+            cv = s.canvas(host.width, host.height)
+            if cv is not None:
+                host.present(cv)
+                return
+        h = max(5, host.height - 1)
+        body = s.render(host.width, h)
+        crumbs = ' > '.join((x.title for x in stack if x.title)) or 'KOS'
+        host.screen(crumbs[:80], body[:h], s.status())
+
+    def apply(action):
+        while action is not None:
+            kind = action[0]
+            if kind == 'push':
+                stack.append(action[1])
+                action = stack[-1].on_enter()
+            elif kind == 'replace':
+                stack[-1] = action[1]
+                action = stack[-1].on_enter()
+            elif kind == 'pop':
+                if len(stack) > 1:
+                    stack.pop()
+                fn = action[1] if len(action) > 1 else None
+                action = fn() if fn else stack[-1].on_enter()
+            elif kind == 'quit':
+                host.exit(0)
+                return True
+            else:
+                return False
+        return False
+    if apply(root.on_enter()):
+        return
+    for ev in host.events():
+        cmd = ev.get('cmd')
+        if cmd == 'key':
+            k = ev['key']
+            if k in quit_keys:
+                host.exit(0)
+                return
+            if k == 'ctrl-n' and agent and (not getattr(stack[-1], 'is_agent', False)):
+                apply(('push', agent()))
+                draw()
+                continue
+            try:
+                act = stack[-1].key(k)
+            except Exception as e:
+                act = ('push', Message('Internal error', [f'{type(e).__name__}: {e}', '', 'Your saved data is untouched. Press Esc to go back.']))
+            if act is None and k == 'escape' and (len(stack) == 1):
+                act = ('quit',)
+            if apply(act):
+                return
+        elif cmd == 'scroll':
+            act = stack[-1].key('down' if ev.get('dy', 1) > 0 else 'up')
+            if apply(act):
+                return
+        elif cmd in ('pointer', 'button'):
+            try:
+                if apply(stack[-1].event(ev)):
+                    return
+            except Exception as e:
+                apply(('push', Message('Internal error', [f'{type(e).__name__}: {e}'])))
+        elif cmd not in ('hello', 'device'):
+            continue
+        draw()

@@ -1,0 +1,13 @@
+{
+  "name": "virtual-meeting-room-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Virtual Meeting Room System - Room registry and booking list. No audio/video."
+}

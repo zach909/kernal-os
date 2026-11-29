@@ -1,0 +1,13 @@
+{
+  "name": "semantic-graph",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Semantic Graph - A graph of this app's own notes, tasks and people: shared metadata, content stored once by SHA-256, a dependency DAG, queries, project/state matrix, critical path and a hash-chained h"
+}

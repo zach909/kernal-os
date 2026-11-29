@@ -1,0 +1,13 @@
+{
+  "name": "application-marketplace",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Application Marketplace - A catalogue and purchase register. It does not host or run applications."
+}

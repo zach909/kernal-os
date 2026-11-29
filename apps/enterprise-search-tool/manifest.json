@@ -1,0 +1,13 @@
+{
+  "name": "enterprise-search-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Enterprise Search Tool - Ranked search over documents you add (BM25). It does not crawl other systems or files."
+}

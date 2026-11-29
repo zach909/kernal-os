@@ -1,0 +1,15 @@
+{
+  "name": "animation-maker",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "uses:palettes"
+  ],
+  "description": "Animation Maker - One shape per moment: keyframes of shape, position, size and colour give an animated SVG (SMIL) and a stepped preview. No layers, easing curves, sound or video export; the preview is"
+}

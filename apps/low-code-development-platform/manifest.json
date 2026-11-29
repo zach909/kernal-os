@@ -1,0 +1,13 @@
+{
+  "name": "low-code-development-platform",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Low-Code Development Platform - Schema language with calculated fields using spreadsheet formulas (e.g. total = qty * price)."
+}

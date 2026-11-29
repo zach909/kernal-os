@@ -1,0 +1,13 @@
+{
+  "name": "authentication-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Authentication System - Credential registry & login simulator: scrypt hashes, password policy, TOTP (RFC 6238), lockout. It does not protect any other app's login."
+}

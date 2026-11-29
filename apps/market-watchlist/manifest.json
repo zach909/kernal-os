@@ -1,0 +1,13 @@
+{
+  "name": "market-watchlist",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Market Watchlist - Prices are typed in by you; there is no live market data. Holdings, cost basis, P/L, % change, alert thresholds and allocation are computed from those prices."
+}

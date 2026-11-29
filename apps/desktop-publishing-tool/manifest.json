@@ -1,0 +1,13 @@
+{
+  "name": "desktop-publishing-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Desktop Publishing Tool - Writes Markdown and exports a two-column A4 print layout as HTML (Ctrl-L). No WYSIWYG page designer, fonts or images."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "movies-and-tv-watchlist",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Movies and TV Watchlist - What to watch, what you watched and your ratings. It plays nothing and finds nothing online."
+}

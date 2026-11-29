@@ -1,0 +1,13 @@
+{
+  "name": "academic-reference-library",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Academic Reference Library - Keeps references and formats a sorted author-year bibliography. It does not search papers; that needs the network."
+}
