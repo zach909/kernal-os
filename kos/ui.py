@@ -24,8 +24,12 @@ protocol checks, the frame budget and the trusted overlay are untouched. Whole n
 only (the KOS no-decimals rule): sizes are pixels, ``//`` splits free space and the
 remainder goes to the last element, so nothing is lost or invented.
 
-Not here (the wire has no op for it): alpha, shadows, gradients, images, line wrap.
-Colours are ``#rrggbb``.
+Three kinds of leaf make up everything on screen, like GPUI's scene: a *box* (``div``: fill, border,
+rounded corners), a *run of text* (``text``) and a *picture* (``img``). A picture is cut into boxes by
+``kos.vectorize`` when it is painted, so on the wire it too is only ``rect`` ops, clipped to its parent.
+
+Not here (the wire has no op for it): alpha, shadows, gradients, line wrap, a real image op (a picture
+is boxes, so a photo is posterised and blocky; see ``kos.vectorize``). Colours are ``#rrggbb``.
 """
 
 from __future__ import annotations
@@ -35,12 +39,14 @@ from math import isqrt
 from typing import Optional, Union
 
 from . import font
+from .vectorize import MAX_SCALE, from_grid
 
 MAX_DEPTH = 64          # a deeper tree is refused, not recursed into
 MAX_NODES = 4000        # more elements than one frame can draw anyway
 MAX_COORD = 16384       # same bound the protocol puts on every coordinate
 MAX_TEXT_OP = 256       # the protocol's longest text op; longer runs are split
 MAX_RADIUS = 64
+IMG_BUDGET = 1000       # ops one picture may use by default, so a photo cannot starve the rest of the frame
 
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
 
@@ -136,6 +142,38 @@ class Text(Element):
         lines = self._s.split("\n")
         w = max(len(l) for l in lines) * font.ADVANCE * self._scale
         return w, len(lines) * font.LINE_HEIGHT * self._scale
+
+
+class Image(Element):
+    """A picture: rows of ``'#rrggbb'`` or ``(r, g, b)``. Natural size is its pixels times ``scale``.
+    It is drawn at its natural size from the top-left of its box and clipped to the box, so a box
+    smaller than the picture shows part of it. ``contain()`` instead picks the biggest whole scale
+    that fits the box and centres it. Too many colours for ``budget`` ops and the picture degrades
+    (fewer colours, then blockier) rather than overflow; it never silently drops the frame."""
+
+    def __init__(self, pixels) -> None:
+        super().__init__()
+        from .vectorize import _grid
+        self._grid = _grid(pixels)              # validated once; ValueError for anything malformed
+        self._iw, self._ih = len(self._grid[0]), len(self._grid)
+        self._scale = 1
+        self._budget = IMG_BUDGET
+        self._contain = False
+
+    def scale(self, n: int) -> "Image":
+        self._scale = _whole(n, 1, MAX_SCALE, "scale")
+        return self
+
+    def budget(self, n: int) -> "Image":
+        self._budget = _whole(n, 1, 5000, "budget")
+        return self
+
+    def contain(self) -> "Image":
+        self._contain = True
+        return self
+
+    def _natural(self) -> tuple[int, int]:
+        return self._iw * self._scale, self._ih * self._scale
 
 
 class Div(Element):
@@ -291,6 +329,10 @@ def text(s: str) -> Text:
     return Text(s)
 
 
+def img(pixels) -> Image:
+    return Image(pixels)
+
+
 def _nat(el: Element) -> tuple[int, int]:
     """Natural size with any explicit width/height applied (the measure phase)."""
     w, h = el._natural()
@@ -401,7 +443,8 @@ def _rows(w: int, h: int, r: int) -> list[tuple[int, int]]:
 
 
 class _Painter:
-    def __init__(self, width: int, height: int, rounded: bool) -> None:
+    def __init__(self, width: int, height: int, rounded: bool, room: int) -> None:
+        self.room = room
         self.ops: list[list] = []
         self.clips: list[Clip] = [(0, 0, width, height)]
         self.rounded = rounded
@@ -463,6 +506,30 @@ class _Painter:
                 if piece.strip():
                     self.ops.append(["text", x + i * adv, ly, piece, color, scale])
 
+    def image(self, el: "Image") -> None:
+        x, y, w, h = el.bounds
+        scale = el._scale
+        if el._contain:
+            scale = max(1, min(w // el._iw, h // el._ih, MAX_SCALE))
+            x, y = x + (w - el._iw * scale) // 2, y + (h - el._ih * scale) // 2
+        cx0, cy0, cx1, cy1 = self.clips[-1]
+        bx1, by1 = min(cx1, el.bounds[0] + w), min(cy1, el.bounds[1] + h)
+        bx0, by0 = max(cx0, el.bounds[0]), max(cy0, el.bounds[1])
+        if bx0 >= bx1 or by0 >= by1 or x >= bx1 or y >= by1 \
+                or x + el._iw * scale <= bx0 or y + el._ih * scale <= by0:
+            return                                          # nothing of it is visible
+        left = self.room - len(self.ops)
+        if left < 1:
+            raise ValueError("no room left in the frame for a picture")
+        v = from_grid(el._grid, x, y, scale, min(el._budget, left))
+        self.clips.append((bx0, by0, bx1, by1))             # the box, inside the parent's clip
+        for op in v.ops:
+            if op[0] == "line":                             # a thin box: same pixels as a rect
+                self.rect(op[1], op[2], op[3] - op[1] + 1, op[4] - op[2] + 1, op[5])
+            else:
+                self.rect(op[1], op[2], op[3], op[4], op[5])
+        self.clips.pop()
+
     def paint(self, el: Element, depth: int = 0) -> None:
         if depth > MAX_DEPTH:
             raise ValueError(f"the element tree is deeper than {MAX_DEPTH}")
@@ -476,6 +543,9 @@ class _Painter:
         x, y, w, h = el.bounds
         if isinstance(el, Text):
             self.text(x, y, el._s, el._color, el._scale)
+            return
+        if isinstance(el, Image):
+            self.image(el)
             return
         self.quad(x, y, w, h, el._bg, el._bw, el._bc, el._radius)
         if el._clip:
@@ -513,7 +583,7 @@ def render(root: Element, width: int, height: int, room: Optional[int] = None) -
     be used (default: a full frame). Too many and rounded corners are dropped first; still too many
     raises ValueError, so a frame is never silently cut."""
     if not isinstance(root, Element):
-        raise ValueError("root must be div() or text()")
+        raise ValueError("root must be div(), text() or img()")
     _whole(width, 0, MAX_COORD, "width")
     _whole(height, 0, MAX_COORD, "height")
     if room is None:
@@ -521,7 +591,7 @@ def render(root: Element, width: int, height: int, room: Optional[int] = None) -
         room = MAX_OPS
     _layout(root, 0, 0, width, height)
     for rounded in (True, False):
-        p = _Painter(width, height, rounded)
+        p = _Painter(width, height, rounded, room)
         p.paint(root)
         if len(p.ops) <= room:
             return Frame(root, p.ops, p.ids, p.order)

@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from kos.display import Framebuffer  # noqa: E402
 from kos.protocol import validate_app_message  # noqa: E402
-from kos.sdk import Canvas, div, text  # noqa: E402
+from kos.sdk import Canvas, div, img, text  # noqa: E402
 
 
 def shot(root, w, h):
@@ -115,6 +115,82 @@ class TestHit(unittest.TestCase):
         f, _ = shot(div().size_full().child(root), 100, 100)
         self.assertEqual(f.hit(10, 10), "big")
         self.assertIsNone(f.hit(50, 50))
+
+
+class TestImage(unittest.TestCase):
+    PIC = [["#ff0000", "#00ff00"], ["#0000ff", "#ffffff"]]
+
+    def test_pixels_land_where_they_should_and_pass_the_real_validator(self):
+        _, fb = shot(div().p(3).child(img(self.PIC).scale(4)), 30, 30)   # shot() validates every op
+        self.assertEqual(fb.pixel(3, 3), (255, 0, 0))
+        self.assertEqual(fb.pixel(10, 3), (0, 255, 0))
+        self.assertEqual(fb.pixel(3, 10), (0, 0, 255))
+        self.assertEqual(fb.pixel(10, 10), (255, 255, 255))
+        self.assertEqual(fb.pixel(2, 2), (0, 0, 0))                      # outside the picture
+        self.assertEqual(fb.pixel(11, 11), (0, 0, 0))                    # 3 + 2*4 = 11 is one past the end
+
+    def test_natural_size_is_pixels_times_scale_and_it_lays_out_like_any_element(self):
+        f, _ = shot(div().flex_row().items_start().gap(2).children([img(self.PIC).id("a").scale(3), text("X").id("b")]), 60, 20)
+        self.assertEqual(f.bounds("a"), (0, 0, 6, 6))
+        self.assertEqual(f.bounds("b")[0], 8)
+        self.assertEqual(f.hit(2, 2), "a")
+
+    def test_picture_is_one_op_per_flat_area_not_per_pixel(self):
+        c = Canvas()
+        c.paint(img([["#123456"] * 64 for _ in range(64)]), 64, 64)
+        self.assertEqual(len(c.ops), 1)
+
+    def test_clipped_to_a_small_box_and_never_leaks(self):
+        root = div().size(5, 5).overflow_hidden().child(img(self.PIC).scale(10))
+        _, fb = shot(div().size_full().child(root), 40, 40)
+        self.assertEqual(fb.pixel(4, 4), (255, 0, 0))
+        self.assertEqual(fb.pixel(5, 5), (0, 0, 0))
+        self.assertEqual(fb.pixel(15, 5), (0, 0, 0))
+
+    def test_explicit_box_smaller_than_picture_clips_to_the_box(self):
+        _, fb = shot(div().child(img(self.PIC).scale(10).size(5, 5)), 40, 40)
+        self.assertEqual(fb.pixel(4, 4), (255, 0, 0))
+        self.assertEqual(fb.pixel(5, 4), (0, 0, 0))
+
+    def test_contain_picks_the_biggest_whole_scale_and_centres(self):
+        _, fb = shot(div().size(20, 20).child(img(self.PIC).size(20, 20).contain()), 20, 20)   # 2x2 in 20x20 -> x10
+        self.assertEqual(fb.pixel(0, 0), (255, 0, 0))
+        self.assertEqual(fb.pixel(19, 19), (255, 255, 255))
+        _, fb = shot(div().child(img(self.PIC).size(25, 20).contain()), 30, 30)           # x10, centred in 25 wide
+        self.assertEqual(fb.pixel(1, 0), (0, 0, 0))
+        self.assertEqual(fb.pixel(2, 0), (255, 0, 0))
+
+    def test_budget_degrades_a_busy_picture_instead_of_overflowing(self):
+        noise = [["#%02x%02x%02x" % ((x * 7 + y) % 256, (x * 13 + y * 3) % 256, (x + y * 5) % 256)
+                  for x in range(80)] for y in range(80)]
+        c = Canvas()
+        c.paint(img(noise).budget(200), 80, 80)
+        self.assertLessEqual(len(c.ops), 200)
+        validate_app_message({"cmd": "frame", "ops": c.ops}, "graphical")
+
+    def test_a_picture_only_gets_the_room_the_frame_has_left(self):
+        c = Canvas()
+        c.ops = [["clear", "#000000"]] * 4990
+        noise = [["#%06x" % (x * 4099 + y * 65537) for x in range(40)] for y in range(40)]
+        c.paint(img(noise), 40, 40)
+        self.assertLessEqual(len(c.ops), 5000)
+        c = Canvas()
+        c.ops = [["clear", "#000000"]] * 5000
+        with self.assertRaises(ValueError):
+            c.paint(img(self.PIC), 10, 10)
+
+    def test_hostile_pictures_are_refused(self):
+        for bad in (lambda: img([]), lambda: img([[]]), lambda: img("nope"), lambda: img([["red"]]),
+                    lambda: img([["#ff0000"], ["#ff0000", "#00ff00"]]), lambda: img([[(1, 2)]]),
+                    lambda: img([[(0, 0, 999)]]), lambda: img([["#000000"] * 600] * 600),
+                    lambda: img(self.PIC).scale(0), lambda: img(self.PIC).scale(10**6),
+                    lambda: img(self.PIC).budget(0), lambda: div().child(5)):
+            with self.assertRaises(ValueError):
+                bad()
+
+    def test_huge_scale_cannot_reach_outside_the_coordinate_range(self):
+        with self.assertRaises(ValueError):
+            Canvas().paint(div().child(img(self.PIC * 400).scale(64).size(10, 10)), 10, 10)
 
 
 class TestHostile(unittest.TestCase):

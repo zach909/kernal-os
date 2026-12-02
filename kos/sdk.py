@@ -28,7 +28,7 @@ import select
 from collections import deque
 from typing import Iterator, Optional
 
-from .ui import Frame, div, render, text      # GPUI-style elements: div() / text() -> Canvas.paint
+from .ui import Frame, div, img, render, text      # GPUI-style elements: div() / text() -> Canvas.paint
 
 
 class Canvas:
