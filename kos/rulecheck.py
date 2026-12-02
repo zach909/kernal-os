@@ -1,24 +1,40 @@
-"""Source checker for the fractions rule (no decimals).
+"""Source checker for the exact-numbers rule (a fraction or a decimal, whichever is accurate).
 
-Finds, with the ``ast`` module, the places a decimal sneaks in:
+Finds, with the ``ast`` module, the places accuracy is lost:
 
-* a decimal literal (``0.5``, ``1e3``)
+* a decimal literal the float cannot hold exactly. ``0.5``, ``1.5``, ``0.125``,
+  ``1.0`` and ``1e3`` are accurate and pass; ``0.1`` and ``3.14`` are not (the
+  float is the nearest value, not the number written) and are flagged: write
+  ``Fraction(1, 10)`` or ``frac("0.1")``
 * a call to ``float(...)``
 * true division ``/`` or ``/=`` where an operand is a number literal or a call
   to ``len``/``int``/``sum``/``abs``/``min``/``max``/``round``
 
-``a / b`` between two plain names is *not* flagged: it may be a ``Path`` join,
-and the checker cannot tell. It is a scan, not a type system. Use ``//`` or
-``Fraction`` there; reviewers and the proofs in ``kos/proofs.py`` cover the rest.
+It checks the *literal*, not what later arithmetic does with it, and ``a / b``
+between two plain names is *not* flagged: it may be a ``Path`` join, and the
+checker cannot tell. It is a scan, not a type system. Use ``//`` or ``Fraction``
+there; reviewers and the proofs in ``kos/proofs.py`` cover the rest.
 """
 
 from __future__ import annotations
 
 import ast
+from fractions import Fraction
 from pathlib import Path
 from typing import Iterator
 
 _NUMERIC_CALLS = {"len", "int", "sum", "abs", "min", "max", "round"}
+
+
+def _inexact_literal(source: str, node: ast.Constant) -> bool:
+    """True when the float is not exactly the decimal that was written (``0.1``)."""
+    text = ast.get_source_segment(source, node)
+    if text is None:
+        return True
+    try:
+        return Fraction(text) != Fraction(node.value)
+    except (ValueError, OverflowError, ZeroDivisionError):
+        return True  # inf, or text that is not a plain decimal: cannot show it is accurate
 
 
 def _numeric_operand(node: ast.AST) -> bool:
@@ -36,7 +52,8 @@ def breaches(source: str) -> Iterator[tuple[int, str]]:
     tree = ast.parse(source)
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, float):
-            yield node.lineno, f"decimal literal {node.value!r}"
+            if _inexact_literal(source, node):
+                yield node.lineno, f"inexact decimal literal {node.value!r} (use Fraction or frac())"
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "float":
             yield node.lineno, "float()"
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):

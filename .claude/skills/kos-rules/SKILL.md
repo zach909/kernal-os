@@ -10,7 +10,8 @@ description: The rules every change to kernal-os (KOS) must follow - everything 
 (verification, everything is an app, connections blocked and encrypted, the
 pipeline encrypted, no APIs between apps).
 (verification, everything is an app, everything is separate, connections blocked
-and encrypted, the pipeline encrypted, fractions not decimals, proofs, data
+and encrypted, the pipeline encrypted, exact numbers (fraction or decimal, whichever is accurate), files read
+by fill level, proofs, data
 encrypted at rest with an error on any break).
 
 **So the AI:** reads the README rules first, applies the checklist at the
@@ -97,13 +98,18 @@ disagree, say so and fix whichever is wrong. Do not paper over it.
      fake it).
    - A non-enforcement built-in that is not yet an app is a gap: list it in the
      README gaps table, do not add to it.
-6. **No decimals, only fractions.** Non-whole numbers are `Fraction`
-   (`kos/exact.py`); no decimal literals, no `float()`, no `/` between numbers
-   (use `//` or `Fraction`); show `7/2`, never `3.5`. A float handed to you by
-   hardware or a library goes through `exact.from_hardware` at once.
-   `tests/test_fractions_rule.py` fails on any new decimal (the old ones are
-   counted in `tests/fractions_baseline.json` and may not grow; lower the
-   number when you convert a file).
+6. **Fractions or decimals, whichever one is accurate** (`kos/exact.py`). Non-whole
+   numbers are held exactly (`Fraction`) and written the accurate way: `7/2` or `3.5`,
+   `1/8` or `0.125` when the decimal ends (either is fine); `1/3` only as `1/3`, never
+   `0.333`; a value a float cannot hold (`0.1`) as `Fraction(1, 10)` or `frac("0.1")`,
+   never the literal. Never round. `float()` and `/` between numbers are still breaches
+   (use `//` or `Fraction`). `exact.show_best` writes a number the accurate way. A float
+   handed to you by hardware or a library goes through `exact.from_hardware` at once.
+   `rulecheck` lets a decimal literal through only if the float holds exactly what is
+   written (`0.5` yes, `0.1` no). `tests/test_fractions_rule.py` fails on any new breach
+   (the old ones are counted in `tests/fractions_baseline.json` and may not grow; lower
+   the number when you convert a file). This is the OS-code rule: apps are still whole
+   numbers only (rule 1).
 7. **Proofs for everything that can be proved.** Maths-shaped claims go in
    `kos/proofs.py` (Z3) with a negative control in `tests/test_proofs.py`.
    Everything else gets a test that tries to break it. Say which is which.
@@ -125,6 +131,19 @@ disagree, say so and fix whichever is wrong. Do not paper over it.
    - Never claim more than it does: unlocked data is readable by whatever holds the key's
      rights, a stolen or weak password is a stolen key. Today only the LUKS2 root volume is
      encrypted at rest; the README gaps table row "Encrypted at rest" says the rest.
+9. **Files are read by how full each cell is, then turned into 0 and 1** (`kos/cellread.py`).
+   Never read a file as raw zeros and ones. The first thing read is each cell's fill level,
+   an exact fraction from 0 to 1; only then is it converted, in that one module: below 1/2 is
+   0, 1/2 or more is 1, eight cells a byte, first cell highest. A level that is not a
+   fraction from 0 to 1 (negative, above 1, a float, `nan`) or a part-byte at the end fails
+   the whole read with the one error `cell read failed`, never "read it anyway". A float from
+   a device goes through `cellread.levels_from_hardware`. `cellread` converts; it never opens
+   a file or device itself (a level source does, in the OS, like any hardware path). New code
+   that reads a file's content takes a `LevelSource` and calls `cellread.read_file`, and says
+   in its report that no real disk can supply levels yet. **Not met on real disks:** Linux
+   hands over bytes already converted by the drive, no KOS driver returns levels, and nothing
+   checks that existing reads use `cellread` (the README gaps table row "Files read by fill
+   level" says so). Never claim a real file was read by fill level when a simulated source did.
 
 ## Soft rules (a strong default, not a hard rule)
 
@@ -216,7 +235,10 @@ hostile-input test.
       say which failures are yours. Never call a failure "the environment"
       without finding its cause (the earlier "14 known failures" were a real
       bug: `fcntl.F_ADD_SEALS` does not exist before Python 3.14).
-- [ ] New code has no decimals (`python3 -m unittest tests.test_fractions_rule`).
+- [ ] New code uses the accurate number form (no `float()`, no inexact literal like `0.1`, no rounded
+      decimal; `python3 -m unittest tests.test_fractions_rule`).
+- [ ] New code that reads a file's content goes through `cellread` (fill level first, then 0 or 1),
+      with a test that uses levels that are not exactly 0 or 1 (`tests/test_cellread.py`).
 - [ ] Anything maths-shaped has a Z3 proof and a negative control; the rest has a breaking test.
 - [ ] README gaps table updated: say what is still not covered. Never claim a
       rule is met when it is only met in one example.
