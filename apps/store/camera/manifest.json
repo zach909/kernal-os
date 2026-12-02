@@ -9,5 +9,5 @@
   "permissions": [
     "service:camera"
   ],
-  "description": "Lists the cameras the OS can see and takes one still picture, drawn as text (Camera, Photo Booth, Photo and Video Capture are one function). One greyscale still, 128 x 96, drawn as text: no video, no "
+  "description": "Lists the cameras the OS can see and takes one still picture, drawn as text. One greyscale still, 128 x 96, drawn as text: no video, no colour, no saving (no write service). The camera opens only for "
 }

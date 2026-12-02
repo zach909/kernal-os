@@ -1,0 +1,11 @@
+{
+  "name": "device-settings",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Device Settings - Not an app: sandboxed apps cannot read or change device or system settings, and the OS has no settings layer yet. Nothing covers it today; `kos passwd` changes only your password."
+}

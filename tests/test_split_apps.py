@@ -7,7 +7,8 @@ What this proves, and what it does not:
 * the folders are exactly what the generator writes, and every carried copy of qnum.py is the one in suite/engine;
 * the exact-number library does what Python's own Fraction/math do (to the digits it promises);
 * a sample of apps behaves the same as the shared version under scripted keys (suite/verify.py);
-* an app that cannot be proven (script editor, terminal, apps marked "none") has no folder.
+* every entry has a folder: scope "none" ones are screens that say why they cannot work, and three are hand-written
+  (suite/special) or changed (endpoint protection loses its OS-only scan tool).
 
 Not proven here: every app, every screen. suite/verify.py runs all of them against the originals; the README says
 what differed."""
@@ -47,11 +48,52 @@ class TestGeneratedFolders(unittest.TestCase):
     def test_the_folders_are_what_the_generator_writes(self):
         self.assertEqual(split.check(DONE), 0, "run: python3 suite/split.py write")
 
-    def test_almost_every_buildable_app_has_a_folder(self):
-        built = {e.name for e, *_ in split.all_entries() if e.scope != "none"}
-        self.assertGreaterEqual(len(DONE), 250)
-        self.assertEqual(set(DONE) - built, set())
-        self.assertEqual(sorted(set(BLOCKED) & built), ["endpoint-protection-system", "script-editor", "terminal"])
+    def test_every_catalog_entry_has_a_folder(self):
+        names = {e.name for e, *_ in split.all_entries()}
+        self.assertEqual(set(DONE), names)
+        self.assertEqual(BLOCKED, {})
+        self.assertGreaterEqual(len(DONE), 316)
+
+    def test_no_app_is_named_after_a_company_product(self):
+        banned = ("youtube", "google", "apple", "microsoft", "windows", "xbox", "facetime", "gmail", "outlook", "chrome",
+                  "safari", "firefox", "siri", "gemini", "onedrive", "find-my")
+        for p in (APPS / "store").iterdir():
+            self.assertFalse(any(b in p.name for b in banned), p.name)
+        for name in DONE:
+            self.assertFalse(any(b in name for b in banned), name)
+
+    def test_a_screen_only_app_says_so_and_asks_for_nothing(self):
+        import verify
+        none = [e.name for e, *_ in split.all_entries() if e.scope == "none"]
+        self.assertEqual(len(none), 59)
+        for name in none:
+            man = json.loads((APPS / name / "manifest.json").read_text())
+            self.assertEqual(man["permissions"], [], name)
+            text = " ".join(" ".join(verify.run_new(name, [])[-1][1]).split())
+            self.assertIn("does not pretend to", text, name)
+            self.assertIn("Why it cannot", text, name)
+
+    def test_script_editor_checks_syntax_and_never_runs(self):
+        import verify
+        text = (APPS / "script-editor" / "app.py").read_text()
+        for word in ("exec", "compile", "eval"):
+            self.assertNotIn(word + "(", text)
+        ok = verify.run_new("script-editor", ["c"])[-1][1][-1]
+        self.assertIn("syntax is fine", ok)
+        bad = verify.run_new("script-editor", ["enter"] + ["backspace"] * 80 + list("def x") + ["enter", "c"])[-1][1][-1]
+        self.assertIn("line 1", bad)
+        self.assertNotIn("syntax is fine", bad)
+
+    def test_terminal_only_opens_apps(self):
+        import verify
+        out = verify.run_new("terminal", list("open calc") + ["enter"] + list("ls") + ["enter"])[-1][1]
+        self.assertTrue(any("asked the OS to open calc" in l for l in out))
+        self.assertTrue(any("only know" in l for l in out))
+
+    def test_endpoint_protection_keeps_the_sensitive_data_scan_only(self):
+        text = (APPS / "endpoint-protection-system" / "workbench.py").read_text() if (APPS / "endpoint-protection-system" / "workbench.py").is_file() else ""
+        self.assertNotIn("kos.scan", "".join(p.read_text() for p in (APPS / "endpoint-protection-system").glob("*.py")))
+        self.assertIn("dlp", "".join(p.read_text() for p in (APPS / "endpoint-protection-system").glob("*.py")))
 
     def test_each_folder_passes_the_proof_gate_and_packs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -99,13 +141,6 @@ class TestGeneratedFolders(unittest.TestCase):
                 for n in ast.walk(ast.parse(p.read_text())):
                     if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "qnum":
                         self.assertTrue(hasattr(qnum, n.attr), f"{name}/{p.name}: qnum.{n.attr}")
-
-    def test_what_cannot_be_proven_has_no_folder(self):
-        for name in ("script-editor", "terminal", "voice-calling-system", "screen-capture-tool"):
-            self.assertFalse((APPS / name).exists(), name)
-            self.assertIn(name, BLOCKED)
-        self.assertIn("exec", BLOCKED["script-editor"])
-        self.assertIn("kos.sdk", BLOCKED["terminal"])
 
     def test_a_decimal_added_to_a_generated_app_is_refused_at_pack_time(self):
         with tempfile.TemporaryDirectory() as tmp:

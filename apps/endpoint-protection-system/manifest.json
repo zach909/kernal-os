@@ -1,0 +1,13 @@
+{
+  "name": "endpoint-protection-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Endpoint Protection System - Scans pasted content for sensitive data (cards, keys, personal ids). The malware scan stays in the OS's Scanner app because it needs the OS's scanner rules. It cannot see "
+}

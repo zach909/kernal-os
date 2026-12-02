@@ -1,0 +1,11 @@
+{
+  "name": "neural-interface-devices",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Neural Interface Devices - Brain-computer interfaces, signal acquisition, thought-to-text, neural keyboard/mouse, intent recognition and device monitoring need sensors, real-time processing and device"
+}

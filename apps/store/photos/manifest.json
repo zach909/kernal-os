@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "View and organise pictures (Photos, Preview, Image Viewer, Shotwell, VR Photos). `Canvas.image` can draw pixels, but there is no image decoder app yet."
+  "description": "View and organise pictures. `Canvas.image` can draw pixels, but there is no image decoder app yet."
 }

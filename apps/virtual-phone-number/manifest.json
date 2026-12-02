@@ -1,0 +1,11 @@
+{
+  "name": "virtual-phone-number",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Virtual Phone Number - Needs a telephone service provider and network access. Nothing local can own a phone number."
+}

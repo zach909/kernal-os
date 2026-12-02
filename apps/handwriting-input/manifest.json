@@ -1,0 +1,11 @@
+{
+  "name": "handwriting-input",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Handwriting Input - Needs a pen or touch device and a recognition model. Apps get only the pointer events the OS forwards, and no model ships."
+}

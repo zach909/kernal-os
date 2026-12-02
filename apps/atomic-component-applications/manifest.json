@@ -1,0 +1,11 @@
+{
+  "name": "atomic-component-applications",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Atomic Component Applications - Not built: an app is a whole sandboxed program with its own screen, and one app cannot embed another's view. Shared folders are the only way apps combine today."
+}

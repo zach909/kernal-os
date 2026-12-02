@@ -1,0 +1,11 @@
+{
+  "name": "semantic-object-kernel",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Semantic Object Kernel - Not buildable as an app: KOS runs on Linux, whose I/O is byte streams, and kernel transactions are out of reach for sandboxed apps. Apps already talk to the OS in schema-check"
+}

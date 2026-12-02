@@ -1,0 +1,11 @@
+{
+  "name": "audio-and-video-playback",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Audio and Video Playback - Needs audio and video output devices and decoders; apps get none, and the protocol carries only text and pixels. Nothing covers playback today."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "voice-assistant",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Voice Assistant - Needs a microphone, speech recognition and a speaker. Apps get no audio device. The AI Assistant answers typed questions only."
+}

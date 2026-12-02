@@ -1,0 +1,11 @@
+{
+  "name": "immersive-and-mixed-reality",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Immersive and Mixed Reality - Needs a headset, tracking sensors, cameras and a 3D display pipeline. Apps get no devices and send only text and pixels to the OS. Nothing covers it today."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "assistive-and-clinical-control",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Assistive and Clinical Control - Prosthetic and mobility control, sensory/haptic feedback, neurofeedback, rehabilitation and memory aids are safety-critical medical functions. KOS will not simulate th"
+}

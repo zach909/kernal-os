@@ -1,0 +1,11 @@
+{
+  "name": "movie-and-tv-streaming",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Movie and TV Streaming - Needs the network, a video decoder and licensed content. The Movies and TV Watchlist records what you want to watch."
+}

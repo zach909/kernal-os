@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "Choose what starts at boot (System Configuration, Startup Applications)."
+  "description": "Choose what starts at boot."
 }

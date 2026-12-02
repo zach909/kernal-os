@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "Answer spoken requests (Siri, Google Assistant, Gemini, Voice Commands)."
+  "description": "Answer spoken requests."
 }

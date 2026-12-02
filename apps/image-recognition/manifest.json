@@ -1,0 +1,11 @@
+{
+  "name": "image-recognition",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Image Recognition - Needs a camera and a trained vision model. No model ships with KOS and apps get no camera."
+}

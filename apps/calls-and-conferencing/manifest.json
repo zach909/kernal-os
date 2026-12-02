@@ -1,0 +1,11 @@
+{
+  "name": "calls-and-conferencing",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Calls and Conferencing - Needs live audio and video, a network and other machines. Every connection is blocked by default and a firewall rule must allow each address first (IP numbers only). Video Con"
+}

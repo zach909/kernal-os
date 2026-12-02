@@ -1,0 +1,11 @@
+{
+  "name": "voice-calling-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Voice Calling System - Needs real-time audio and a network stack; the KOS command protocol carries text and pixels only."
+}

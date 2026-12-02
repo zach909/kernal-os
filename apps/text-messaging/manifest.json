@@ -1,0 +1,11 @@
+{
+  "name": "text-messaging",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Text Messaging - Needs a cellular modem and a carrier. KOS apps have no telephony, and the Messaging Platform keeps messages on this device only."
+}

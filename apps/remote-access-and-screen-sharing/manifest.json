@@ -1,0 +1,11 @@
+{
+  "name": "remote-access-and-screen-sharing",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Remote Access and Screen Sharing - Needs a network, another machine and reading the screen. Apps cannot read the screen, every connection is blocked by default, a firewall rule must allow each address"
+}

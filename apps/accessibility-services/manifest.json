@@ -1,0 +1,11 @@
+{
+  "name": "accessibility-services",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Accessibility Services - Screen reader, magnifier, voice control, text-to-speech and speech recognition need audio devices and OS-level access that apps do not get. Text-to-Speech Tool and Speech Reco"
+}
