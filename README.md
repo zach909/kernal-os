@@ -294,6 +294,7 @@ power on
 
 | Idea | How it's built |
 |---|---|
+| Debian to KOS upgrade (`kos debian`, `kos/debupgrade.py`, `tests/test_debupgrade.py`) | Installs KOS beside a running Debian and boots it once, with `confirm` and `undo` (see "Upgrade a Debian machine to KOS"). **Only works when Debian's root is ext4 directly on LUKS2**, because that is all the KOS pre-boot opens: an unencrypted root, Debian's own "encrypted LVM" layout, LUKS1 or another filesystem is refused by `check` with the reason. That leaves most Debian installs out for now. It does not build the KOS kernel (run `kernel/build.sh` first) or install missing tools (it names the `apt install` line). Debian's programs are not carried over: under KOS no Debian service starts and no Debian program runs unless converted with `kos convert` (static programs only). Your Debian home folder stays where it is; KOS's home is `/home/owner` for the same user id. **Verification is the disk password, not the KOS password** (none exists yet), checked by `cryptsetup`; `Authority.authorize` is not used. It is a command, not an app, because it runs before KOS exists. The journal (`/var/lib/kos-debian/journal.json`) is a plain file, encrypted at rest only because the root it lives on is LUKS2. Files are read as bytes, not through `cellread`. **Tested** against a fake machine (a folder with `/proc`, `/sys`, `/etc` and fake `cryptsetup`, `ukify` and `efibootmgr` that keep the boot entries): check on every root layout, a wrong password changes nothing, upgrade then undo leaves the machine byte-for-byte as before, a failed build can be undone, confirm puts KOS first. **Not tested:** a real Debian machine, real firmware boot entries, a real KOS boot from it, or Secure Boot signing. |
 | Debian conversion | `kos/debconv.py`, `kos/debshim.py`, the Debian Converter app (`kos convert`): a `.deb` becomes a `.kapp`. The package is read in memory only (never unpacked to disk), bounded and path-checked, and the result is scanned; a flagged or unconvertible package is refused **before** any password prompt. The password (`app.convert`) is needed to write the file, and `kos install` then scans again, asks again and seals. **Maintainer scripts are never run and never kept.** Only **statically linked** programs convert (dynamic ones are refused with the package's `Depends` shown); symlinks and devices are dropped; setuid bits are stripped; the app gets **no permissions**. A small shim runs the program from a sealed in-RAM file with no stdin, a 10 s limit and a 64 KiB output cap, and shows its output as a text page. |
 | Skill maker | `kos/skillmaker.py`, the Skill Maker app (`kos skills`; `kos skills --out DIR` writes the files and stays a command): one skill for the commands (read from the real parser) and one per installed app. One password (`skill.make`) verifies every app's seal first; a tampered app is skipped. Each file is scanned, and a flagged app skill is left out. An app's free-text description never reaches the instructions - it sits in one inert, labelled data block. Printing writes nothing; `--out DIR` writes each file through the guarded `file.write` path. |
 | Password on everything | `kos/auth.py`: scrypt-derived master key; every action (`app.run`, `device.mouse`, `file.view`, ...) needs the password typed for *that* action. All decisions go to an audit log (`kos audit`). |
@@ -449,6 +450,28 @@ package. Needs `python3 (>= 3.11)`; the full test suite was run from an
 extracted copy on 3.11, 3.12 and 3.13. Not done yet: a license (the repo has
 none, so the package ships no copyright file), a changelog, and an apt
 repository.
+
+## Upgrade a Debian machine to KOS
+
+`kos debian` turns a running Debian machine into KOS without a reinstall, the way a distribution
+upgrade does, and keeps Debian as the way back (`kos/debupgrade.py`):
+
+```
+kos debian check                                  # look only: what would change, what stops it
+kernel/build.sh                                   # the KOS kernel -> build/kernel/bzImage
+sudo kos debian upgrade --kernel build/kernel/bzImage [--sb-key db.key --sb-cert db.crt]
+reboot                                            # boots KOS once: disk password, then choose the KOS password
+sudo kos debian confirm                           # from Debian again: make KOS the default boot
+sudo kos debian undo                              # or: take KOS back out; Debian is as it was
+```
+
+It only **adds**: the KOS tree in `/opt/kos`, `/sbin/kos-init`, `/etc/kos`, `/var/lib/kos` and
+`/home/owner` for user id 1000, one UEFI image at `EFI/KOS/kos.efi` on the existing EFI partition, and
+a firmware boot entry set as **BootNext only**, so a KOS boot that fails costs one reboot. Every change
+is journalled with its SHA-256, and `undo` removes exactly that, leaving anything KOS made since.
+`upgrade`, `confirm` and `undo` need root and the **disk password**, which `cryptsetup` reads and tests
+before anything is written (there is no KOS password on Debian yet).
+
 ## Productivity suite
 
 149 products were asked for (document/spreadsheet/slides editors, mail, calendar, databases, project and
