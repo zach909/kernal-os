@@ -11,7 +11,7 @@ provisional:
   opposite, by explicit design: it captures the real seal-derivation key at
   issuance and carries it in the grant file, so a redeemed privileged grant
   genuinely *can* install and run apps unattended. Minting one requires the
-  admin password specifically (see ``kos/admin.py``) - not the everyday
+  admin password specifically (see ``kos/adminslot.py``) - not the everyday
   owner password - because a leaked privileged grant file is close to a
   bearer copy of full install/run authority until it expires. Use the
   shortest duration and fewest uses the job actually needs.
@@ -284,7 +284,7 @@ class AutonomyStore:
             if not grant.via_admin:
                 raise AutonomyError(
                     "a privileged grant needs the ADMIN password specifically, not the "
-                    "owner's - see: kos admin setup")
+                    "owner's - see: kos adminslot setup")
             akey = self.key.read() if self.key.exists() else \
                 self.key.create_from(grant.key(AUTONOMY_KEY_LABEL))
             sealed_key_hex = grant.key(SEAL_KEY_LABEL).hex()

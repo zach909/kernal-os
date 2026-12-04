@@ -400,7 +400,7 @@ off by default.
 
 **How the keyslot works.** Modeled on LUKS: the owner's password and the
 admin's password are two different passwords that unlock the exact same
-master key, not two different keys. `kos admin setup` calls
+master key, not two different keys. `kos adminslot setup` calls
 `authority.authorize("admin.create")` for real - a live password prompt,
 using `Grant.raw_master()` (the one place outside sealing that touches the
 literal master bytes, not a derived subkey) - then wraps that master under
@@ -421,7 +421,7 @@ login prompt even appears, so the admin keyslot cannot survive a reboot by
 construction - there is no code path that has to remember to delete it,
 and no window where a stale keyslot from a previous boot could be unlocked.
 `kos admin status` after a reboot correctly reports none exists;
-`kos admin setup` has to be run again, deliberately, each session it's
+`kos adminslot setup` has to be run again, deliberately, each session it's
 wanted (`test_admin_lives_on_tmpfs_and_does_not_survive_a_reboot`, which
 simulates the remount directly). Privileged autonomy grants are unaffected
 by this: `issue_privileged` copies the real seal key into the grant file
@@ -443,7 +443,7 @@ the `session.login` grant and passes it straight through as `start_shell`'s
 by construction, so it can never reach the root path. This is the literal
 reversal of "no root login exists": now real, gated behind a password that
 does not exist until someone with full owner access explicitly runs
-`kos admin setup`.
+`kos adminslot setup`.
 
 **Privileged autonomy** (`AutonomyStore.issue_privileged`/
 `redeem_privileged`) is the other reversal: `RedeemedPrivilegedGrant.key()`
@@ -563,7 +563,7 @@ See `docs/MESH.md`. Not implemented; it records how a device mesh could satisfy 
   `PermitStore` checks) that would need its own careful pass to keep
   correct under the token path rather than just plumbed through quickly.
 * There is only ever one admin keyslot, not several named ones - `kos
-  admin setup` refuses if one already exists. Multiple distinct admins
+  adminslot setup` refuses if one already exists. Multiple distinct admins
   (each removable independently) would need the keyslot storage to become
   a small list rather than one file, which `kos/admin.py` doesn't do yet.
 * Nothing rate-limits `kos autonomy grant`/`grant-privileged` itself beyond

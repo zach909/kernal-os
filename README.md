@@ -535,7 +535,7 @@ kos control ID mouse|keyboard ...   drive a booted device with a command (same p
 kos autonomy grant ACTION TARGET --for 3600 --uses 1   issue a temporary, unattended permission
 kos autonomy list / actions / revoke ID                see/limit what autonomy can ever do
 kos close ID --token GRANT   (also cell start/stop, scan watch, permit, boot desktop) - no password, no TTY
-kos admin setup / status / remove       a second, higher-privileged password (root shell at login)
+kos adminslot setup / status / remove   a second, higher-privileged password (root shell at login)
 kos autonomy grant-privileged ACTION TARGET   needs the ADMIN password - genuinely can install/run/optimize
 kos install FILE --privileged-token GRANT     (also: kos optimize) - fully unattended, admin-authorized
 kos cell start NAME --kernel K --initrd I --cpus 2,3
@@ -650,7 +650,7 @@ do that (see `kos/autonomy.py`). That boundary is the whole design, not a
 missing feature.
 
 **A second, higher-privileged password, and what it deliberately unlocks.**
-`kos admin setup` (needs the owner's password) creates an admin account -
+`kos adminslot setup` (needs the owner's password) creates an admin account -
 off by default, until someone with full owner access explicitly makes one.
 It reverses two things from the very first version of KOS, on purpose:
 logging in with the admin password at the real console gives a **root
