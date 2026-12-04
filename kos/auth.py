@@ -548,7 +548,7 @@ class AuditLog:
             prev = h
             rep.chained += 1
             m = e.get("m")
-            if e["outcome"] == "granted" and m is None:
+            if e["outcome"] in ("granted", "granted-admin") and m is None:
                 return fail(n, "a grant is missing its password anchor (removed or rewritten)")
             if m is not None:
                 rep.anchored += 1
@@ -644,16 +644,15 @@ class Authority:
             master = self.store.verify(password)
             via_admin = False
             if master is None and action not in self.OWNER_ONLY:
-                from .admin import AdminStore
+                from .adminslot import AdminStore
                 admin_master = AdminStore(self.paths).unlock(password)
                 if admin_master is not None:
                     master, via_admin = admin_master, True
             if master is not None:
                 self.throttle.success()
-                self.audit.record(action, target, "granted-admin" if via_admin else "granted")
+                self.audit.record(action, target, "granted-admin" if via_admin else "granted",
+                                  key=subkey(master, AUDIT_KEY_LABEL))
                 return Grant(action, target, master, via_admin=via_admin)
-                self.audit.record(action, target, "granted", key=subkey(master, AUDIT_KEY_LABEL))
-                return Grant(action, target, master)
             self.throttle.fail()
             self.audit.record(action, target, "bad-password")
             self.prompter.info("Wrong password.")

@@ -11,7 +11,7 @@ provisional:
   opposite, by explicit design: it captures the real seal-derivation key at
   issuance and carries it in the grant file, so a redeemed privileged grant
   genuinely *can* install and run apps unattended. Minting one requires the
-  admin password specifically (see ``kos/admin.py``) - not the everyday
+  admin password specifically (see ``kos/adminslot.py``) - not the everyday
   owner password - because a leaked privileged grant file is close to a
   bearer copy of full install/run authority until it expires. Use the
   shortest duration and fewest uses the job actually needs.
@@ -63,11 +63,17 @@ import json
 import os
 import secrets
 import time
+
+
+def _now() -> int:
+    """Whole seconds since the epoch: grants are timed in whole numbers (no decimals)."""
+    return time.time_ns() // 1_000_000_000
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
 
 from .auth import Authority
+from .layers import PRIVILEGED_TOKEN_ACTIONS, TOKEN_ACTIONS
 from .paths import Paths, atomic_write
 from .store import SEAL_KEY_LABEL
 
@@ -78,16 +84,17 @@ PRIVILEGED_MAC_LABEL = "autonomy-privileged-mac"
 # derives a seal (install/update/run/open/optimize) - see the module
 # docstring for why that boundary is permanent, not a TODO.
 AUTONOMOUS_ACTIONS = frozenset({
-    "cell.start", "cell.stop", "app.close", "scan.watch",
+    "cell.start", "cell.stop", "scan.watch",
     "app.permit", "app.revoke", "device.desktop",
+    *TOKEN_ACTIONS,                 # using an app: named in layers.py, redeemed only inside traverse
 })
 
 # The tier above: genuinely can install/run/update/optimize, because the
 # grant carries the real seal key. Minting one needs the admin password
 # specifically - see the module docstring.
 PRIVILEGED_ACTIONS = frozenset({
-    "app.install", "app.update", "app.run", "app.graphical", "app.open",
-    "disk.optimize",
+    "app.install", "app.update", "disk.optimize",
+    *PRIVILEGED_TOKEN_ACTIONS,      # using an app: named in layers.py, redeemed only inside traverse
 })
 
 MAX_DURATION_S = 30 * 24 * 3600  # 30 days - a grant cannot be "forever"
@@ -102,16 +109,16 @@ class AutonomousGrant:
     id: str
     action: str
     target: str
-    issued_at: float
-    expires_at: float
+    issued_at: int
+    expires_at: int
     max_uses: int
     uses_remaining: int
     mac: str
 
 
-def _mac(key: bytes, g_id: str, action: str, target: str, expires_at: float,
+def _mac(key: bytes, g_id: str, action: str, target: str, expires_at: int,
         max_uses: int) -> str:
-    msg = "\x00".join([g_id, action, target, f"{expires_at:.3f}", str(max_uses)]).encode()
+    msg = "\x00".join([g_id, action, target, str(expires_at), str(max_uses)]).encode()
     return hmac.new(key, msg, hashlib.sha256).hexdigest()
 
 
@@ -120,7 +127,7 @@ class AutonomyKey:
     grant possible without the password. Created once, on first issue."""
 
     def __init__(self, paths: Paths):
-        self.file = paths.etc / "autonomy.key"
+        self.file = paths.etc.joinpath("autonomy.key")
 
     def exists(self) -> bool:
         return self.file.exists()
@@ -205,16 +212,16 @@ class RedeemedPrivilegedGrant:
 class AutonomyStore:
     def __init__(self, paths: Paths):
         self.paths = paths
-        self.dir = paths.state / "autonomy"
+        self.dir = paths.state.joinpath("autonomy")
         self.key = AutonomyKey(paths)
 
     def _file(self, grant_id: str) -> Path:
         if "/" in grant_id or grant_id in ("", ".", ".."):
             raise AutonomyError(f"invalid grant id {grant_id!r}")
-        return self.dir / f"{grant_id}.json"
+        return self.dir.joinpath(f"{grant_id}.json")
 
     def issue(self, action: str, target: str, authority: Authority, *,
-             duration_s: float, max_uses: int) -> AutonomousGrant:
+             duration_s: int, max_uses: int) -> AutonomousGrant:
         """Mint a grant. Needs the real password - this is the one moment a
         human has to actually be present for anything this grant will later
         let happen unattended."""
@@ -231,7 +238,7 @@ class AutonomyStore:
             akey = self.key.read() if self.key.exists() else \
                 self.key.create_from(grant.key(AUTONOMY_KEY_LABEL))
             g_id = secrets.token_hex(8)
-            now = time.time()
+            now = _now()
             expires_at = now + duration_s
             mac = _mac(akey, g_id, action, target, expires_at, max_uses)
 
@@ -252,22 +259,22 @@ class AutonomyStore:
     # --- the privileged tier: separate storage, separate everything -------
 
     def _pdir(self) -> Path:
-        return self.paths.state / "autonomy_privileged"
+        return self.paths.state.joinpath("autonomy_privileged")
 
     def _pfile(self, grant_id: str) -> Path:
         if "/" in grant_id or grant_id in ("", ".", ".."):
             raise AutonomyError(f"invalid grant id {grant_id!r}")
-        return self._pdir() / f"{grant_id}.json"
+        return self._pdir().joinpath(f"{grant_id}.json")
 
     @staticmethod
-    def _pmac(akey: bytes, g_id: str, action: str, target: str, expires_at: float,
+    def _pmac(akey: bytes, g_id: str, action: str, target: str, expires_at: int,
              max_uses: int, sealed_key_hex: str) -> str:
-        msg = "\x00".join([g_id, action, target, f"{expires_at:.3f}", str(max_uses),
+        msg = "\x00".join([g_id, action, target, str(expires_at), str(max_uses),
                           sealed_key_hex]).encode()
         return hmac.new(akey, msg, hashlib.sha256).hexdigest()
 
     def issue_privileged(self, action: str, target: str, authority: Authority, *,
-                         duration_s: float, max_uses: int) -> str:
+                         duration_s: int, max_uses: int) -> str:
         """Needs the ADMIN password specifically - see the module docstring
         for why this tier is gated tighter than a normal grant."""
         if action not in PRIVILEGED_ACTIONS:
@@ -284,12 +291,12 @@ class AutonomyStore:
             if not grant.via_admin:
                 raise AutonomyError(
                     "a privileged grant needs the ADMIN password specifically, not the "
-                    "owner's - see: kos admin setup")
+                    "owner's - see: kos adminslot setup")
             akey = self.key.read() if self.key.exists() else \
                 self.key.create_from(grant.key(AUTONOMY_KEY_LABEL))
             sealed_key_hex = grant.key(SEAL_KEY_LABEL).hex()
             g_id = secrets.token_hex(8)
-            now = time.time()
+            now = _now()
             expires_at = now + duration_s
             mac = self._pmac(akey, g_id, action, target, expires_at, max_uses, sealed_key_hex)
 
@@ -315,7 +322,7 @@ class AutonomyStore:
         if (g["action"], g["target"]) != (action, target):
             raise AutonomyError(f"grant {grant_id!r} is for {g['action']}:{g['target']}, "
                                f"not {action}:{target}")
-        if time.time() > g["expires_at"]:
+        if _now() > g["expires_at"]:
             raise AutonomyError(f"privileged grant {grant_id!r} expired")
         if g["uses_remaining"] <= 0:
             raise AutonomyError(f"privileged grant {grant_id!r} has no uses left")
@@ -380,9 +387,9 @@ class AutonomyStore:
         if (g.action, g.target) != (action, target):
             raise AutonomyError(f"grant {grant_id!r} is for {g.action}:{g.target}, "
                                f"not {action}:{target}")
-        if time.time() > g.expires_at:
+        if _now() > g.expires_at:
             raise AutonomyError(f"grant {grant_id!r} expired "
-                               f"{time.time() - g.expires_at:.0f}s ago")
+                               f"{_now() - g.expires_at}s ago")
         if g.uses_remaining <= 0:
             raise AutonomyError(f"grant {grant_id!r} has no uses left")
 
@@ -393,3 +400,19 @@ class AutonomyStore:
             updated = AutonomousGrant(**{**asdict(g), "uses_remaining": remaining})
             atomic_write(self._file(grant_id), json.dumps(asdict(updated), indent=2).encode())
         return RedeemedGrant(action, target)
+
+
+class TokenAuthority:
+    """Stands where an ``Authority`` stands for ``layers.traverse``, but never prompts: each
+    ``authorize`` redeems the one autonomy grant instead (normal tier first, then privileged). The
+    grant must name exactly the action and target the kernel layer asks for, so a token for closing
+    one instance closes that instance and nothing else - and the gui and app layers still run first."""
+
+    def __init__(self, paths: Paths, grant_id: str):
+        self.store = AutonomyStore(paths)
+        self.grant_id = grant_id
+
+    def authorize(self, action: str, target: str = ""):
+        if action in PRIVILEGED_ACTIONS and action not in AUTONOMOUS_ACTIONS:
+            return self.store.redeem_privileged(self.grant_id, action, target)
+        return self.store.redeem(self.grant_id, action, target)
