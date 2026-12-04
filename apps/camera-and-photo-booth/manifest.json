@@ -1,0 +1,11 @@
+{
+  "name": "camera-and-photo-booth",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Camera and Photo Booth - Needs a camera. KOS apps never open devices and the command protocol carries only text and pixels, so there is no way to get a frame in. Nothing covers it today."
+}

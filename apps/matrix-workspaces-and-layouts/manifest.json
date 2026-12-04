@@ -1,0 +1,11 @@
+{
+  "name": "matrix-workspaces-and-layouts",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Matrix Workspaces and Layouts - Not built: there is no window manager (`kos boot desktop` lists apps one at a time), so no workspace matrix or semantic layouts. Semantic Graph's matrix only counts its"
+}

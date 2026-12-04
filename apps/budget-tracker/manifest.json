@@ -1,0 +1,13 @@
+{
+  "name": "budget-tracker",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Budget Tracker - Monthly category budgets, income and expense transactions typed in by you, remaining per category, overspend flags, month summary with bar charts. Not linked to any bank."
+}

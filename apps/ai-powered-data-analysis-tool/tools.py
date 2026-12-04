@@ -1,0 +1,304 @@
+from __future__ import annotations
+import qnum
+import csv
+import io
+import re
+from collections import Counter, defaultdict
+from search import STOP, tokens
+from sheet import Sheet, SheetError, col_name, to_str
+from ui import bar
+
+def parse_table(text: str) -> tuple[list, list]:
+    """CSV / TSV / semicolon / JSON array / JSON lines -> (columns, rows of dict)."""
+    t = text.strip()
+    if not t:
+        return ([], [])
+    if t[0] in '[{':
+        try:
+            data = qnum.jloads(t)
+            data = data if isinstance(data, list) else [data]
+        except ValueError:
+            data = [qnum.jloads(l) for l in t.split('\n') if l.strip()]
+        cols: list = []
+        for d in data:
+            for k in d:
+                if k not in cols:
+                    cols.append(k)
+        return (cols, [{k: '' if d.get(k) is None else d.get(k) for k in cols} for d in data])
+    first = t.split('\n', 1)[0]
+    delim = max(',\t;|', key=first.count)
+    rows = list(csv.reader(io.StringIO(t), delimiter=delim))
+    cols = [c.strip() or f'col{i + 1}' for i, c in enumerate(rows[0])]
+    return (cols, [dict(zip(cols, r + [''] * (len(cols) - len(r)))) for r in rows[1:]])
+
+def to_csv(cols: list, rows: list) -> str:
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator='\n')
+    w.writerow(cols)
+    for r in rows:
+        w.writerow([r.get(c, '') for c in cols])
+    return out.getvalue()
+
+def num(v):
+    try:
+        return qnum.Q(str(v).replace(',', '').strip())
+    except ValueError:
+        return None
+
+def infer_types(cols, rows) -> dict:
+    out = {}
+    for c in cols:
+        vals = [r.get(c, '') for r in rows if str(r.get(c, '')).strip() != '']
+        if not vals:
+            out[c] = 'empty'
+        elif all((num(v) is not None for v in vals)):
+            out[c] = 'integer' if all((qnum.Q(num(v)).is_integer() for v in vals)) else 'number'
+        elif all((re.match('^\\d{4}-\\d{2}-\\d{2}', str(v)) for v in vals)):
+            out[c] = 'date'
+        elif all((str(v).lower() in ('true', 'false', 'yes', 'no') for v in vals)):
+            out[c] = 'boolean'
+        else:
+            out[c] = 'text'
+    return out
+
+def _row_eval(expr: str, row: dict):
+    s = Sheet()
+    s.names = {k: num(v) if num(v) is not None else v for k, v in row.items()}
+    s.cells['A1'] = '=' + expr
+    v = s.value('A1')
+    if isinstance(v, SheetError):
+        raise v
+    return v
+
+def transform(cols: list, rows: list, script: str) -> tuple[list, list, list]:
+    """Pipeline DSL, one step per line or separated by '|':
+    filter EXPR | select a,b | sort col [desc] | limit N | dedupe [col] | rename a=b
+    addcol name = EXPR | group col [sum:other|avg:other|count] | template "text {col}"
+    Expressions use the spreadsheet formula language with column names as variables.
+    -> (cols, rows, log)"""
+    log = []
+    rows = [dict(r) for r in rows]
+    steps = [s.strip() for line in script.split('\n') for s in re.split('\\s\\|\\s', line) if s.strip() and (not s.strip().startswith('#'))]
+    for st in steps:
+        op, _, arg = st.partition(' ')
+        op, arg = (op.lower(), arg.strip())
+        try:
+            if op == 'filter':
+                before = len(rows)
+                rows = [r for r in rows if _truthy(_row_eval(arg, r))]
+                log.append(f'filter: {before} -> {len(rows)}')
+            elif op == 'select':
+                keep = [c.strip() for c in arg.split(',')]
+                missing = [c for c in keep if c not in cols]
+                if missing:
+                    raise ValueError('no column ' + ', '.join(missing))
+                cols = keep
+                log.append('select ' + ','.join(keep))
+            elif op == 'sort':
+                p = arg.split()
+                c = p[0]
+                if c not in cols:
+                    raise ValueError('no column ' + c)
+                rows.sort(key=lambda r: (0, num(r[c])) if num(r[c]) is not None else (1, str(r[c]).lower()), reverse=len(p) > 1 and p[1].lower().startswith('d'))
+                log.append(f'sort {arg}')
+            elif op == 'limit':
+                rows = rows[:int(arg)]
+                log.append(f'limit {arg}')
+            elif op == 'dedupe':
+                seen, out = (set(), [])
+                for r in rows:
+                    k = tuple((r.get(c) for c in ([arg] if arg else cols)))
+                    if k not in seen:
+                        seen.add(k)
+                        out.append(r)
+                log.append(f'dedupe: {len(rows)} -> {len(out)}')
+                rows = out
+            elif op == 'rename':
+                a, b = [x.strip() for x in arg.split('=', 1)]
+                cols = [b if c == a else c for c in cols]
+                for r in rows:
+                    r[b] = r.pop(a, '')
+                log.append(f'rename {a}->{b}')
+            elif op == 'addcol':
+                name, expr = [x.strip() for x in arg.split('=', 1)]
+                for r in rows:
+                    try:
+                        r[name] = to_str(_row_eval(expr, r))
+                    except SheetError as e:
+                        r[name] = e.code
+                if name not in cols:
+                    cols = cols + [name]
+                log.append(f'addcol {name}')
+            elif op == 'group':
+                p = arg.split()
+                key = p[0]
+                agg = p[1] if len(p) > 1 else 'count'
+                g: dict = defaultdict(list)
+                for r in rows:
+                    g[r.get(key, '')].append(r)
+                kind, _, tgt = agg.partition(':')
+                out = []
+                for k, rs in g.items():
+                    row = {key: k, 'count': len(rs)}
+                    if tgt:
+                        vals = [num(r.get(tgt)) for r in rs if num(r.get(tgt)) is not None]
+                        row[f'{kind}_{tgt}'] = to_str({'sum': sum(vals), 'avg': qnum.qdiv(sum(vals), len(vals)) if vals else 0, 'min': min(vals, default=0), 'max': max(vals, default=0)}[kind])
+                    out.append(row)
+                cols = [key, 'count'] + ([f'{kind}_{tgt}'] if tgt else [])
+                rows = out
+                log.append(f'group by {key}')
+            elif op == 'template':
+                tpl = arg.strip('"')
+                rows = [{'text': re.sub('\\{(\\w+)\\}', lambda m: str(r.get(m.group(1), m.group(0))), tpl)} for r in rows]
+                cols = ['text']
+                log.append('template')
+            else:
+                log.append(f"? unknown step '{op}'")
+        except (ValueError, KeyError, IndexError, SheetError) as e:
+            log.append(f'! {op}: {e}')
+            break
+    return (cols, rows, log)
+
+def _truthy(v) -> bool:
+    return bool(v) if not isinstance(v, str) else v.upper() == 'TRUE'
+
+def analyze(cols: list, rows: list) -> list:
+    types = infer_types(cols, rows)
+    out = [f'{len(rows)} rows x {len(cols)} columns', '']
+    numeric = []
+    for c in cols:
+        vals = [r.get(c, '') for r in rows]
+        filled = [v for v in vals if str(v).strip() != '']
+        line = f'{c} [{types[c]}]  filled {len(filled)}/{len(vals)}  unique {len(set(map(str, filled)))}'
+        if types[c] in ('integer', 'number') and filled:
+            ns = sorted((num(v) for v in filled))
+            numeric.append((c, [num(v) for v in vals]))
+            q1, q3 = (_q(ns, qnum.Q(1, 4)), _q(ns, qnum.Q(3, 4)))
+            iqr = q3 - q1
+            outl = [x for x in ns if x < q1 - qnum.Q(3, 2) * iqr or x > q3 + qnum.Q(3, 2) * iqr]
+            line += f'\n    min {ns[0]:g}  q1 {q1:g}  median {qnum.median(ns):g}  q3 {q3:g}  max {ns[-1]:g}\n    mean {qnum.fmean(ns):.4g}  stdev {(qnum.stdev(ns) if len(ns) > 1 else 0):.4g}  outliers {len(outl)}'
+        elif filled:
+            top = Counter(map(str, filled)).most_common(3)
+            line += '\n    top: ' + ', '.join((f'{k} ({n})' for k, n in top))
+        out.append(line)
+    if len(numeric) > 1:
+        out += ['', 'Correlations (|r| >= 0.5):']
+        found = False
+        for i in range(len(numeric)):
+            for j in range(i + 1, len(numeric)):
+                pairs = [(a, b) for a, b in zip(numeric[i][1], numeric[j][1]) if a is not None and b is not None]
+                r = pearson(pairs)
+                if r is not None and abs(r) >= qnum.Q(1, 2):
+                    out.append(f'  {numeric[i][0]} ~ {numeric[j][0]}: {r:+.2f}')
+                    found = True
+        if not found:
+            out.append('  none')
+    return out
+
+def _q(sorted_vals, p):
+    k = (len(sorted_vals) - 1) * p
+    f = qnum.floor(k)
+    c = qnum.ceil(k)
+    return sorted_vals[f] + (sorted_vals[c] - sorted_vals[f]) * (k - f)
+
+def pearson(pairs):
+    if len(pairs) < 3:
+        return None
+    xs, ys = zip(*pairs)
+    mx, my = (qnum.qdiv(sum(xs), len(xs)), qnum.qdiv(sum(ys), len(ys)))
+    sx = qnum.sqrt(sum(((x - mx) ** 2 for x in xs)))
+    sy = qnum.sqrt(sum(((y - my) ** 2 for y in ys)))
+    return None if sx == 0 or sy == 0 else qnum.qdiv(sum(((x - mx) * (y - my) for x, y in pairs)), sx * sy)
+
+def chart(cols: list, rows: list, spec: str) -> list:
+    """spec: 'COL' (histogram/frequency) or 'LABELCOL VALUECOL' (bars) or 'line VALUECOL'."""
+    p = spec.split()
+    if not p:
+        return ['usage: COL | LABELCOL VALUECOL | line VALUECOL']
+    if p[0] == 'line' and len(p) > 1 and (p[1] in cols):
+        vs = [num(r[p[1]]) for r in rows if num(r[p[1]]) is not None]
+        if not vs:
+            return ['no numbers']
+        lo, hi = (min(vs), max(vs))
+        ticks = '▁▂▃▄▅▆▇█'
+        spark = ''.join((ticks[0 if hi == lo else int(qnum.qdiv(v - lo, hi - lo) * 7)] for v in vs[:78]))
+        return [p[1], spark, f'min {lo:g}  max {hi:g}  n {len(vs)}']
+    if len(p) == 2 and p[0] in cols and (p[1] in cols):
+        agg: dict = defaultdict(qnum.Q)
+        for r in rows:
+            v = num(r[p[1]])
+            if v is not None:
+                agg[str(r[p[0]])] += v
+        mx = max(agg.values(), default=0)
+        return [f'{k[:18]:<18} {bar(v, mx, 36)} {v:g}' for k, v in sorted(agg.items(), key=lambda kv: -kv[1])[:30]] or ['no data']
+    if p[0] in cols:
+        vals = [num(r[p[0]]) for r in rows]
+        if rows and all((v is not None for v in vals if v is not None)) and any((v is not None for v in vals)):
+            ns = [v for v in vals if v is not None]
+            lo, hi = (min(ns), max(ns))
+            k = 10
+            w = qnum.qdiv(hi - lo, k) or 1
+            bins = Counter((min(k - 1, int(qnum.qdiv(v - lo, w))) for v in ns))
+            mx = max(bins.values())
+            return [f'{lo + i * w:>10.4g} {bar(bins.get(i, 0), mx, 36)} {bins.get(i, 0)}' for i in range(k)]
+        c = Counter((str(r[p[0]]) for r in rows))
+        mx = max(c.values(), default=1)
+        return [f'{k[:18]:<18} {bar(v, mx, 36)} {v}' for k, v in c.most_common(30)]
+    return ['unknown column; columns: ' + ', '.join(cols)]
+
+def sentences(text: str) -> list:
+    return [s.strip() for s in re.split('(?<=[.!?])\\s+|\\n{2,}', text) if s.strip()]
+
+def summarize(text: str, n: int=3) -> list:
+    """Extractive: score sentences by the frequency of their content words."""
+    ss = sentences(text)
+    if len(ss) <= n:
+        return ss
+    freq = Counter(tokens(text))
+    top = max(freq.values(), default=1)
+    scored = []
+    for i, s in enumerate(ss):
+        ts = tokens(s)
+        if not ts:
+            continue
+        sc = qnum.qdiv(sum((qnum.qdiv(freq[t], top) for t in ts)), qnum.power(len(ts), qnum.Q(3, 5))) + (qnum.Q(3, 10) if i == 0 else 0)
+        scored.append((sc, i))
+    keep = sorted((i for _s, i in sorted(scored, reverse=True)[:n]))
+    return [ss[i] for i in keep]
+
+def keywords(text: str, n: int=10) -> list:
+    ts = tokens(text)
+    c = Counter(ts)
+    bi = Counter((f'{a} {b}' for a, b in zip(ts, ts[1:])))
+    out = [(k, v * qnum.Q(3, 2)) for k, v in bi.items() if v > 1] + list(c.items())
+    return [k for k, _v in sorted(out, key=lambda kv: -kv[1])[:n]]
+_PATTERNS = [('email', '[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+'), ('url', 'https?://[^\\s<>\\"\')]+'), ('phone', '(?<!\\d)(?:\\+?\\d{1,3}[ .-]?)?\\(?\\d{3}\\)?[ .-]?\\d{3}[ .-]?\\d{4}(?!\\d)'), ('date', '\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}/\\d{1,2}/\\d{2,4}\\b'), ('money', '[$€£]\\s?\\d[\\d,]*(?:\\.\\d{1,2})?'), ('ipv4', '\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b'), ('hashtag', '(?<!\\w)#[A-Za-z]\\w+'), ('mention', '(?<!\\w)@[A-Za-z]\\w+')]
+
+def extract(text: str) -> list:
+    out = []
+    for name, rx in _PATTERNS:
+        found = sorted(set((m.group(0).strip() for m in re.finditer(rx, text))))
+        if found:
+            out.append(f'{name} ({len(found)}): ' + '; '.join(found[:15]))
+    return out or ['nothing recognised']
+_WEASEL = 'very really quite basically actually just maybe perhaps somewhat fairly literally simply'.split()
+
+def writing_check(text: str) -> list:
+    out = []
+    for i, s in enumerate(sentences(text), 1):
+        n = len(s.split())
+        if n > 30:
+            out.append(f'sentence {i}: long ({n} words) - consider splitting')
+        if re.search('(?i)\\b(?:is|are|was|were|been|being|be)\\s+\\w+ed\\b(?:\\s+by\\b)?', s):
+            out.append(f'sentence {i}: possible passive voice')
+    ws = re.findall("[A-Za-z']+", text.lower())
+    for a, b in zip(ws, ws[1:]):
+        if a == b and a not in ('that', 'had'):
+            out.append(f"repeated word: '{a} {b}'")
+    weasel = Counter((w for w in ws if w in _WEASEL))
+    if weasel:
+        out.append('filler words: ' + ', '.join((f'{k}×{v}' for k, v in weasel.most_common())))
+    adv = [w for w in ws if w.endswith('ly') and len(w) > 5 and (w not in _WEASEL)]
+    if len(adv) > max(3, len(ws) // 40):
+        out.append(f'many adverbs ({len(adv)}): ' + ', '.join(sorted(set(adv))[:6]))
+    return out or ['no issues found by these (simple) checks']

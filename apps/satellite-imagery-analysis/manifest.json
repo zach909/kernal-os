@@ -1,0 +1,11 @@
+{
+  "name": "satellite-imagery-analysis",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Satellite Imagery Analysis - Needs large image archives and compute from a remote service. Nothing local holds them."
+}

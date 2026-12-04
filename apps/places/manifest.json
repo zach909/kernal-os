@@ -1,0 +1,14 @@
+{
+  "name": "places",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:places"
+  ],
+  "description": "Places - Saved places with coordinates, category and notes, a visit log with dates, nearest and within-radius queries and most-visited. KOS has no location sensor: it never tracks or shares your locat"
+}

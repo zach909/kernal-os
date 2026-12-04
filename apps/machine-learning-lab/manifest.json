@@ -1,0 +1,13 @@
+{
+  "name": "machine-learning-lab",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Machine Learning Lab - Classical machine learning on small pasted CSV tables: linear and logistic regression, k-NN, k-means, decision tree, naive Bayes and a small neural network, with metrics and JSO"
+}

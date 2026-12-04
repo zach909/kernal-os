@@ -1,0 +1,14 @@
+{
+  "name": "music-studio",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:music"
+  ],
+  "description": "Music Studio - Writes a text score and exports a real WAV (sine mix) and a type 1 MIDI file. Monophonic tracks, no chords or dynamics. Cannot play or record sound: KOS has no audio device."
+}

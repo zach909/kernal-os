@@ -1,0 +1,13 @@
+{
+  "name": "video-hosting-platform",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Video Hosting Platform - A catalogue of videos (metadata, links, visibility, view counts). It does not store or stream video."
+}

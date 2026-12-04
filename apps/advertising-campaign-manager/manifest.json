@@ -1,0 +1,13 @@
+{
+  "name": "advertising-campaign-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Advertising Campaign Manager - Campaign register with CTR, CPC, CPA, ROAS, over-budget flags and a channel ranking. You type the numbers in; it does not publish ads or fetch platform data."
+}

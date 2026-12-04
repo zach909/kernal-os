@@ -1,0 +1,14 @@
+{
+  "name": "permissions",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:permissions"
+  ],
+  "description": "Shared Folders - Who may use which shared folder; grant and revoke. Replaces `kos grant` and `kos spaces`. Run permits are in Software Updates."
+}

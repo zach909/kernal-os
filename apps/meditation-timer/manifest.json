@@ -1,0 +1,13 @@
+{
+  "name": "meditation-timer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Meditation Timer - Text breathing guide (box, 4-7-8, coherent), stepped by key or by the wall clock when a key is pressed, with a session log and streak. No audio or chimes, and it cannot run or alert"
+}

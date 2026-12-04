@@ -1,0 +1,13 @@
+{
+  "name": "text-summarization-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Text Summarization Tool - Extractive: selects the key sentences; it does not paraphrase."
+}

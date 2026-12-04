@@ -1,0 +1,14 @@
+{
+  "name": "ai-coding-assistant",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Coding Assistant - Offline: syntax check, complexity, unused imports, TODOs. Code generation/explanation needs a connected model. It does not run code."
+}

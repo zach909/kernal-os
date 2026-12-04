@@ -1,0 +1,13 @@
+{
+  "name": "access-control-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Access Control Manager - Roles, inheritance, deny-overrides; answers 'can X do Y' with the reason. It decides, it does not enforce."
+}

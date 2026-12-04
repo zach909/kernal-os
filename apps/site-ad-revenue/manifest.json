@@ -1,0 +1,13 @@
+{
+  "name": "site-ad-revenue",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Site Ad Revenue - Impressions, clicks and revenue you copy in, with exact click-through rate and revenue per 1000. It reads no ad network."
+}

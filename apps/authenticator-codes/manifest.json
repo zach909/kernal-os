@@ -1,0 +1,13 @@
+{
+  "name": "authenticator-codes",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Authenticator Codes - Works out one-time codes (RFC 4226 / 6238: SHA-1, SHA-256, SHA-512, 6-10 digits) from a base32 secret you type. It never saves a secret, because the vault is not encrypted yet (r"
+}

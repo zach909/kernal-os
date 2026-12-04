@@ -1,0 +1,13 @@
+{
+  "name": "data-modeling-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Data Modeling Tool - Entity DSL to SQL DDL, with checks for missing keys and dangling references."
+}

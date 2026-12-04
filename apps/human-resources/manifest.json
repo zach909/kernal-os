@@ -1,0 +1,14 @@
+{
+  "name": "human-resources",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:employees"
+  ],
+  "description": "Human Resources - Employee records (no government ID or bank numbers collected), leave types with monthly accrual, requests with approval, org chart with cycle detection, headcount. No payroll, no hol"
+}

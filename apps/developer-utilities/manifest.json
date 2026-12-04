@@ -1,0 +1,13 @@
+{
+  "name": "developer-utilities",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Developer Utilities - Regex (conservative guard: nested repeats refused), base64/hex/URL, hashes, UUID4, timestamps, JSON, diff, bases, JWT decode (never verifies), line tools. Text only."
+}

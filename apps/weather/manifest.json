@@ -1,0 +1,11 @@
+{
+  "name": "weather",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Weather - Needs a network and live weather data. Every connection is blocked by default and a firewall rule must allow each address first (IP numbers only, no names). Nothing covers it today."
+}

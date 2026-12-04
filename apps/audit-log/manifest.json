@@ -1,0 +1,14 @@
+{
+  "name": "audit-log",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:audit"
+  ],
+  "description": "Audit Log - Reads the authorization log and checks its hash chain for tampering. Replaces `kos audit`."
+}

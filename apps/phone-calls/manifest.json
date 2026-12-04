@@ -1,0 +1,11 @@
+{
+  "name": "phone-calls",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Phone Calls - Needs a modem and real-time audio. See Calls and Conferencing: the command protocol carries no audio."
+}

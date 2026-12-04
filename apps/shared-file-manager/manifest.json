@@ -1,0 +1,13 @@
+{
+  "name": "shared-file-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Shared File Manager - Tracks who a file is shared with and until when. It does not host or transfer files."
+}

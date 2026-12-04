@@ -1,0 +1,14 @@
+{
+  "name": "log-viewer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:logs"
+  ],
+  "description": "Log Viewer - Parses syslog, ISO-timestamp, JSON-lines and access-log text you paste; it cannot read /var/log, the console or crash reports by itself. Keeps saved logs in the shared folder logs."
+}

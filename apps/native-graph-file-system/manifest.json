@@ -1,0 +1,11 @@
+{
+  "name": "native-graph-file-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Native Graph File System - Not a file system. Semantic Graph keeps nodes and content hashes for one app's own items; `kos ls` still shows ordinary folders, and nothing in the OS indexes or deduplicate"
+}

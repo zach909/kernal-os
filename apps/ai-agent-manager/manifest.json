@@ -1,0 +1,14 @@
+{
+  "name": "ai-agent-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Agent Manager - Registry of agents: enable/disable, run, run-all-enabled, history. No background scheduling: KOS has no background services, by design."
+}

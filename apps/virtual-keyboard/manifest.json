@@ -1,0 +1,13 @@
+{
+  "name": "virtual-keyboard",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Virtual Keyboard - An on-screen keyboard that composes text inside this app. It cannot type into other apps: an app may not send keys elsewhere."
+}

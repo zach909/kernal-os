@@ -1,0 +1,13 @@
+{
+  "name": "blog-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Blog Manager - Drafts, schedules and a published index. It does not host or publish a blog; the Website Builder turns text into static pages."
+}

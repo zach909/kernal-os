@@ -1,0 +1,13 @@
+{
+  "name": "trend-analyzer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Trend Analyzer - Analyses a series of numbers you paste: change, growth, index, moving average. It cannot fetch search or market data; that needs the network."
+}

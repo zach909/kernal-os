@@ -1,0 +1,11 @@
+{
+  "name": "web-search",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Web Search - Needs the network, and every connection is blocked until a firewall rule allows it. The browser app (examples/web) opens pages once its firewall rule exists; there is no search engine ins"
+}

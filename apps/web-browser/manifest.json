@@ -1,0 +1,11 @@
+{
+  "name": "web-browser",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Web Browser - Not in the suite: the browser is its own sandboxed app under examples/web, https only, and only reaches hosts the firewall allows."
+}

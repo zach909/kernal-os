@@ -1,0 +1,13 @@
+{
+  "name": "shared-workspace-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Shared Workspace Manager - Register of workspaces with members, quota and usage. It does not provision or enforce anything."
+}

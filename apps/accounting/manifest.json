@@ -1,0 +1,14 @@
+{
+  "name": "accounting",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:invoices"
+  ],
+  "description": "Accounting - Double-entry journal (unbalanced entries refused; reversals, no deletes), chart, trial balance, income statement, balance sheet, account ledger, period filter. Single currency, no closing"
+}

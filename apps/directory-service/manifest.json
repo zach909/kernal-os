@@ -1,0 +1,13 @@
+{
+  "name": "directory-service",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Directory Service - A directory of entries with parent/child DNs and search. No LDAP/network service."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "content-management-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Content Management System - Markdown entries with draft/published status; build writes only published ones as a linked static site."
+}

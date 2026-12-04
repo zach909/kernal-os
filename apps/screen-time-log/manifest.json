@@ -1,0 +1,13 @@
+{
+  "name": "screen-time-log",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Screen Time Log - Daily totals from minutes you log, against a fixed 120-minute line. It cannot measure other apps' usage: an app cannot see another app."
+}

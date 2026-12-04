@@ -1,0 +1,11 @@
+{
+  "name": "network-and-wireless",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Network and Wireless - Not an app: apps run in an empty network namespace and cannot configure networks. KOS has no network or Wi-Fi manager; connection rules are the Firewall Management app. Nothing "
+}

@@ -1,0 +1,14 @@
+{
+  "name": "application-integration-platform",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "Application Integration Platform - Request builder plus flows. No hosted connectors or scheduler."
+}

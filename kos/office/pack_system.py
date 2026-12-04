@@ -446,7 +446,7 @@ def make_converter(host, entry=None):
                 lambda d: [d["summary"], "", f"wrote {d['wrote']}",
                            "Next: install it with Software Updates (it is scanned again)."])
             if v[0] and v[1] else None)
-    return Report(host, "Debian Converter", ["", "Turn a .deb into an app. Only statically linked programs convert.", "",
+    return Report(host, "Package Converter", ["", "Turn a .deb into an app. Only statically linked programs convert.", "",
                                              "Maintainer scripts are never run. The result gets no permissions.", "",
                                              "c  convert a package"], lambda h: [], {"c": go, "enter": go}, "c convert   Esc quit")
 
@@ -551,7 +551,7 @@ ENTRIES: list = [
     app("Shared Folders", make_permissions, "partial",
         "Who may use which shared folder; grant and revoke. Replaces `kos grant` and `kos spaces`. Run permits are in Software Updates.",
         name="permissions", services=["permissions"]),
-    app("Debian Converter", make_converter, "partial",
+    app("Package Converter", make_converter, "partial",
         "Turns a .deb into an app (static programs only, no scripts run, no permissions). Replaces `kos convert`. The package "
         "is still read and parsed by the OS, not inside this app.",
         name="deb-converter", services=["packages"]),

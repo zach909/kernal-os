@@ -1,0 +1,14 @@
+{
+  "name": "ai-document-assistant",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Document Assistant - Offline: ranked search and extractive summaries; question answering needs a connected model."
+}

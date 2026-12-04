@@ -1,0 +1,13 @@
+{
+  "name": "business-process-automation-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Business Process Automation Tool - Approval workflows with SLA tracking: move each request through its steps. No integrations that act in other systems."
+}

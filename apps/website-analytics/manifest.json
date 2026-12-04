@@ -1,0 +1,14 @@
+{
+  "name": "website-analytics",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:logs"
+  ],
+  "description": "Website Analytics - Statistics from pasted access-log lines only; there is no tracking script, live feed or log collection. Can read saved logs."
+}

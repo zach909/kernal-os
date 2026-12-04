@@ -1,0 +1,14 @@
+{
+  "name": "api-integration-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "API Integration Tool - Build, send and inspect HTTP requests; pick fields from JSON; generate curl/Python. It does not run integrations on a schedule."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "lost-and-found-registry",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Lost and Found Registry - Records where you last saw an item. It cannot locate anything: it has no radio, no location and no network."
+}

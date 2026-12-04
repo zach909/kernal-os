@@ -1,0 +1,13 @@
+{
+  "name": "sticky-notes",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Sticky Notes - Short notes (140 characters) in a grid, with quick add, pin, edit and a colour label (shown as a word, the text screen has no real colours)."
+}

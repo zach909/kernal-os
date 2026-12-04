@@ -1,0 +1,13 @@
+{
+  "name": "email-automation-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Email Automation Tool - Generates personalised email text per row. It does not send; paste into the Email Client."
+}

@@ -1,0 +1,14 @@
+{
+  "name": "route-planner",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:places"
+  ],
+  "description": "Route Planner - Straight-line (great-circle) legs, totals and ETA by editable walk/cycle/drive speeds, and a nearest-neighbour + 2-opt visiting order. It is not road routing: no roads, traffic, one-wa"
+}

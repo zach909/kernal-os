@@ -1,0 +1,13 @@
+{
+  "name": "digital-card-games",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Digital Card Games - Blackjack against a dealer who stands on 17, with win/loss counts and no money. Solitaire and other card games are not built."
+}

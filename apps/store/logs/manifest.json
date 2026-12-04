@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "Read system logs (Console, Logs)."
+  "description": "Read system logs."
 }

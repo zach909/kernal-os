@@ -1,0 +1,11 @@
+{
+  "name": "terminal",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "type the name of an app and ask the OS to open it"
+}

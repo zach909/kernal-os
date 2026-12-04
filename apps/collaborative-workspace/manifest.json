@@ -1,0 +1,15 @@
+{
+  "name": "collaborative-workspace",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:tasks",
+    "uses:calendar"
+  ],
+  "description": "Collaborative Workspace - Notes, tasks, documents and a calendar in one workspace. Single device; no live co-editing."
+}

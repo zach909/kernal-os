@@ -1,0 +1,13 @@
+{
+  "name": "unit-converter",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Unit Converter - Exact unit conversion; currency uses only rates you type because there are no live rates (no network)."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "rule-router",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Rule Router - Event-condition-action rules in a versioned declarative text. Actions only change the router's own state and log: it cannot mute alerts, commit code or switch views, and nothing fires ev"
+}

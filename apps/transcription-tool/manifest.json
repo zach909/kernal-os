@@ -1,0 +1,13 @@
+{
+  "name": "transcription-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Transcription Tool - Edits timestamped transcripts and converts to SRT/WebVTT. It does not transcribe audio."
+}

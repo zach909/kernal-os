@@ -1,0 +1,11 @@
+{
+  "name": "deep-state-snapshots",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Deep State Snapshots - Not built: running apps cannot be paused, forked or restored, and registers and memory are out of reach. Semantic Graph can show its own data as of a past date."
+}

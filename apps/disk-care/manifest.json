@@ -1,0 +1,14 @@
+{
+  "name": "disk-care",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:maintenance"
+  ],
+  "description": "Storage and Disk Management - Shows what earlier writes still owe and does it: the security scan, then the disk optimize (recompress apps, prune dead state, trim the audit log). Replaces `kos owed`, `"
+}

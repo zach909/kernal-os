@@ -1,0 +1,11 @@
+{
+  "name": "audiobook-player",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Audiobook Player - Needs an audio device. The Book Reader reads text; no app can play sound."
+}

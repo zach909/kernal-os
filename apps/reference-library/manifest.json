@@ -1,0 +1,14 @@
+{
+  "name": "reference-library",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:decks"
+  ],
+  "description": "Reference Library - A personal reference library: you add or import entries (term | definition | tags). Ships NO dictionary data; no pronunciation, synonyms or online lookup. Prefix, fuzzy and BM25 se"
+}

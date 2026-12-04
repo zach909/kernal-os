@@ -1,0 +1,13 @@
+{
+  "name": "podcast-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Podcast Manager - Keeps episodes and a subscription register, writes a valid RSS 2.0 feed (all text escaped) and reads a feed you paste. It cannot download, play or host episodes or fetch feeds: KOS h"
+}

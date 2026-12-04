@@ -1,0 +1,11 @@
+{
+  "name": "device-pairing",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Device Pairing - Not an app: apps cannot reach Bluetooth or other devices, and KOS has no pairing support. Nothing covers it; `kos usb` only writes boot images to USB sticks."
+}

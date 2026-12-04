@@ -1,0 +1,13 @@
+{
+  "name": "tickets-and-passes",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Tickets and Passes - Stores ticket, boarding pass, event pass and ID-card details as plain text with an expiring-soon list. It does not pay, scan, show QR codes or act as a digital identity; do not st"
+}

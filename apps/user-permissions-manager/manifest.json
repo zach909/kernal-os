@@ -1,0 +1,13 @@
+{
+  "name": "user-permissions-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "User Permissions Manager - Roles, inheritance, deny-overrides; effective-permission and wildcard-access reviews."
+}

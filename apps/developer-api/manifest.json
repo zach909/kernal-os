@@ -1,0 +1,14 @@
+{
+  "name": "developer-api",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "Developer API - API request workspace with code snippets for curl/Python. It is not an API provider."
+}

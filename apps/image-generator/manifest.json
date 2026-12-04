@@ -1,0 +1,14 @@
+{
+  "name": "image-generator",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Image Generator - Procedural images (gradients, plasma, Mandelbrot, spirals\u2026) with seeds and palettes, exported as PPM/SVG/PNG. Not a text-to-image AI model."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "street-imagery-viewer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Street Imagery Viewer - Needs panoramic photos from a server and the network. There is no imagery on this device."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "relational-database",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Relational Database - Real SQL on SQLite, persisted to the vault. Single user; ATTACH is disabled."
+}

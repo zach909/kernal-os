@@ -1,0 +1,11 @@
+{
+  "name": "earth-explorer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Earth Explorer - A 3D globe needs map tiles from the network, a 3D renderer and the GPU. The command protocol carries text and pixels only."
+}

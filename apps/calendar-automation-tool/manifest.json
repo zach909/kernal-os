@@ -1,0 +1,13 @@
+{
+  "name": "calendar-automation-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Calendar Automation Tool - Expands recurrence rules ('every weekday 09:00 \u2026') into dated events. It does not yet write to the shared `calendar` folder."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "workflow-engine-isolation",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Workflow Engine Isolation - Partly covered by design: every app is its own sandboxed process, and `kos cell` runs code in KVM micro-VMs. KOS has no organizational automation daemons to separate from d"
+}

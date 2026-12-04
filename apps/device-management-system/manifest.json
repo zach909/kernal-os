@@ -1,0 +1,13 @@
+{
+  "name": "device-management-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Device Management System - An inventory and compliance register for devices. It does not manage or control any device."
+}

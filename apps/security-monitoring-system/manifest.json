@@ -1,0 +1,13 @@
+{
+  "name": "security-monitoring-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Security Monitoring System - Log threat rules on pasted logs and an incident tracker. It does not collect logs."
+}

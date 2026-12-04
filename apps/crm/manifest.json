@@ -1,0 +1,16 @@
+{
+  "name": "crm",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:deals",
+    "uses:contacts",
+    "uses:employees"
+  ],
+  "description": "CRM - Accounts, contacts, deals with stages and values, activities and follow-ups; pipeline, forecast, stale-deal and overdue reports. Does not send email, place calls or sync with anything."
+}

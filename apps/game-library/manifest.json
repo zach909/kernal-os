@@ -1,0 +1,13 @@
+{
+  "name": "game-library",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Game Library - A register of games with play-time totals. It cannot launch games or other apps and does not read any game's own play-time."
+}

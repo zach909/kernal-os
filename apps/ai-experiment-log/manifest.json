@@ -1,0 +1,13 @@
+{
+  "name": "ai-experiment-log",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "AI Experiment Log - Logs model runs you did elsewhere with params, ratings and results. It runs no model; for a local model see the AI Assistant."
+}

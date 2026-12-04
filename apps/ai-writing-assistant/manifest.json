@@ -1,0 +1,14 @@
+{
+  "name": "ai-writing-assistant",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Writing Assistant - Offline: readability, passive voice, filler, long sentences, summaries. Rewrites need a connected model."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "store.globe-explorer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Explore a 3D representation of Earth."
+}

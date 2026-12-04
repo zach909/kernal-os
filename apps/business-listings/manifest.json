@@ -1,0 +1,13 @@
+{
+  "name": "business-listings",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Business Listings - Keeps your business details and flags missing fields. It does not publish to any directory or verify you with anyone."
+}

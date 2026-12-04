@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "Read and write email (Mail, Gmail, Outlook and Thunderbird are one function)."
+  "description": "Read and write email."
 }

@@ -1,0 +1,13 @@
+{
+  "name": "messaging-platform",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Messaging Platform - Local channels with @mentions, search, pins. Messages stay on this device: no delivery to other people."
+}

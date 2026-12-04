@@ -1,0 +1,11 @@
+{
+  "name": "live-tv-streaming",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Live TV Streaming - Needs the network and a video decoder. The Live TV Guide is a schedule you fill in; it plays nothing."
+}

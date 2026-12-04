@@ -1,0 +1,11 @@
+{
+  "name": "declarative-system-configuration",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Declarative System Configuration - Not built: OS state lives in several files and the kernel command line, and nothing rebuilds it from one config. Rule Router versions its own rules only."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "identity-management-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Identity Management System - An identity register (joiner/mover/leaver, reviews). It does not authenticate anyone: see the Authentication System."
+}

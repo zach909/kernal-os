@@ -1,0 +1,14 @@
+{
+  "name": "version-control",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:repos"
+  ],
+  "description": "Version Control - Local history of text files in the vault: commit, log, diff, branches, tags, revert, three-way merge. No remotes, no push/pull, no real files."
+}

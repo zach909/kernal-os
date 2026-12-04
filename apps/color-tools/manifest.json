@@ -1,0 +1,14 @@
+{
+  "name": "color-tools",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:palettes"
+  ],
+  "description": "Color Tools - Computes with colours you type (hex, RGB, HSL, HSV, CMYK, CSS names, contrast, palettes, colour-blindness, gradients). It cannot measure or pick colours from the screen, as KOS apps have"
+}

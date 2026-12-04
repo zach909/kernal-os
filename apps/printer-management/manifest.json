@@ -1,0 +1,11 @@
+{
+  "name": "printer-management",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Printer Management - Not an app: apps cannot reach printers or drivers, and KOS has no printing support. No `kos` command or other app covers it; nothing in KOS talks to a printer."
+}

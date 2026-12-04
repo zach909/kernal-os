@@ -1,0 +1,14 @@
+{
+  "name": "ai-research-assistant",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Research Assistant - Notes with links and ranked search; summaries are extractive. Open-ended research needs a connected model (it cannot browse by itself)."
+}

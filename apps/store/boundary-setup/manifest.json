@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "Draw the safe play area and warn at its edge (Guardian, Boundary and Play Area Setup are one function)."
+  "description": "Draw the safe play area and warn at its edge."
 }

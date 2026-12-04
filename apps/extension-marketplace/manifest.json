@@ -1,0 +1,13 @@
+{
+  "name": "extension-marketplace",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Extension Marketplace - A catalogue and installation register. It does not download, host or run extensions."
+}

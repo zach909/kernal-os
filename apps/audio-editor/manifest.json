@@ -1,0 +1,13 @@
+{
+  "name": "audio-editor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Audio Editor - Edits 16-bit PCM WAV files already in the vault: trim, gain, fades, normalize, reverse, mono, concat. Whole-file commands only, size capped (about 18 s at 8 kHz); cannot play audio (no "
+}

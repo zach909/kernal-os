@@ -1,0 +1,14 @@
+{
+  "name": "ai-assistant",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Assistant - Chat with local tools offline; a connected language model gives open-ended answers."
+}
