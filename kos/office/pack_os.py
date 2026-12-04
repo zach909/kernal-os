@@ -1,28 +1,32 @@
 """pack_os: OS-management titles.
 
-A sandboxed app cannot read or change system state by itself. Six of these are built anyway, because the
+A sandboxed app cannot read or change system state by itself. Nine of these are built anyway, because the
 OS now answers an app's *questions* (kos/servicespec.py): the app formats what it is told and the OS asks the
 owner's password, in its own prompt, for every one. The rest cannot be built and say why."""
 
 from __future__ import annotations
 
 from .packkit import app, none
-from .pack_system import make_activity, make_credentials, make_disk, make_firewall, make_packages, make_system
+from .pack_system import (make_activity, make_battery, make_credentials, make_device_settings, make_disk, make_firewall,
+                          make_network, make_packages, make_system)
 
 ENTRIES: list = [
-    none("Device Settings",
-         "Not an app: sandboxed apps cannot read or change device or system settings, and the OS has no settings "
-         "layer yet. Nothing covers it today; `kos passwd` changes only your password."),
-    none("Battery and Power",
-         "Not an app: a sandboxed app cannot read the battery or change power state, and the OS has no power "
-         "management yet. No `kos` command covers it; nothing in KOS reads battery or sets sleep."),
+    app("Device Settings", make_device_settings, "partial",
+        "One read-only view of what is switched on: permitted apps, extensions and mods, shared-folder grants, the "
+        "security chip, the admin password, stored credentials, free memory. It does not change anything; each setting is "
+        "changed where it lives.", name="device-settings", services=["system"]),
+    app("Battery and Power", make_battery, "partial",
+        "Charge, charging state and power supplies as the kernel reports them, and uptime. Read-only: it cannot "
+        "change power settings, sleep or brightness; KOS has no power management yet.", name="battery-and-power",
+        services=["system"]),
     app("Storage and Disk Management", make_disk, "partial",
         "Shows what earlier writes still owe and does it: the security scan, then the disk optimize (recompress apps, "
         "prune dead state, trim the audit log). Replaces `kos owed`, `settle`, `optimize`. It cannot see or partition disks; "
         "`kos usb list` still lists USB disks.", name="disk-care", services=["maintenance"]),
-    none("Network and Wireless",
-         "Not an app: apps run in an empty network namespace and cannot configure networks. KOS has no "
-         "network or Wi-Fi manager; connection rules are the Firewall Management app. Nothing manages networks or Wi-Fi."),
+    app("Network and Wireless", make_network, "partial",
+        "Which apps may use the network, how many firewall rules you typed, whether the kernel enforces them, and "
+        "the AI endpoint. Read-only policy view: it does not manage Wi-Fi or interfaces and shows no addresses.",
+        name="network-and-wireless", services=["system"]),
     none("Printer Management",
          "Not an app: apps cannot reach printers or drivers, and KOS has no printing support. No `kos` "
          "command or other app covers it; nothing in KOS talks to a printer."),

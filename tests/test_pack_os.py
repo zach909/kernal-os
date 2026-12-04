@@ -23,7 +23,10 @@ class TestPackOs(unittest.TestCase):
              "System Information and Diagnostics": ("system-info", "system"),
              "Software Updates": ("software-updates", "packages"),
              "Firewall Management": ("firewall", "firewall"),
-             "Credential Manager": ("credential-manager", "credentials")}
+             "Credential Manager": ("credential-manager", "credentials"),
+             "Battery and Power": ("battery-and-power", "system"),
+             "Network and Wireless": ("network-and-wireless", "system"),
+             "Device Settings": ("device-settings", "system")}
 
     def test_the_titles_the_os_can_now_answer_are_apps_and_the_rest_say_why_not(self):
         for e in ENTRIES:

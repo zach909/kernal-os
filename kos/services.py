@@ -132,6 +132,13 @@ def _system(ctx: Ctx) -> dict:
             "password_configured": PasswordStore(ctx.paths).exists()}
 
 
+@service("system.facts")
+def _system_facts(ctx: Ctx, topic: str) -> dict:
+    from . import sysinfo
+    with ctx.authority.authorize("system.read", topic) as grant:
+        return {"topic": topic, "facts": sysinfo.read(topic, paths=ctx.paths, grant=grant)}
+
+
 @service("system.firmware")
 def _firmware(ctx: Ctx, plan: bool) -> dict:
     from . import firmware
