@@ -1832,7 +1832,7 @@ class TestLang(unittest.TestCase):
         self.assertIn("no apps installed", buf.getvalue())
         # code is a command too; one with no sandboxed runtime says so (66) and runs nothing
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(kcli.main(["do", "int", "x", "=", "1;"]), 66)
+            self.assertEqual(kcli.main(["do", "SELECT", "1", "FROM", "t;"]), 66)
 
 
 from unittest import mock  # noqa: E402
@@ -2496,9 +2496,9 @@ class TestCodeIsACommand(Env):
         self.assertIn("security scan", out)
 
     def test_language_without_a_runtime_is_a_command_that_runs_nothing(self):
-        status, out = self.run_line("int x = 1;", "c")                               # no password asked
+        status, out = self.run_line("SELECT 1 FROM t;", "sql")                       # no password asked
         self.assertEqual(status, 66)
-        self.assertIn("no sandboxed c runtime", out)
+        self.assertIn("no sandboxed sql runtime", out)
         status, out = self.run_line("run hello; rm -rf /", "shell")
         self.assertEqual(status, 66)
 

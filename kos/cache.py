@@ -20,6 +20,24 @@ def alloc(paths: Paths, name: str) -> Path:
     return d
 
 
+def alloc_exec(paths: Paths, name: str) -> Path:
+    """A scratch directory a compiled line can be built in and run from (``coderun``), owned by whoever the
+    sandbox runs as. Run as root (development), the sandbox runs as 'nobody': the directory is given to it,
+    and the directories above it get search permission only, so it can reach its own directory but not
+    list any other."""
+    d = alloc(paths, name)
+    if os.geteuid() == 0:
+        os.chown(d, 65534, 65534)
+        root = str(paths.root)
+        for parent in d.parents:
+            if not str(parent).startswith(root):
+                break
+            mode = parent.stat().st_mode
+            if not mode & 0o001:
+                os.chmod(parent, mode | 0o001)
+    return d
+
+
 def wipe(cache_dir: Path) -> None:
     """Best-effort secure delete: overwrite every regular file's contents
     before unlinking, then remove the tree. Never raises - a wipe failure

@@ -25,7 +25,12 @@ from kos.sandbox import landlock_abi  # noqa: E402
 
 LangErr = runtimes.LanguageError
 PERL = shutil.which("perl")
-NODE = runtimes.find(type("P", (), {"state": Path("/nonexistent")})(), "javascript")
+_NOWHERE = type("P", (), {"state": Path("/nonexistent")})()
+NODE = runtimes.find(_NOWHERE, "javascript")
+GCC = runtimes.find(_NOWHERE, "c")
+GXX = runtimes.find(_NOWHERE, "c++")
+GO = runtimes.find(_NOWHERE, "go")
+PHP = runtimes.find(_NOWHERE, "php")
 
 
 class TestArguments(unittest.TestCase):
@@ -61,6 +66,58 @@ class TestArguments(unittest.TestCase):
                             ("code call", "python"), ("assignment", "python"), ("Python", "python"),
                             ("c", "c")):
             self.assertEqual(runtimes.canonical(given), want)
+
+
+class TestBuiltRows(unittest.TestCase):
+    """C, C++, Go, Rust, PHP: the line is a file's contents, never an argument."""
+
+    def test_each_built_row_has_fixed_steps_and_no_code_slot(self):
+        for name in ("c", "c++", "go", "rust", "php"):
+            spec = runtimes.BUILTIN[name]
+            self.assertTrue(spec.ext, name)
+            for a in (*spec.build, *spec.run):
+                self.assertNotIn(runtimes.CODE_SLOT, a, name)
+            self.assertIn(f"main.{spec.ext}", (*spec.build, *spec.run), name)
+
+    def test_a_built_row_refuses_to_put_code_in_an_argument(self):
+        rt = runtimes.Runtime("c", "/usr/bin/gcc", (), (), ext="c", build=("-o", "main", "main.c"), run=("./main",))
+        with self.assertRaises(LangErr):
+            rt.argv("-o /etc/x")
+        self.assertEqual(rt.steps(), [["/usr/bin/gcc", "-o", "main", "main.c"], ["./main"]])
+        php = runtimes.Runtime("php", "/usr/bin/php", (), (), ext="php", run=("{exe}", "main.php"))
+        self.assertEqual(php.steps(), [["/usr/bin/php", "main.php"]])
+
+    def test_the_scratch_slot_only_fills_environment_values(self):
+        rt = runtimes.Runtime("go", "/x/go", (), (), env=(("GOCACHE", "{scratch}/gocache"),), ext="go")
+        self.assertEqual(rt.environment("/s"), {"GOCACHE": "/s/gocache"})
+        go = dict(runtimes.BUILTIN["go"].env)
+        self.assertEqual((go["GOPROXY"], go["GOTOOLCHAIN"], go["CGO_ENABLED"]), ("off", "local", "0"))
+
+    def test_rust_or_go_and_c_or_cpp_are_told_apart_by_the_code(self):
+        self.assertEqual(runtimes.canonical("rust/go", "fmt.Println(1)"), "go")
+        self.assertEqual(runtimes.canonical("rust/go", 'fn main(){println!("x");}'), "rust")
+        self.assertEqual(runtimes.canonical("c", "cout << 1;"), "c++")
+        self.assertEqual(runtimes.canonical("c", 'printf("x");'), "c")
+        self.assertEqual(runtimes.canonical("cpp"), "c++")
+
+    def test_wrapping_makes_a_whole_program_and_keeps_one(self):
+        self.assertIn("int main(void)", runtimes.wrap("c", 'puts("x")'))
+        self.assertIn('puts("x");', runtimes.wrap("c", 'puts("x")'))
+        whole = "int main(){return 0;}"
+        self.assertEqual(runtimes.wrap("c", whole), whole + "\n")
+        go = runtimes.wrap("go", "fmt.Println(strings.ToUpper(\"a\"))")
+        self.assertTrue(go.startswith("package main\nimport (\n\t\"fmt\"\n\t\"strings\"\n)"))
+        self.assertEqual(runtimes.wrap("php", "echo 1;"), "<?php\necho 1;\n")
+        self.assertIn("fn main()", runtimes.wrap("rust", 'println!("x");'))
+
+    def test_no_app_gets_an_executable_scratch_directory_by_default(self):
+        from kos.sandbox import SandboxPolicy
+        self.assertEqual(SandboxPolicy(weak=True).exec_dirs, [])
+
+    def test_a_launcher_shim_is_not_a_compiler(self):
+        with mock.patch.object(runtimes, "_search", return_value="/root/.cargo/bin/rustup"):
+            self.assertIsNone(runtimes.find(_NOWHERE, "rust"))
+            self.assertNotIn("rust", runtimes.available(_NOWHERE))
 
 
 class TestTrust(unittest.TestCase):
@@ -296,10 +353,76 @@ class TestForeignLanguagesRunConfined(Env):
         self.assertEqual(out, "EACCES")
 
     def test_an_unknown_language_is_understood_but_nothing_runs_and_nothing_is_asked(self):
-        status, out = self.run_line("int main(){return 0;}", "c")          # no answers
+        status, out = self.run_line("SELECT 1;", "sql")                    # no answers
         self.assertEqual(status, 66)
         self.assertIn("nothing was run", out)
         self.assertIn("python", out)
+        with mock.patch.object(runtimes, "_search", return_value=None):
+            status, out = self.run_line("int main(){return 0;}", "c")
+        self.assertEqual(status, 66)
+        self.assertIn("understood as c code", out)
+
+    @unittest.skipIf(GCC is None, "no C compiler here")
+    def test_c_is_built_and_run_after_one_password_and_is_confined(self):
+        status, out = self.run_line('printf("%d\\n", 6*7);', "c", PW)
+        self.assertEqual((status, out), (0, "42"))
+        prompts = [p for p in self.prompter.asked if "c (build and run)" in p]
+        self.assertEqual(len(prompts), 1, self.prompter.asked)
+        _, out = self.run_line('FILE *f = fopen("/etc/hostname", "r"); puts(f ? "open" : "denied");', "c", PW)
+        self.assertEqual(out, "denied")
+        _, out = self.run_line('FILE *f = fopen("/tmp/kos-c-pwned", "w"); puts(f ? "open" : "denied");', "c", PW)
+        self.assertEqual(out, "denied")
+        self.assertFalse(os.path.exists("/tmp/kos-c-pwned"))
+        net = ('#include <sys/socket.h>\n#include <netinet/in.h>\n#include <arpa/inet.h>\n#include <stdio.h>\n'
+               'int main(void){struct sockaddr_in a={0};a.sin_family=AF_INET;a.sin_port=htons(80);'
+               'inet_pton(AF_INET,"1.1.1.1",&a.sin_addr);int s=socket(AF_INET,SOCK_STREAM,0);'
+               'puts(connect(s,(void*)&a,sizeof a)==0?"open":"blocked");return 0;}')
+        _, out = self.run_line(net, "c", PW, timeout=5)
+        self.assertEqual(out, "blocked")
+
+    @unittest.skipIf(GCC is None, "no C compiler here")
+    def test_the_compiler_itself_cannot_read_your_files(self):
+        status, out = self.run_line('#include "/etc/hostname"\nint main(void){return 0;}', "c", PW)
+        self.assertEqual(status, 65)
+        self.assertIn("build failed", out)
+        self.assertIn("nothing was run", out)
+
+    @unittest.skipIf(GCC is None, "no C compiler here")
+    def test_a_line_that_does_not_build_runs_nothing_and_its_errors_are_made_visible(self):
+        status, out = self.run_line('int x = ; /* \x1b[2J */', "c", PW)
+        self.assertEqual(status, 65)
+        self.assertIn("error", out)
+        self.assertNotIn("\x1b[", out.replace("\\x1b", ""))
+
+    @unittest.skipIf(GCC is None, "no C compiler here")
+    def test_a_built_program_is_stopped_and_its_children_die_and_scratch_is_wiped(self):
+        status, out = self.run_line("for(;;);", "c", PW, timeout=2)
+        self.assertEqual(status, TIMED_OUT)
+        status, out = self.run_line('for(;;) puts("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");', "c", PW, timeout=5)
+        self.assertEqual(status, OUTPUT_LIMIT)
+        flag = Path(self.tmp.name) / "c-survivor"
+        self.run_line('#include <unistd.h>\n#include <stdio.h>\nint main(void){if(fork()==0){sleep(3);'
+                      f'fopen("{flag}","w");}}return 0;}}', "c", PW, timeout=2)
+        import time
+        time.sleep(3.5)
+        self.assertFalse(flag.exists())
+        cache_root = self.paths.state
+        self.assertEqual([p for p in cache_root.rglob("main.c")], [])
+
+    @unittest.skipIf(GXX is None, "no C++ compiler here")
+    def test_cpp_is_built_and_run(self):
+        self.assertEqual(self.run_line("cout << 6*7 << endl;", "c", PW), (0, "42"))
+
+    @unittest.skipIf(GO is None, "no Go toolchain here")
+    def test_go_is_built_offline_and_run(self):
+        status, out = self.run_line("fmt.Println(6*7)", "rust/go", PW, timeout=10)
+        self.assertEqual((status, out), (0, "42"))
+
+    @unittest.skipIf(PHP is None, "no PHP here")
+    def test_php_runs_from_its_file_and_is_confined(self):
+        self.assertEqual(self.run_line('<?php echo 6*7, "\\n";', "php", PW), (0, "42"))
+        _, out = self.run_line('echo @file_get_contents("/etc/hostname") === false ? "denied" : "open";', "php", PW)
+        self.assertEqual(out, "denied")
 
     @unittest.skipUnless(PERL, "no perl here")
     def test_a_language_you_added_runs_and_a_swapped_program_does_not(self):
