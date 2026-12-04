@@ -1352,9 +1352,9 @@ TIP_LESSONS = [
     ("Websites can see your IP address",
      "The browser tells you so on every page. A website installed as an app is blocked like any other app until a "
      "firewall rule allows its host."),
-    ("Whole numbers and fractions, never decimals",
-     "KOS writes 7/2, never 3.5. Apps may use whole numbers only, and the command protocol refuses any number with a "
-     "point or an exponent."),
+    ("Fractions or decimals, whichever is accurate",
+     "KOS writes a number the way that is exact: 3.5 or 7/2, but 1/3 and never 0.333. Apps may use whole numbers "
+     "only, and the command protocol refuses any number with a point or an exponent."),
     ("An app must carry a proof",
      "Every app ships a proof.json that KOS recomputes from the app's own bytes when it is installed and every time it "
      "is launched. No proof, or a single changed byte, and it does not run. It is a rule check plus a compile, not a "
