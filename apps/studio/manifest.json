@@ -1,0 +1,15 @@
+{
+  "name": "studio",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "system",
+    "storage",
+    "service:audit"
+  ],
+  "description": "Watches what you do (from the authorization log, when you ask), finds the steps you keep repeating, saves them as routines and runs a routine with one key. Every step still asks your password."
+}
