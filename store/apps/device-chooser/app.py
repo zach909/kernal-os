@@ -78,7 +78,7 @@ def ask(app, state):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     state = {"task": 0, "mem": 0, "private": True, "isolate": False, "lines": ["Press Enter to ask the OS."]}
     for ev in app.events():
         if ev["cmd"] == "key":

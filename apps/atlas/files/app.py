@@ -59,7 +59,7 @@ def build(data):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     store = core.MarkStore(Space(app))
     text, lines = "", ["Type a folder path and press Enter (asks your password once for the whole tree)."]
     for ev in app.events():

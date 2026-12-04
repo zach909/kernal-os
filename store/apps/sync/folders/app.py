@@ -46,7 +46,7 @@ def refresh(app, state):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     state = {"lines": ["Press r to ask the OS (it will ask for your password)."], "asked": False}
     for ev in app.events():
         if ev["cmd"] == "key":

@@ -224,7 +224,7 @@ class TestSearchApp(unittest.TestCase):
         t.start()
         b.sendall(json.dumps(events[0]).encode() + b"\n")
         app_mod = self.s
-        app_mod.App = lambda: App(a)
+        app_mod.App = lambda **kw: App(a)
         try:
             app_mod.main()
         finally:

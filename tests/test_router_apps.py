@@ -62,7 +62,7 @@ class FakeApp:
 
 def drive(mod, **kw):
     app = FakeApp(**kw)
-    mod.App = lambda: app
+    mod.App = lambda **kw: app
     mod.main()
     return app
 

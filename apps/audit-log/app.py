@@ -8,7 +8,7 @@ class _Entry:
         self.__dict__.update(kw)
 
 def main():
-    host = AppHost(App())
+    host = AppHost(App(pages=True))
     e = _Entry(title='Audit Log', kind='pack', scope='full', note='Reads the authorization log and checks its hash chain for tampering. Replaces `kos audit`.', name='audit-log', network=False, graphical=False, owns=[], uses=[], services=['audit'], system=False, args={})
     root = make_audit(host, e)
     run(host, root)

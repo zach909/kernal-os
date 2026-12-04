@@ -58,7 +58,7 @@ def marks_from_sweep(data, positions):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     store = core.MarkStore(Space(app))
     lines = ["Press r to read every sensor once (asks your password once)."]
     for ev in app.events():
