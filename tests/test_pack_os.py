@@ -22,7 +22,8 @@ class TestPackOs(unittest.TestCase):
              "Process and Resource Monitor": ("activity", "activity"),
              "System Information and Diagnostics": ("system-info", "system"),
              "Software Updates": ("software-updates", "packages"),
-             "Firewall Management": ("firewall", "firewall")}
+             "Firewall Management": ("firewall", "firewall"),
+             "Credential Manager": ("credential-manager", "credentials")}
 
     def test_the_titles_the_os_can_now_answer_are_apps_and_the_rest_say_why_not(self):
         for e in ENTRIES:

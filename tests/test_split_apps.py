@@ -65,7 +65,7 @@ class TestGeneratedFolders(unittest.TestCase):
     def test_a_screen_only_app_says_so_and_asks_for_nothing(self):
         import verify
         none = [e.name for e, *_ in split.all_entries() if e.scope == "none"]
-        self.assertEqual(len(none), 59)
+        self.assertEqual(len(none), 58)            # 59 until the Credential Manager was built
         for name in none:
             man = json.loads((APPS / name / "manifest.json").read_text())
             self.assertEqual(man["permissions"], [], name)

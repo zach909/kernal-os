@@ -1,13 +1,13 @@
 """pack_os: OS-management titles.
 
-A sandboxed app cannot read or change system state by itself. Five of these are built anyway, because the
+A sandboxed app cannot read or change system state by itself. Six of these are built anyway, because the
 OS now answers an app's *questions* (kos/servicespec.py): the app formats what it is told and the OS asks the
 owner's password, in its own prompt, for every one. The rest cannot be built and say why."""
 
 from __future__ import annotations
 
 from .packkit import app, none
-from .pack_system import make_activity, make_disk, make_firewall, make_packages, make_system
+from .pack_system import make_activity, make_credentials, make_disk, make_firewall, make_packages, make_system
 
 ENTRIES: list = [
     none("Device Settings",
@@ -41,9 +41,10 @@ ENTRIES: list = [
         "Rules that let one app make one kind of connection to one typed-out address and port; everything else is blocked "
         "by the KOS kernel. The OS's own connections and connections from outside the sandbox are not covered yet, and a "
         "change reaches an app the next time it is opened.", name="firewall", services=["firewall"]),
-    none("Credential Manager",
-         "Not built: nothing in KOS is encrypted yet, and storing secrets safely needs a vetted crypto "
-         "library, which is an open owner decision (README). No `kos` command covers it."),
+    app("Credential Manager", make_credentials, "partial",
+        "Your saved logins and keys, sealed on disk under a key from your password. The list shows names only; showing, "
+        "storing or deleting one asks your password each time. Apps cannot read them, and it does not fill logins in.",
+        name="credential-manager", services=["credentials"]),
     none("Device Pairing",
          "Not an app: apps cannot reach Bluetooth or other devices, and KOS has no pairing support. "
          "Nothing covers it; `kos usb` only writes boot images to USB sticks."),

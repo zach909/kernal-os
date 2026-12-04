@@ -129,8 +129,11 @@ disagree, say so and fix whichever is wrong. Do not paper over it.
    - Quantum-resistant: 256-bit symmetric keys; anything wrapped or exchanged uses the
      X25519 + ML-KEM-768 hybrid (`kos/silent.py`). No RSA/EC-only wrapping, no 128-bit keys.
    - Never claim more than it does: unlocked data is readable by whatever holds the key's
-     rights, a stolen or weak password is a stolen key. Today only the LUKS2 root volume is
-     encrypted at rest; the README gaps table row "Encrypted at rest" says the rest.
+     rights, a stolen or weak password is a stolen key. Today the LUKS2 root volume and
+     the Credential Manager's store are encrypted at rest; the README gaps table row "Encrypted at
+     rest" says the rest. New secret stores seal through `kos/crypto.py` (`dek_for`, `seal`,
+     `open_` with a purpose of their own), and anything that changes the master key wraps the
+     password write in `crypto.rekey`.
 9. **Files are read by how full each cell is, then turned into 0 and 1** (`kos/cellread.py`).
    Never read a file as raw zeros and ones. The first thing read is each cell's fill level,
    an exact fraction from 0 to 1; only then is it converted, in that one module: below 1/2 is
