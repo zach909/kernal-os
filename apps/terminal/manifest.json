@@ -4,7 +4,8 @@
   "runtime": "python",
   "entry": "app:main",
   "modes": [
-    "tui"
+    "tui",
+    "graphical"
   ],
   "permissions": [],
   "description": "type the name of an app and ask the OS to open it"

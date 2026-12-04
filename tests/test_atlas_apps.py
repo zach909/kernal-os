@@ -123,7 +123,7 @@ def store_of(app):
 def run(prog, keys=(), **kw):
     mod = load(ATLAS / prog)
     app = FakeApp(events=[{"cmd": "hello"}] + [{"cmd": "key", "key": k} for k in keys], **kw)
-    mod.App = lambda: app
+    mod.App = lambda **kw: app
     mod.main()
     return app
 
@@ -275,10 +275,10 @@ class TestFind(unittest.TestCase):
     def test_the_screen_flow_types_asks_scrolls_and_leaves(self):
         app, _ = self.populated()
         mod = load(ATLAS / "find")
-        mod.App = lambda: FakeApp(space=app.space, events=[{"cmd": "hello"}] + [{"cmd": "key", "key": k}
+        mod.App = lambda **kw: FakeApp(space=app.space, events=[{"cmd": "hello"}] + [{"cmd": "key", "key": k}
                                                                                 for k in typed("coffee") + ["enter", "down", "up", "escape"]])
         run_app = mod.App()
-        mod.App = lambda: run_app
+        mod.App = lambda **kw: run_app
         mod.main()
         self.assertIn("> coffee", run_app.text)
         self.assertIn("smell", run_app.text)
@@ -318,7 +318,7 @@ class TestMap(unittest.TestCase):
         mod = load(ATLAS / "map")
         shown = FakeApp(space=app.space, events=[{"cmd": "hello"}] + [{"cmd": "key", "key": k}
                                                                      for k in ["left", "up", "+", "-", "tab", "k", "f", "escape"]])
-        mod.App = lambda: shown
+        mod.App = lambda **kw: shown
         mod.main()
         self.assertTrue(shown.exited)
         self.assertEqual(shown.puts, [])
@@ -642,7 +642,7 @@ class TestAgentZip(unittest.TestCase):
                                                  "output": ["app| hi"]}}
         app = FakeApp(events=[{"cmd": "hello"}] + [{"cmd": "key", "key": k} for k in typed("/tmp/a.zip") + ["enter", "escape"]],
                       services={"zip.run": ok})
-        mod.App = lambda: app
+        mod.App = lambda **kw: app
         mod.main()
         self.assertEqual(app.calls, [("zip.run", {"path": "/tmp/a.zip", "seconds": 30})])
         self.assertIn("asked for: network (none granted)", app.text)

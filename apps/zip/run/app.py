@@ -21,7 +21,7 @@ def show(r):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     text, lines = "", ["Type the path of a zip file and press Enter."]
     for ev in app.events():
         if ev["cmd"] == "key":

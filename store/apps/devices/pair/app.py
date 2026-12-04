@@ -80,7 +80,7 @@ def submit(app, state):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     state = {"i": 0, "vals": [], "buf": "", "out": [], "note": "", "done": False, "fields": ask_fields(True)}
     started = False
     for ev in app.events():

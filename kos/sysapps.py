@@ -30,7 +30,11 @@ def manifest(e) -> dict:
     perms = (["storage"] + [f"owns:{x}" for x in e.owns] + [f"uses:{x}" for x in e.uses]
              + [f"service:{x}" for x in getattr(e, "services", [])] + (["system"] if getattr(e, "system", False) else [])
              + (["network"] if e.network else []))
-    modes = ["tui", "graphical"] if e.graphical else ["tui"]
+    # an OS app (it holds service: or system) is a system app, so it ships tui and graphical
+    # (kapp.SYSTEM_MODES). Each one can: a screen with no canvas of its own is drawn from its lines with a
+    # button row (kos/office/ui.py page_canvas), and the OS shows tui as text and graphical as chars.
+    system = bool(getattr(e, "services", [])) or getattr(e, "system", False)
+    modes = ["tui", "graphical"] if (e.graphical or system) else ["tui"]
     desc = f"{e.title}" + (f" - {e.note}" if e.note else "")
     return {"name": e.name, "version": "1.0", "runtime": "python", "entry": "app:main", "modes": modes,
             "permissions": perms, "description": desc[:200]}

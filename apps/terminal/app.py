@@ -33,7 +33,7 @@ def run_line(line, out, app):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     out = ["Type 'help'. This terminal only opens apps."]
     buf = ""
     for ev in app.events():
