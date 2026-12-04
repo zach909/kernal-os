@@ -1533,9 +1533,9 @@ class TestAutonomy(Env):
 
     def test_expiry_is_enforced(self):
         store = AutonomyStore(self.paths)
-        g = store.issue("app.close", "hello", self.authority(PW), duration_s=0.2, max_uses=5)
+        g = store.issue("app.close", "hello", self.authority(PW), duration_s=1, max_uses=5)
         import time
-        time.sleep(0.4)
+        time.sleep(2)       # grants are timed in whole seconds
         with self.assertRaises(AutonomyError):
             store.redeem(g.id, "app.close", "hello")
 

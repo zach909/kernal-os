@@ -69,13 +69,13 @@ def _xor(a: bytes, b: bytes) -> bytes:
 @dataclass(frozen=True)
 class AdminInfo:
     exists: bool
-    created_at: float = 0.0
+    created_at: int = 0
 
 
 class AdminStore:
     def __init__(self, paths: Paths):
         self.paths = paths
-        self.file = paths.runtime / "admin.json"  # tmpfs: gone at every reboot, by construction
+        self.file = paths.runtime.joinpath("admin.json")  # tmpfs: gone at every reboot, by construction
 
     def exists(self) -> bool:
         return self.file.exists()
@@ -99,7 +99,7 @@ class AdminStore:
         doc = {
             "version": 1, "kdf": params.to_json(),
             "verifier": verifier.hex(), "wrapped_master": wrapped.hex(),
-            "created_at": time.time(),
+            "created_at": time.time_ns() // 1_000_000_000,
         }
         self.paths.ensure()
         atomic_write(self.file, json.dumps(doc, indent=2).encode(), mode=0o600)
@@ -123,7 +123,7 @@ class AdminStore:
     def info(self) -> AdminInfo:
         try:
             doc = json.loads(self.file.read_text())
-            return AdminInfo(exists=True, created_at=doc.get("created_at", 0.0))
+            return AdminInfo(exists=True, created_at=int(doc.get("created_at", 0)))
         except FileNotFoundError:
             return AdminInfo(exists=False)
 

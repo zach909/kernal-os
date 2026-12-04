@@ -56,10 +56,10 @@ class Paths:
         ``init.py``'s ``MOUNTS``). Anything kept only here - the admin
         keyslot - is gone the instant the machine reboots, by construction,
         not by a timer or a cleanup job that could fail to run."""
-        return self.root / "run" / "kos"
+        return self.root.joinpath("run", "kos")
 
     def ensure(self) -> None:
-        for d in (self.etc, self.state, self.apps, self.logs, self.cells, self.runtime, self.state / "appdata",
+        for d in (self.etc, self.state, self.apps, self.logs, self.cells, self.runtime, self.state.joinpath("appdata"),
                   self.state / "spaces", self.state / "permissions"):
             d.mkdir(parents=True, exist_ok=True)
             os.chmod(d, 0o700)

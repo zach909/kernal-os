@@ -77,6 +77,7 @@ from .launchmap import APP_FOR_COMMAND
 from .auth import (AuthError, Authority, AuthorizationDenied, KdfParams, PasswordStore,
                    derive_master, subkey)
 from .cells import CellError
+from .exact import frac
 from .kapp import MANIFEST, KApp, KAppError, has_program_below, pack, pack_tree
 from .paths import Paths
 from .permit import PermitError
@@ -472,25 +473,13 @@ def cmd_control(args, paths: Paths) -> int:
 
 def cmd_close(args, paths: Paths) -> int:
     """Stop an open app - live, with the password, or unattended with a
-    `--token` from `kos autonomy grant app.close ID ...` issued earlier."""
-    if getattr(args, "token", None):
-        import signal
-        import time as _time
-        from .registry import Registry
-
-        registry = Registry(paths)
-        inst = registry.get(args.id)
-        with _authorize_or_redeem(paths, args, "app.close", inst.id):
-            if inst.status == "running":
-                try:
-                    os.kill(inst.broker_pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                for _ in range(20):  # give the broker a moment to shut the app down cleanly
-                    if not registry._file(inst.id).exists():
-                        break
-                    _time.sleep(0.1)
-            registry.remove(inst.id)
+    `--token` from `kos autonomy grant app.close ID ...` issued earlier. Both go
+    through the layers (gui, app, kernel); the token only stands in for the
+    password at the kernel layer."""
+    token = getattr(args, "token", None)
+    if token:
+        from .autonomy import TokenAuthority
+        inst = close_instance(paths, TokenAuthority(paths, token), args.id)
     else:
         authority, _ = _authority(paths)
         inst = close_instance(paths, authority, args.id)
@@ -966,9 +955,9 @@ def cmd_scan(args, paths: Paths) -> int:
                 except ProcessLookupError:
                     pass
                 for _ in range(20):
-                    if not os.path.exists(str(paths.state / "watchjobs" / f"{job.id}.json")):
+                    if not registry._file(job.id).exists():
                         break
-                    _time.sleep(0.1)
+                    _time.sleep(frac("1/10"))
             registry.remove(job.id)
         print(f"stopped {job.id}")
         return 0
@@ -985,7 +974,7 @@ def cmd_scan(args, paths: Paths) -> int:
 
         if args.background:
             paths.ensure()
-            log_path = paths.logs / f"scan-{Path(real_dirs[0]).name}-{os.getpid()}.log"
+            log_path = paths.logs.joinpath(f"scan-{Path(real_dirs[0]).name}-{os.getpid()}.log")
             job = spawn_background(real_dirs, protected_dirs, paths, log_path)
             print(f"watching in the background as {job.id} - {', '.join(real_dirs)}")
             print(f"  kos scan jobs   |   kos scan stop {job.id}")
@@ -1073,6 +1062,7 @@ def cmd_autonomy(args, paths: Paths) -> int:
     genuinely can, because it's the one thing carrying real seal-derivation
     power - use --privileged deliberately, briefly, and narrowly."""
     from .autonomy import AUTONOMOUS_ACTIONS, AutonomyStore, PRIVILEGED_ACTIONS
+    from . import layers
 
     store = AutonomyStore(paths)
     if args.autonomy_cmd == "list":
@@ -1082,13 +1072,13 @@ def cmd_autonomy(args, paths: Paths) -> int:
         if not grants and not privileged:
             print("no autonomous grants issued")
         for g in grants:
-            left = max(0, g.expires_at - _t.time())
+            left = max(0, g.expires_at - _t.time_ns() // 1_000_000_000)
             print(f"{g.id:20} {g.action:14} {g.target:24} "
-                 f"{g.uses_remaining}/{g.max_uses} uses, {left:.0f}s left")
+                 f"{g.uses_remaining}/{g.max_uses} uses, {left}s left")
         for g in privileged:
-            left = max(0, g["expires_at"] - _t.time())
+            left = max(0, g["expires_at"] - _t.time_ns() // 1_000_000_000)
             print(f"{g['id']:20} {g['action']:14} {g['target']:24} "
-                 f"{g['uses_remaining']}/{g['max_uses']} uses, {left:.0f}s left  [PRIVILEGED]")
+                 f"{g['uses_remaining']}/{g['max_uses']} uses, {left}s left  [PRIVILEGED]")
         return 0
     if args.autonomy_cmd == "actions":
         print("actions that can ever be granted for autonomous use (kos autonomy grant):")
@@ -1106,7 +1096,7 @@ def cmd_autonomy(args, paths: Paths) -> int:
                                       duration_s=args.for_seconds, max_uses=args.uses)
         print(f"PRIVILEGED grant issued: {g_id}")
         print(f"  ...--privileged-token {g_id}")
-        print(f"  good for {args.uses} use(s), expires in {args.for_seconds:.0f}s")
+        print(f"  good for {args.uses} use(s), expires in {args.for_seconds}s")
         print("  this genuinely carries install/run/optimize power until it expires - "
              "treat the grant file like a password.")
         return 0
@@ -1120,7 +1110,7 @@ def cmd_autonomy(args, paths: Paths) -> int:
         g = store.issue(args.action, args.target, authority,
                         duration_s=args.for_seconds, max_uses=args.uses)
         usage = {
-            "app.close": f"kos close {args.target} --token {g.id}",
+            layers.CLOSE: f"kos close {args.target} --token {g.id}",
             "app.permit": f"kos permit {args.target} --token {g.id}",
             "app.revoke": f"kos permit {args.target} --revoke --token {g.id}",
             "cell.start": f"kos cell start {args.target} ... --token {g.id}",
@@ -1130,7 +1120,7 @@ def cmd_autonomy(args, paths: Paths) -> int:
         }.get(args.action, f"--token {g.id}")
         print(f"granted: {g.id}")
         print(f"  {usage}")
-        print(f"  good for {args.uses} use(s), expires in {args.for_seconds:.0f}s")
+        print(f"  good for {args.uses} use(s), expires in {args.for_seconds}s")
         return 0
     if args.autonomy_cmd == "revoke":
         authority, _ = _authority(paths)
@@ -1749,14 +1739,14 @@ def build_parser() -> argparse.ArgumentParser:
     sg = sa.add_parser("grant", help="issue a temporary permission (needs the password)")
     sg.add_argument("action", help="e.g. app.close, cell.start - see 'kos autonomy actions'")
     sg.add_argument("target")
-    sg.add_argument("--for", dest="for_seconds", type=float, default=3600,
+    sg.add_argument("--for", dest="for_seconds", type=int, default=3600,
                     help="seconds until it expires (default 3600)")
     sg.add_argument("--uses", type=int, default=1, help="how many times it can be redeemed")
     sgp = sa.add_parser("grant-privileged",
                         help="issue a PRIVILEGED permission - needs the ADMIN password")
     sgp.add_argument("action", help="e.g. app.install, disk.optimize - see 'kos autonomy actions'")
     sgp.add_argument("target")
-    sgp.add_argument("--for", dest="for_seconds", type=float, default=3600,
+    sgp.add_argument("--for", dest="for_seconds", type=int, default=3600,
                      help="seconds until it expires (default 3600)")
     sgp.add_argument("--uses", type=int, default=1, help="how many times it can be redeemed")
     sa.add_parser("list", help="list active grants, both tiers (no password needed)")
