@@ -49,6 +49,12 @@ measures, lays out (whole-number flexbox: `//`, remainder to the last item) and 
 `protocol.py` still validates every op, the frame budget and overlay are unchanged. Over budget drops rounded
 corners first, then raises. Tests: `tests/test_ui.py`.
 
+Everything on screen is one of three leaves: a box (`div`), a run of text (`text`) or a picture
+(`img(pixels).scale(n).contain().budget(n)`). A picture is cut into boxes by `kos.vectorize.from_grid` at paint
+time, clipped to its box and the parent's `overflow_hidden`, and gets at most `budget` ops (default 1000) and
+never more than the frame has left: a busy picture degrades (fewer colours, then blockier), it never overflows.
+There is still no image op on the wire.
+
 ## Rules that apply here
 
 - **The password overlay is the OS's.** It is drawn last, the app receives no
