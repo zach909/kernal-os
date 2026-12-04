@@ -134,6 +134,8 @@ SPECS: dict[str, Spec] = _specs(
     Spec("activity.feed", {"n": num(1, 200, 30)}, "open apps and recent password decisions, newest first"),
     # the OS checking itself
     Spec("security.check", {}, "everything KOS can verify about itself; changes nothing"),
+    Spec("system.facts", {"topic": one_of("memory", "load", "battery", "network", "settings", required=True)},
+         "read-only facts about this computer for one fixed topic (kos/sysinfo.py); never a name, address, path or key"),
     Spec("system.report", {}, "kernel protections, the KOS kernel, firmware control, password set"),
     Spec("system.firmware", {"plan": flag(False)}, "management processors and the boot gate (plan: advice)"),
     # looking after the disk

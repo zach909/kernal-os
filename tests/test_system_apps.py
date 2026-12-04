@@ -219,6 +219,19 @@ class TestReadingApps(Os):
         h = self.drive("system-info", ["p"])
         self.assertIn("read-only", h.text)
 
+    def test_battery_network_and_device_settings_read_the_os_after_the_password(self):
+        h = self.drive("battery-and-power", ["r"])
+        self.assertRegex(h.text, r"(No battery|Battery|Mains|USB|UPS)")
+        h = self.drive("network-and-wireless", ["r"])
+        self.assertIn("Firewall rules you typed", h.text)
+        self.assertRegex(h.text, r"Kernel enforcing them +: (yes|NO)")
+        h = self.drive("device-settings", ["r"])
+        self.assertIn("Apps permitted to run", h.text)
+        self.assertIn("Shared folders opened to other apps", h.text)
+        for name in ("battery-and-power", "network-and-wireless", "device-settings"):
+            h = self.drive(name, ["r"], answers=["no"] * 10)
+            self.assertIn("refused", h.frames[-1][2], name)
+
     def test_activity_lists_the_decisions_so_far(self):
         AuditLog(self.paths).record("app.run", "hello", "granted")
         h = self.drive("activity", ["r"])

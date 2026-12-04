@@ -280,6 +280,17 @@ class TestReadingTheOS(Base):
         for h, name in (("activity", "activity.feed"), ("security", "security.check"), ("system", "system.report")):
             self.assertFalse(self.call(self.host(h), name, {}, "no", "no", "no")["ok"], name)
 
+    def test_system_facts_asks_for_the_password_and_takes_only_fixed_topics(self):
+        for topic in ("memory", "load", "battery", "network", "settings"):
+            r = self.call(self.host("system"), "system.facts", {"topic": topic}, PW)
+            self.assertTrue(r["ok"], (topic, r))
+            self.assertEqual(r["data"]["topic"], topic)
+            self.assertNotIn("float", repr(type(r["data"]["facts"])))
+        self.assertFalse(self.call(self.host("system"), "system.facts", {"topic": "memory"}, "no", "no", "no")["ok"])
+        with self.assertRaises(ProtocolError):           # refused at the protocol, before the host
+            self.call(self.host("system"), "system.facts", {"topic": "/etc/shadow"}, PW)
+        self.assertFalse(self.call(self.host("audit"), "system.facts", {"topic": "memory"}, PW)["ok"])
+
     def test_audit_verify_reports_a_broken_chain(self):
         r = self.call(self.host("audit"), "audit.verify", {}, PW)
         self.assertTrue(r["ok"], r)

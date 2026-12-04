@@ -228,6 +228,75 @@ def make_system(host, entry=None):
                   report, {"f": firmware(False), "p": firmware(True)}, "r read   f firmware   p plan   Esc quit")
 
 
+def _facts(h, topic):
+    return ask(h, "system.facts", topic=topic)["facts"]
+
+
+def make_battery(host, entry=None):
+    def report(h):
+        f = _facts(h, "battery")
+        rows = f.get("supplies") or []
+        if not rows:
+            return ["No battery or power supply is reported by the kernel.", "",
+                    "(On a desktop or a virtual machine that is normal.)"]
+        out = []
+        for r in rows:
+            line = f"{r.get('type', '?'):9}"
+            if "percent" in r:
+                line += f" {r['percent']:3}%"
+            if "status" in r:
+                line += f"  {r['status']}"
+            if "online" in r:
+                line += "  plugged in" if r["online"] else "  not plugged in"
+            out.append(line)
+        m = _facts(h, "load")
+        if "uptime_s" in m:
+            out += ["", f"Up for {m['uptime_s'] // 3600} h {m['uptime_s'] % 3600 // 60} min"]
+        return out
+    return Report(host, "Battery and Power",
+                  ["", "Charge, charging state and power supplies, read by the OS.", "", "r  read"], report,
+                  hint="r read (asks your password)   Esc quit")
+
+
+def make_network(host, entry=None):
+    def report(h):
+        f = _facts(h, "network")
+        apps = f.get("apps_with_network") or []
+        state = {"ok": "", "empty": "", "tampered": " (THE RULE FILE FAILED ITS SEAL: its rules are ignored)"}.get(
+            f.get("firewall_state"), "")
+        return ["Apps run with no network unless their manifest asks for it AND a firewall rule lets one",
+                "connection through. Everything else is blocked.", "",
+                f"Apps that ask for the network : {', '.join(apps) if apps else '(none)'}",
+                f"Firewall rules you typed      : {f.get('firewall_rules', 0)}{state}",
+                f"Kernel enforcing them         : {'yes' if f.get('kernel_enforcing') else 'NO (stock kernel)'}",
+                f"AI endpoint                   : {f.get('ai_endpoint') or '(none set up)'}", "",
+                "Rules are changed in Firewall Management. Wi-Fi and network setup are not managed by KOS."]
+    return Report(host, "Network and Wireless",
+                  ["", "Who may connect, and through which rules.", "", "r  read"], report,
+                  hint="r read (asks your password)   Esc quit")
+
+
+def make_device_settings(host, entry=None):
+    def report(h):
+        f = _facts(h, "settings")
+        yn = lambda b: "yes" if b else "no"
+        out = [f"Apps permitted to run   : {f.get('permitted_apps', 0)}",
+               f"Security chip (TPM)     : {'enrolled' if f.get('chip_enrolled') else 'not used'}",
+               f"Administrator password  : {yn(f.get('admin_slot'))}",
+               f"Credentials stored      : {yn(f.get('credentials_stored'))}", "", "Extensions and mods switched on:"]
+        out += [f"  {e['name']} ({e['kind']} of {e['host_app']})" for e in f.get("extensions_on") or []] or ["  (none)"]
+        out += ["", "Shared folders opened to other apps:"]
+        out += [f"  {g['app']} -> {g['space']} ({g['level']})" for g in f.get("shared_folder_grants") or []] or ["  (none)"]
+        m = _facts(h, "memory")
+        if "total_mib" in m:
+            out += ["", f"Memory: {m.get('available_mib', '?')} of {m['total_mib']} MiB free"]
+        return out
+    return Report(host, "Device Settings",
+                  ["", "What is switched on, in one place. Changing it is done where it lives", "(kos passwd, kos chip, "
+                   "kos grant, kos extend, the Firewall Management app).", "", "r  read"], report,
+                  hint="r read (asks your password)   Esc quit")
+
+
 def make_disk(host, entry=None):
     def fetch(h):
         owed = ask(h, "maintenance.owed")["owed"]
