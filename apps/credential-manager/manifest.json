@@ -6,6 +6,9 @@
   "modes": [
     "tui"
   ],
-  "permissions": [],
-  "description": "Credential Manager - Not built: nothing in KOS is encrypted yet, and storing secrets safely needs a vetted crypto library, which is an open owner decision (README). No `kos` command covers it."
+  "permissions": [
+    "storage",
+    "service:credentials"
+  ],
+  "description": "Credential Manager - Your saved logins and keys, sealed on disk under a key from your password. The list shows names only; showing, storing or deleting one asks your password each time. Apps cannot re"
 }

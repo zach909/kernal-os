@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 
-from . import chip
+from . import chip, crypto
 from .auth import AuditLog, Grant, PasswordStore, AuthError, KdfParams, derive_master, subkey, AUDIT_KEY_LABEL
 from .chip import ChipError
 from .paths import Paths
@@ -61,7 +61,7 @@ def enroll(paths: Paths, authority, prompter, pcr: str = chip.DEFAULT_PCR) -> in
         if chip.unseal_for(block) != secret:                  # prove it reads back before committing
             raise ChipError("the chip did not give the same secret back; nothing changed")
         _confirm_recovery(prompter, recovery)
-        with old.chip_master(secret) as master:
+        with old.chip_master(secret) as master, crypto.rekey(paths, old, master):
             n = AppStore(paths).reseal_all(old, subkey(master, SEAL_KEY_LABEL))
             store.write(params, master, store.throttle_base(), chip=block)
     print(f"Chip enrolled; {n} app(s) re-sealed. The password now only works on this computer's chip.")
@@ -77,7 +77,7 @@ def remove(paths: Paths, authority, prompter) -> int:
     with authority.authorize("chip.remove", "this computer") as old:
         params = store.params()
         new_pw = _new_password(prompter)
-        with derive_master(new_pw, params) as master:
+        with derive_master(new_pw, params) as master, crypto.rekey(paths, old, master):
             n = AppStore(paths).reseal_all(old, subkey(master, SEAL_KEY_LABEL))
             store.write(params, master, store.throttle_base(), chip=None)
     print(f"Chip no longer used; {n} app(s) re-sealed. The old recovery key is now useless.")
@@ -123,7 +123,7 @@ def recover(paths: Paths, authority, prompter, drop_chip: bool = False) -> int:
             return 0
         from .cli import _new_password
         new_pw = _new_password(prompter)
-        with derive_master(new_pw, params) as new_master:
+        with derive_master(new_pw, params) as new_master, crypto.rekey(paths, old, new_master):
             n = AppStore(paths).reseal_all(old, subkey(new_master, SEAL_KEY_LABEL))
             store.write(params, new_master, store.throttle_base(), chip=None)
     print(f"Chip dropped; {n} app(s) re-sealed. The password alone protects this computer now.")

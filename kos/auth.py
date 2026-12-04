@@ -105,6 +105,11 @@ ACTIONS: dict[str, str] = {
     "system.read": "read system information",
     "firewall.read": "view the firewall",
     "firewall.change": "change the firewall",
+    # the Credential Manager (kos/credentials.py): the label is shown in the prompt, never written to the log
+    "credential.list": "list the names of your stored credentials",
+    "credential.get": "show a stored credential",
+    "credential.add": "store a credential",
+    "credential.delete": "delete a stored credential",
     "cell.list": "list kernel cells",
     "app.list": "list installed apps and their permissions",
     "space.list": "list who may use which shared folder",
@@ -629,15 +634,18 @@ class Authority:
     # record of their own elevation, or to remove the owner's password.
     OWNER_ONLY = frozenset({"admin.remove", "auth.change"})
 
-    def authorize(self, action: str, target: str = "") -> Grant:
+    def authorize(self, action: str, target: str = "", *, shown: str = "") -> Grant:
+        """``shown`` is extra text for the prompt ONLY (for example which credential): it is never written to
+        the audit log and never put in an error."""
         if action not in ACTIONS:
             raise AuthorizationDenied(f"unknown action {action!r}")
         if not self.store.exists():
             raise AuthError("no password has been set up (run: kos setup)")
         label = ACTIONS[action] + (f" '{target}'" if target else "")
+        asked = label + (f" - {shown}" if shown else "")
         for _ in range(self.MAX_ATTEMPTS):
             self.throttle.wait(self.prompter.info)
-            password = self.prompter.password(f"Password to {label}: ")
+            password = self.prompter.password(f"Password to {asked}: ")
             if password is None:
                 self.audit.record(action, target, "cancelled")
                 raise AuthorizationDenied("cancelled")

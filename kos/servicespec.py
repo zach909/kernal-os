@@ -154,6 +154,13 @@ SPECS: dict[str, Spec] = _specs(
                              "direction": one_of("connect", "listen", required=True),
                              "host": text(45), "port": num(1, 65535, required=True)},
          "take one rule away"),
+    # the Credential Manager: secrets sealed at rest (kos/credentials.py). list never returns a secret.
+    Spec("credentials.list", {}, "the names, user names and addresses of the stored credentials, never a secret"),
+    Spec("credentials.get", {"label": text(80)}, "one stored credential, secret included"),
+    Spec("credentials.add", {"label": text(80), "username": text(160, required=False, default=""),
+                             "secret": text(1024), "url": text(512, required=False, default=""),
+                             "notes": text(1000, required=False, default="")}, "store one credential"),
+    Spec("credentials.delete", {"label": text(80)}, "delete one stored credential"),
     # kernel cells
     Spec("cells.list", {}, "kernel cells and whether they are running"),
     Spec("cells.start", {"name": name(), "kernel": path(), "initrd": path(), "memory": num(64, 65536, 256),
