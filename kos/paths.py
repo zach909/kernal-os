@@ -59,8 +59,7 @@ class Paths:
         return self.root / "run" / "kos"
 
     def ensure(self) -> None:
-        for d in (self.etc, self.state, self.apps, self.logs, self.cells, self.runtime):
-        for d in (self.etc, self.state, self.apps, self.logs, self.cells, self.state / "appdata",
+        for d in (self.etc, self.state, self.apps, self.logs, self.cells, self.runtime, self.state / "appdata",
                   self.state / "spaces", self.state / "permissions"):
             d.mkdir(parents=True, exist_ok=True)
             os.chmod(d, 0o700)

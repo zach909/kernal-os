@@ -644,7 +644,7 @@ class Authority:
             master = self.store.verify(password)
             via_admin = False
             if master is None and action not in self.OWNER_ONLY:
-                from .admin import AdminStore
+                from .adminslot import AdminStore
                 admin_master = AdminStore(self.paths).unlock(password)
                 if admin_master is not None:
                     master, via_admin = admin_master, True

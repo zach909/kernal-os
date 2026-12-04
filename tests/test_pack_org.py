@@ -37,7 +37,8 @@ class Catalogue(unittest.TestCase):
         for e in O.ENTRIES:
             self.assertIn(e.scope, ("partial", "none"), e.title)      # nothing here claims to be complete
             self.assertTrue(60 <= len(e.note) <= 300, (e.title, len(e.note)))
-        self.assertEqual([e.title for e in O.ENTRIES if e.scope == "partial"], ["Semantic Graph", "Rule Router"])
+        self.assertEqual([e.title for e in O.ENTRIES if e.scope == "partial"],
+                         ["Semantic Graph", "Rule Router", "Structured Terminal Pipelines"])
 
     def test_every_named_command_exists(self):
         for e in O.ENTRIES:

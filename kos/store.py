@@ -153,6 +153,7 @@ class AppStore:
             qpath = qdir.joinpath(f"{m.name}-{int(time.time())}.kapp")
             atomic_write(qpath, app.data)
             raise VirusFoundError(m.name, result, qpath)
+        proof.require(app)       # no proof, no install - and before the password, like the scan
         action = "app.update" if update else "app.install"
         if isinstance(grant_or_authority, Authority):
             cm = grant_or_authority.authorize(action, m.name)
@@ -164,8 +165,6 @@ class AppStore:
             grant_or_authority.check(action, m.name)
             cm = grant_or_authority
         with cm as grant:
-        proof.require(app)       # no proof, no install - and before the password, like the scan
-        with authority.authorize("app.update" if update else "app.install", m.name) as grant:
             seal = compute_seal(grant.key(SEAL_KEY_LABEL), m.name, m.version, app.sha256)
         self.paths.ensure()
         kapp_path, seal_path = self._files(m.name)

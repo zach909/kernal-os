@@ -6,6 +6,8 @@
   "modes": [
     "tui"
   ],
-  "permissions": [],
-  "description": "Flight Simulator - Needs a 3D engine, physics and a real-time loop. KOS apps are turn-based text and pixels; nothing runs on a timer."
+  "permissions": [
+    "storage"
+  ],
+  "description": "Flight Simulator - Take off, fly 60 km and land on the far runway: throttle, pitch, flaps, gear and brakes, one key per second of flight. A side view and instruments in whole numbers; no 3D view, no w"
 }

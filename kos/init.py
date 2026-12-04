@@ -108,17 +108,6 @@ def _owner_groups() -> list[int]:
     return out
 
 
-def start_shell(console: str, as_root: bool = False) -> int:
-    """`as_root` is the literal, deliberate reversal of "no root login
-    exists": it's only ever True when the login a moment ago verified
-    against the *admin* password specifically (see `login_loop` and
-    `Grant.via_admin`), which itself only exists if someone with full
-    owner access explicitly ran `kos admin setup`. The owner's own
-    password can never land here as root."""
-    shell = os.environ.get("KOS_SHELL", "/bin/sh")
-    user = "root" if as_root else "owner"
-    env = {"HOME": "/root" if as_root else "/home/owner", "USER": user,
-           "TERM": os.environ.get("TERM", "linux"),
 # After login every line is a command (see kos/lang.py), not a program for /bin/sh.
 DEFAULT_SHELL = "/opt/kos/bin/kos line"
 
@@ -131,8 +120,16 @@ def shell_argv() -> list[str]:
     return argv
 
 
-def start_shell(console: str) -> int:
-    env = {"HOME": "/home/owner", "USER": "owner", "TERM": os.environ.get("TERM", "linux"),
+def start_shell(console: str, as_root: bool = False) -> int:
+    """`as_root` is the literal, deliberate reversal of "no root login
+    exists": it's only ever True when the login a moment ago verified
+    against the *admin* password specifically (see `login_loop` and
+    `Grant.via_admin`), which itself only exists if someone with full
+    owner access explicitly ran `kos adminslot setup`. The owner's own
+    password can never land here as root."""
+    user = "root" if as_root else "owner"
+    env = {"HOME": "/root" if as_root else "/home/owner", "USER": user,
+           "TERM": os.environ.get("TERM", "linux"),
            "PATH": "/opt/kos/bin:/usr/local/bin:/usr/bin:/bin", "KOS_ROOT": "/",
            "LANG": "C.UTF-8"}
     groups = _owner_groups()
@@ -227,12 +224,12 @@ def login_loop(paths: Paths, console: str) -> None:
         keyboard.shutdown()  # nothing elevated survives a lock (or a crash and restart)
         prompter.info(BANNER)
         try:
-            grant = authority.authorize("session.login")
             # The one password typed here asks to unlock. Unlocking *requires*
             # the elevated administrator keyboard, which requires the kernel
             # (kos/requires.py): the chain is satisfied, deepest first, with
             # this same password - no second prompt - or the computer stays locked.
             with authority.authorize("session.login") as grant:
+                as_root = grant.via_admin
                 brought_up = requirements(
                     keyboard, grant, firmware=lambda: firmware.probe().reason()).ensure("session.unlock")
             if "admin.keyboard" in brought_up:
@@ -250,19 +247,16 @@ def login_loop(paths: Paths, console: str) -> None:
             prompter.info(f"auth error: {e}")
             time.sleep(5)
             continue
-        as_root = grant.via_admin
-        grant.close()
-        if as_root:
-            prompter.info("Unlocked as ADMIN - root shell. Exit the shell to lock.\n")
-        else:
-            prompter.info("Unlocked. Type 'run APP' or 'run graphical APP'. Exit the shell to lock.\n")
-        start_shell(console, as_root=as_root)
         owed = Ledger(paths).owed()
         if owed:
             prompter.info(f"{len(owed)} earlier write(s) still owe a scan/optimize: type 'settle'.")
-        prompter.info("Unlocked. Every line you type is a command - say what you want "
-                      "('help' lists them). 'exit' locks.\n")
-        start_shell(console)
+        if as_root:
+            prompter.info("Unlocked as ADMIN - root shell. Every line you type is a command "
+                          "('help' lists them). 'exit' locks.\n")
+        else:
+            prompter.info("Unlocked. Every line you type is a command - say what you want "
+                          "('help' lists them). 'exit' locks.\n")
+        start_shell(console, as_root=as_root)
         keyboard.shutdown()
         prompter.info("\nSession ended - locked.")
 

@@ -16,7 +16,7 @@ land instead of getting lost in chat.
   the token path, not just the same quick plumbing `install`/`optimize`
   got.
 - **Multiple named admin keyslots.** Right now there's exactly one; a
-  second `kos admin setup` refuses. Independently-named, independently-
+  second `kos adminslot setup` refuses. Independently-named, independently-
   revocable admins would need the keyslot storage to become a small list.
 - **Local device mesh.** Paired KOS machines, encrypted peer links, handoff, then camera and tether sharing. Design and four open owner decisions are in `docs/MESH.md`; no code yet. Blocked on a crypto dependency and the firmware-gate question.
 - **Backup follow-ups.** Encrypt blob bodies with a password-derived key
@@ -174,7 +174,7 @@ land instead of getting lost in chat.
 
 ## Shipped
 
-- **Admin keyslot + root login + privileged autonomy.** `kos admin setup`
+- **Admin keyslot + root login + privileged autonomy.** `kos adminslot setup`
   (owner password only) adds a second password that unlocks the *same*
   master key (LUKS-style keyslots), off by default. Logging in with it at
   the console gives a root shell instead of the owner's - the deliberate,

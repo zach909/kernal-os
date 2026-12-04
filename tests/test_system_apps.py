@@ -481,8 +481,8 @@ class TestInstallingTheOsApps(Os):
         permits = PermitStore(self.paths)
         for e in ENTRIES:
             self.assertTrue(permits.is_permitted(e.name), e.name)
-        for n in ("desktop", "taskbar", "app-library", "search", "mouse", "keyboard", "display", "wallpaper"):
-        for n in ("taskbar", "app-library", "mouse", "keyboard", "display", "wallpaper", "app-builder"):
+        for n in ("desktop", "taskbar", "app-library", "search", "mouse", "keyboard", "display", "wallpaper",
+                  "app-builder"):
             self.assertTrue(permits.is_permitted(n), n)
         self.assertEqual(sum("install the OS's own apps" in p for p in prompter.asked), 1)
         # running it again changes nothing and asks for nothing
