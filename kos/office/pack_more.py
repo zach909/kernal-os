@@ -25,6 +25,7 @@ from fractions import Fraction
 
 from kos.exact import div
 
+from .newapps import make_block_world, make_flight, make_handwriting
 from .packkit import app, none
 from .records import Data, RecordList
 from .specs import R
@@ -758,12 +759,18 @@ ENTRIES = [
     none("Text Messaging", "Needs a cellular modem and a carrier. KOS apps have no telephony, and the Messaging Platform keeps messages on this device only."),
     none("Phone Calls", "Needs a modem and real-time audio. See Calls and Conferencing: the command protocol carries no audio."),
     none("Virtual Phone Number", "Needs a telephone service provider and network access. Nothing local can own a phone number."),
-    none("Handwriting Input", "Needs a pen or touch device and a recognition model. Apps get only the pointer events the OS forwards, and no model ships."),
+    app("Handwriting Input", make_handwriting, "partial",
+        "Draw a letter or digit on a grid with the arrow keys and it is read by shape against 0-9 and A-Z; teach it your own "
+        "shapes. No pen or touch device and no trained model: it reads 36 characters, and the text stays in this app."),
     none("Earth Timelapse", "Needs years of satellite images from a server and video rendering. The Animation Maker draws your own frames."),
     none("Satellite Imagery Analysis", "Needs large image archives and compute from a remote service. Nothing local holds them."),
     none("Python Notebooks", "Would run code a user typed. Apps may not eval, exec or compile user text (kos-rules). The Script Editor edits scripts; it does not run them in an app."),
-    none("Flight Simulator", "Needs a 3D engine, physics and a real-time loop. KOS apps are turn-based text and pixels; nothing runs on a timer."),
-    none("Block World Game", "Needs a 3D engine and real-time play. KOS apps are turn-based; no 3D renderer exists."),
+    app("Flight Simulator", make_flight, "partial",
+        "Take off, fly 60 km and land on the far runway: throttle, pitch, flaps, gear and brakes, one key per second "
+        "of flight. A side view and instruments in whole numbers; no 3D view, no wind, nothing runs on a timer."),
+    app("Block World Game", make_block_world, "partial",
+        "A side-view world of blocks to walk, jump, dig and build in, with trees, ore, crafting and a saved world. "
+        "Turn-based and 2D: no 3D view, no creatures, nothing moves on its own."),
     none("Movie and TV Streaming", "Needs the network, a video decoder and licensed content. The Movies and TV Watchlist records what you want to watch."),
     none("Music Streaming", "Needs the network, an audio device and a licensed catalogue. The Music Library keeps a register of your own tracks."),
     none("Audiobook Player", "Needs an audio device. The Book Reader reads text; no app can play sound."),

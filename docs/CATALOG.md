@@ -170,7 +170,7 @@ Shared folders: an app that **owns** one creates it (and its permission); an app
 
 Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Every app here also has the built-in agent (Ctrl-N). `docs/CAPABILITIES.md` maps every capability that was asked for to the app, OS command or reason that covers it.
 
-**158 products: 18 full, 86 partial, 54 not built.**
+**158 products: 18 full, 90 partial, 50 not built.**
 
 | Product | App | Scope | What it is / what it is not |
 |---|---|---|---|
@@ -275,7 +275,7 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 | Matrix Workspaces and Layouts | - | none | Not built: there is no window manager (`kos boot desktop` lists apps one at a time), so no workspace matrix or semantic layouts. Semantic Graph's matrix only counts its own nodes. |
 | Deep State Snapshots | - | none | Not built: running apps cannot be paused, forked or restored, and registers and memory are out of reach. Semantic Graph can show its own data as of a past date. |
 | Universal Data Bus | - | none | Not built: apps cannot pass rich objects to each other. They share records only through shared folders the owner grants (`kos grant`, `kos spaces`); there is no common clipboard or drag-and-drop. |
-| Structured Terminal Pipelines | - | none | Not built: `kos line` runs one command per line with no pipes, and command output is text. The app-to-OS channel is already JSON lines, but nothing chains commands as objects. |
+| Structured Terminal Pipelines | `structured-terminal-pipelines` | partial | Tables of records and pipelines of stages joined by / (from, where, sort, select, head, count, sum, group) that pass rows, not text. Works on tables you type in; it cannot pipe OS commands, which still print text. |
 | Atomic Component Applications | - | none | Not built: an app is a whole sandboxed program with its own screen, and one app cannot embed another's view. Shared folders are the only way apps combine today. |
 | Kernel Event Router | - | none | Not an app: the OS has no event bus and sandboxed apps cannot observe or change the system. Rule Router reacts only to events you fire inside it. |
 | Declarative System Configuration | - | none | Not built: OS state lives in several files and the kernel command line, and nothing rebuilds it from one config. Rule Router versions its own rules only. |
@@ -321,12 +321,12 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 | Text Messaging | - | none | Needs a cellular modem and a carrier. KOS apps have no telephony, and the Messaging Platform keeps messages on this device only. |
 | Phone Calls | - | none | Needs a modem and real-time audio. See Calls and Conferencing: the command protocol carries no audio. |
 | Virtual Phone Number | - | none | Needs a telephone service provider and network access. Nothing local can own a phone number. |
-| Handwriting Input | - | none | Needs a pen or touch device and a recognition model. Apps get only the pointer events the OS forwards, and no model ships. |
+| Handwriting Input | `handwriting-input` | partial | Draw a letter or digit on a grid with the arrow keys and it is read by shape against 0-9 and A-Z; teach it your own shapes. No pen or touch device and no trained model: it reads 36 characters, and the text stays in this app. |
 | Earth Timelapse | - | none | Needs years of satellite images from a server and video rendering. The Animation Maker draws your own frames. |
 | Satellite Imagery Analysis | - | none | Needs large image archives and compute from a remote service. Nothing local holds them. |
 | Python Notebooks | - | none | Would run code a user typed. Apps may not eval, exec or compile user text (kos-rules). The Script Editor edits scripts; it does not run them in an app. |
-| Flight Simulator | - | none | Needs a 3D engine, physics and a real-time loop. KOS apps are turn-based text and pixels; nothing runs on a timer. |
-| Block World Game | - | none | Needs a 3D engine and real-time play. KOS apps are turn-based; no 3D renderer exists. |
+| Flight Simulator | `flight-simulator` | partial | Take off, fly 60 km and land on the far runway: throttle, pitch, flaps, gear and brakes, one key per second of flight. A side view and instruments in whole numbers; no 3D view, no wind, nothing runs on a timer. |
+| Block World Game | `block-world-game` | partial | A side-view world of blocks to walk, jump, dig and build in, with trees, ore, crafting and a saved world. Turn-based and 2D: no 3D view, no creatures, nothing moves on its own. |
 | Movie and TV Streaming | - | none | Needs the network, a video decoder and licensed content. The Movies and TV Watchlist records what you want to watch. |
 | Music Streaming | - | none | Needs the network, an audio device and a licensed catalogue. The Music Library keeps a register of your own tracks. |
 | Audiobook Player | - | none | Needs an audio device. The Book Reader reads text; no app can play sound. |

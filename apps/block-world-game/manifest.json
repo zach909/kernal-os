@@ -6,6 +6,8 @@
   "modes": [
     "tui"
   ],
-  "permissions": [],
-  "description": "Block World Game - Needs a 3D engine and real-time play. KOS apps are turn-based; no 3D renderer exists."
+  "permissions": [
+    "storage"
+  ],
+  "description": "Block World Game - A side-view world of blocks to walk, jump, dig and build in, with trees, ore, crafting and a saved world. Turn-based and 2D: no 3D view, no creatures, nothing moves on its own."
 }
