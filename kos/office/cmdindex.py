@@ -22,6 +22,7 @@ COMMANDS = (
     ('chip', 'security chip (TPM) as a second factor next to the password: status | enroll | remove | recover', 'kos chip [-h] [--pcr PCR] [--drop-chip] [{status,enroll,remove,recover}]'),
     ('close', "stop an app opened with 'kos open'", 'kos close [-h] [--token TOKEN] id'),
     ('convert', 'convert a Debian .deb package into a .kapp (static programs only)', 'kos convert [-h] -o OUTPUT [--exe EXE] file'),
+    ('debian', 'upgrade this Debian machine to KOS in place: check | upgrade | confirm | undo | status', 'kos debian [-h] [--kernel KERNEL] [--sb-key SB_KEY] [--sb-cert SB_CERT] [--dry-run] {check,upgrade,confirm,undo,status}'),
     ('desktop', 'set up the desktop apps', 'kos desktop [-h] [--from SRC] {install}'),
     ('dirs', "show an app's cache / data / run folders", 'kos dirs [-h] name'),
     ('do', 'run one line of human language as one command', 'kos do [-h] [--explain] words [words ...]'),
