@@ -755,11 +755,24 @@ same sandbox (no files, no network, private scratch directory, 10 s limit,
 64 KiB of output, control characters shown as `\x1b` not obeyed, children
 killed with them), about 20-40 ms a line. Say which language with
 `@ruby puts 1+1` (the line shell guesses Python/JavaScript/SQL/C... by syntax).
+**Built languages:** C, C++, Go, Rust and PHP are built rows. The line is wrapped into a
+whole program (`printf("hi\n");` gets `main` and the usual includes, `fmt.Println(1)` gets
+`package main` and its imports), written to `main.EXT` in the line's scratch directory,
+compiled there by the host's own compiler under the same sandbox (one password for build
+and run, 60 s for the build, then the usual 10 s for the program), and only then run. The
+code is only ever the contents of that one file, never a compiler argument, so it cannot
+add flags. Go builds offline (`GOPROXY=off`, `GOTOOLCHAIN=local`, no cgo). Only for these
+rows the scratch directory also lets a program run from it and files be deleted in it
+(`SandboxPolicy.exec_dirs`); it is wiped when the line ends. A compiler installed behind a
+launcher shim (rustup's `rustc`) is reported as not installed. **Limits:** only the compiler
+driver passes the trust check; the helpers it starts (`cc1`, `as`, `ld`, Go's tools) are
+read from `/usr` like any library, not pinned. A build gets 4 GiB of address space instead
+of 1 GiB. The Rust row was not run here (this machine has only rustup).
 `kos runtimes` lists languages; `kos runtimes add NAME PROGRAM [--arg=-e --arg={code}]`
 adds one (password; the program's SHA-256 is pinned and checked on every run, and
 `{code}` must be one argument right after a flag so code can never be read as
 a flag); `kos runtimes remove NAME` removes it (password). A language with no
-runtime (C, SQL, shell...) is still a command - understood, scanned, logged - and
+runtime (SQL, shell...) is still a command - understood, scanned, logged - and
 says so. `kos line --explain` shows how each line was understood.
 Honest limits: it is a verb lexicon, not language understanding; the verb comes
 first; each code line is its own app, so variables do not persist.
@@ -940,13 +953,16 @@ Secure Boot: enroll the key you signed with, or the stick will be refused.
   guards (hostile argument lists, untrusted or swapped programs, a damaged registry), and
   Perl run for real inside the sandbox (reads, writes and network refused; runaway, flooding and
   terminal-escape output; children killed; a pinned custom language refused once its program
-  changes); node and ruby were also run by hand through the same path. **Not covered:** C, SQL,
-  shell, Java, Rust, Go (no sandboxed runtime: compiling needs a compiler inside the sandbox);
+  changes); node and ruby were also run by hand through the same path. C, C++, Go and PHP are
+  built and run for real in the sandbox (`tests/test_runtimes.py`: reads, writes and network
+  refused for the program, the compiler refused `#include` of a file outside `/usr`, a line that
+  does not build runs nothing, runaway and flooding stopped, children killed, scratch wiped).
+  **Not covered:** SQL, shell, Java (no sandboxed runtime); Rust (row built, never run here);
   the interpreter's own bugs (a language runtime is a large attack surface and the sandbox is the
   only wall); a program swapped *between* the SHA-256 check and its start (the check is by path,
   not by file descriptor); running as an unprivileged user (the dev container runs as root, where
   the sandbox drops to `nobody` and a scratch directory under root-only parents is unreachable for
-  both Python and these languages); lines do not share variables or state.
+  Python and interpreted rows; built rows give their scratch directory to `nobody`, `cache.alloc_exec`); lines do not share variables or state.
 * **Written but not yet booted:** exclusive evdev capture for the admin
 * **Written but not yet booted on real hardware or QEMU:** `kos usb` end to end on a real stick (its logic, refusals, byte-for-byte verify and the QEMU argv are unit-tested), the USB kernel options, exclusive evdev capture for the admin
   keyboard, the graphical desktop (`boot desktop --graphical`), the initramfs, kos-init as real PID 1, the

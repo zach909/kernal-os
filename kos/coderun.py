@@ -12,7 +12,12 @@ private scratch directory is wiped when it ends.
 Each line is its own app: nothing carries over to the next line.
 
 Python runs as an app (the host interpreter, isolated mode). Every other
-language is a row in ``runtimes.py``: its trusted interpreter is run directly
+language is a row in ``runtimes.py``. C, C++, Go, Rust and PHP are *built* rows:
+the line is wrapped into a whole program, written to one file in the scratch
+directory, and the host compiler is run on it under the sandbox (with
+``BUILD_LIMIT`` seconds), then what it made is run (with the usual limit).
+Only for those, the scratch directory also lets the program be run from it and
+files be deleted in it (``SandboxPolicy.exec_dirs``). Every other row is its trusted interpreter is run directly
 under the very same sandbox, in a private scratch directory, with the same time
 limit and a cap on how much output it may produce. A language with no row, or
 whose program is missing or untrusted, is still understood, scanned and logged -
@@ -29,7 +34,7 @@ import subprocess
 import time
 import zipfile
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
 from . import cache, loader, runtimes
 from .auth import Authority
@@ -55,6 +60,9 @@ def _wait(files, ms: int) -> bool:
 PYTHON_LIKE = {"python", "assignment", "code call", "comment"}
 MAX_LINE_CODE = 4000
 MAX_OUTPUT = 64 << 10           # bytes a foreign-language line may print before it is stopped
+BUILD_LIMIT = 60                # whole seconds the compile step of a built language may take (a cold Go cache is slow)
+BUILD_MEMORY = 4 << 30          # address space for a compiler (Go and C++ reserve far more than they use)
+BUILD_FAILED = 65
 NO_RUNTIME = 66
 TIMED_OUT = 124
 OUTPUT_LIMIT = 123
@@ -109,14 +117,15 @@ def run_code(paths: Paths, get_authority: Callable[[], Authority], code: str, la
             runnable = False
     if not runnable:
         try:
-            rt = runtimes.find(paths, language) if runtimes.canonical(language) != "python" else None
+            rt = runtimes.find(paths, language, code) if runtimes.canonical(language) != "python" else None
         except runtimes.LanguageError as e:
             out(f"refused: {e}")
             return NO_RUNTIME
         if rt is not None:
             return _run_foreign(paths, get_authority, rt, code, timeout, out)
         have = ", ".join(runtimes.available(paths))
-        out(f"understood as {language} code, but there is no sandboxed {language} runtime here "
+        shown = runtimes.canonical(language, code) if language == "rust/go" else language
+        out(f"understood as {shown} code, but there is no sandboxed {shown} runtime here "
             f"(available: {have}; see 'kos runtimes') - nothing was run.")
         return NO_RUNTIME
     label = code if len(code) <= 40 else code[:37] + "..."
@@ -173,33 +182,16 @@ def _text(raw: bytes) -> str:
     return "\n".join(escape_text(line, 2000) for line in text.split("\n"))
 
 
-def _run_foreign(paths: Paths, get_authority: Callable[[], Authority], rt: runtimes.Runtime,
-                 code: str, timeout: int, out: Callable[[str], None]) -> int:
-    """Run one line in another language: its trusted interpreter, directly, in the sandbox.
-    Same order as Python: scan (done by the caller), then the password, then launch."""
-    try:
-        argv = rt.argv(code)
-    except runtimes.LanguageError as e:
-        out(f"refused: {e}")
-        return NO_RUNTIME
-    label = code if len(code) <= 40 else code[:37] + "..."
-    with get_authority().authorize("code.run", f"{rt.name}: {label}") as _grant:
-        pass
-    paths.ensure()
-    cache_dir = cache.alloc(paths, "codeline")
-    policy = SandboxPolicy(weak=os.environ.get("KOS_DEV_WEAK_SANDBOX") == "1")
-    policy.read_paths = sorted({*policy.read_paths, *rt.read_paths})
-    policy.rw_dirs = [*policy.rw_dirs, str(cache_dir)]
-    env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": str(cache_dir), "TMPDIR": str(cache_dir),
-           **dict(rt.env)}
+def _confined(argv: list[str], exe: str, env: dict, cache_dir: Path, policy: SandboxPolicy, timeout: int,
+              out: Callable[[str], None]) -> tuple[Optional[int], bytes]:
+    """Run one program under ``policy`` in ``cache_dir``: (status or None if it ended by itself, its output)."""
     reader, writer = os.pipe()
     try:
         proc = subprocess.Popen(
-            argv, executable=rt.exe, env=env, stdin=subprocess.DEVNULL, stdout=writer, stderr=writer,
+            argv, executable=exe, env=env, stdin=subprocess.DEVNULL, stdout=writer, stderr=writer,
             cwd=str(cache_dir), start_new_session=True, close_fds=True, preexec_fn=policy.preexec())
     except BaseException:
         os.close(reader)
-        cache.wipe(cache_dir)
         raise
     finally:
         os.close(writer)
@@ -231,8 +223,59 @@ def _run_foreign(paths: Paths, get_authority: Callable[[], Authority], rt: runti
             pass
         proc.wait()
         os.close(reader)
+    return (proc.returncode if status is None else status), bytes(buf)
+
+
+def _run_foreign(paths: Paths, get_authority: Callable[[], Authority], rt: runtimes.Runtime,
+                 code: str, timeout: int, out: Callable[[str], None]) -> int:
+    """Run one line in another language: its trusted interpreter, directly, in the sandbox.
+    Same order as Python: scan (done by the caller), then the password, then launch.
+    A built row (C, C++, Go, Rust, PHP) writes the wrapped line to main.EXT, builds it, then runs it."""
+    if "\x00" in code:
+        out("refused: code cannot contain a NUL byte")
+        return NO_RUNTIME
+    try:
+        steps = rt.steps() if rt.built else [rt.argv(code)]
+    except runtimes.LanguageError as e:
+        out(f"refused: {e}")
+        return NO_RUNTIME
+    label = code if len(code) <= 40 else code[:37] + "..."
+    verb = "build and run" if rt.built and rt.build else "run"
+    with get_authority().authorize("code.run", f"{rt.name} ({verb}): {label}" if rt.built else f"{rt.name}: {label}") as _grant:
+        pass
+    paths.ensure()
+    cache_dir = cache.alloc_exec(paths, "codeline") if rt.built else cache.alloc(paths, "codeline")
+    try:
+        def policy_for(memory: int) -> SandboxPolicy:
+            p = SandboxPolicy(weak=os.environ.get("KOS_DEV_WEAK_SANDBOX") == "1")
+            p.read_paths = sorted({*p.read_paths, *rt.read_paths})
+            if rt.built:
+                p.exec_dirs = [str(cache_dir)]
+            else:
+                p.rw_dirs = [*p.rw_dirs, str(cache_dir)]
+            p.max_memory = memory
+            return p
+        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": str(cache_dir), "TMPDIR": str(cache_dir),
+               **(rt.environment(str(cache_dir)) if rt.built else dict(rt.env))}
+        if rt.built:
+            env["PATH"] = os.path.dirname(rt.exe) + ":" + env["PATH"]      # the compiler finds its own helpers
+            cache_dir.joinpath(f"main.{rt.ext}").write_text(runtimes.wrap(rt.name, code))
+            if rt.build:
+                status, raw = _confined(steps[0], rt.exe, env, cache_dir, policy_for(BUILD_MEMORY), BUILD_LIMIT, out)
+                if status != 0:
+                    text = _text(raw).rstrip("\n")
+                    if text:
+                        out(text)
+                    if status not in (TIMED_OUT, OUTPUT_LIMIT):
+                        out(f"build failed (exit {status}); nothing was run")
+                    return BUILD_FAILED if status not in (TIMED_OUT, OUTPUT_LIMIT) else status
+                steps = steps[1:]
+        argv = steps[0]
+        exe = rt.exe if argv[0] == rt.exe else str(cache_dir.joinpath(argv[0]))
+        status, raw = _confined(argv, exe, env, cache_dir, policy_for(SandboxPolicy.max_memory), timeout, out)
+    finally:
         cache.wipe(cache_dir)
-    text = _text(bytes(buf)).rstrip("\n")
+    text = _text(raw).rstrip("\n")
     if text:
         out(text)
-    return proc.returncode if status is None else status
+    return status

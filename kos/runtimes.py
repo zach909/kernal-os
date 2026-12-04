@@ -21,6 +21,13 @@ Three rules keep a row from becoming a hole:
 
 Python is not in this table: it runs through the fast path in ``coderun.py``
 (the host interpreter in isolated mode, as a one-shot app).
+
+Some rows are *built*, not handed a ``-e`` line: C, C++, Go, Rust and PHP. For those the
+line is wrapped into a whole program (``wrap``), the OS writes it to ``main.EXT`` in the
+line's private scratch directory, and the row's ``build`` step (the compiler, under the
+same sandbox) and ``run`` step are run there. The row is still data: a file extension, the
+compiler's fixed arguments and how to run what it made. Code never becomes an argument of
+the compiler, only the contents of that one file.
 """
 
 from __future__ import annotations
@@ -60,6 +67,17 @@ class Spec:
     args: tuple[str, ...] = DEFAULT_ARGS
     aliases: tuple[str, ...] = ()
     env: tuple[tuple[str, str], ...] = ()
+    ext: str = ""                         # built rows: the source file is main.EXT
+    build: tuple[str, ...] = ()           # built rows: arguments of the compile step (none: run only)
+    run: tuple[str, ...] = ()             # built rows: the program to run; "{exe}" is the row's own program
+
+
+SCRATCH_SLOT = "{scratch}"
+# Launchers that pick a program by the name they were called as (rustup's rustc shim). The trust
+# check resolves links, so the launcher would run as itself; it is treated as "not installed".
+MULTICALL = frozenset({"rustup"})
+_GO_ENV = (("GOCACHE", SCRATCH_SLOT + "/gocache"), ("GOPATH", SCRATCH_SLOT + "/gopath"), ("GOFLAGS", "-buildvcs=false"),
+           ("GOTOOLCHAIN", "local"), ("GOPROXY", "off"), ("GO111MODULE", "off"), ("CGO_ENABLED", "0"))
 
 
 # Built-in languages. To support another interpreter that takes code with a flag,
@@ -73,6 +91,14 @@ BUILTIN: dict[str, Spec] = {s.name: s for s in (
          args=("--disable=gems,error_highlight,did_you_mean,syntax_suggest", "-e", CODE_SLOT)),
     Spec("perl", ("perl",), aliases=("pl",)),
     Spec("lua", ("lua", "lua5.4", "lua5.3", "luajit")),
+    # Built, not interpreted (see the module text): the compiler only ever sees main.EXT.
+    Spec("c", ("gcc", "cc", "clang"), ext="c", build=("-O1", "-w", "-o", "main", "main.c", "-lm"), run=("./main",)),
+    Spec("c++", ("g++", "clang++", "c++"), aliases=("cpp", "cxx"), ext="cpp",
+         build=("-O1", "-w", "-std=c++17", "-o", "main", "main.cpp"), run=("./main",)),
+    Spec("go", ("go",), aliases=("golang",), ext="go", build=("build", "-o", "main", "main.go"), run=("./main",),
+         env=_GO_ENV),
+    Spec("rust", ("rustc",), aliases=("rs",), ext="rs", build=("-O", "-o", "main", "main.rs"), run=("./main",)),
+    Spec("php", ("php",), ext="php", run=("{exe}", "main.php")),
 )}
 
 _ALIASES = {a: s.name for s in BUILTIN.values() for a in (s.name, *s.aliases)}
@@ -88,19 +114,73 @@ class Runtime:
     env: tuple[tuple[str, str], ...] = ()
     custom: bool = False
     sha256: str = field(default="", repr=False)
+    ext: str = ""
+    build: tuple[str, ...] = ()
+    run: tuple[str, ...] = ()
+
+    @property
+    def built(self) -> bool:
+        """True for a row whose line is written to a file and built (C, C++, Go, Rust, PHP)."""
+        return bool(self.ext)
 
     def argv(self, code: str) -> list[str]:
         if "\x00" in code:
             raise LanguageError("code cannot contain a NUL byte")
+        if self.built:
+            raise LanguageError(f"{self.name} lines are built from a file, not passed as an argument")
         return [self.exe, *(code if a == CODE_SLOT else a for a in self.args)]
 
+    def steps(self) -> list[list[str]]:
+        """Built rows: the compile step (if any), then the run step. Fixed argument lists only."""
+        out = [[self.exe, *self.build]] if self.build else []
+        out.append([self.exe if a == "{exe}" else a for a in self.run])
+        return out
 
-def canonical(language: str) -> str:
-    """The table name for what the line shell or the user called the language."""
+    def environment(self, scratch: str) -> dict[str, str]:
+        return {k: v.replace(SCRATCH_SLOT, scratch) for k, v in self.env}
+
+
+def canonical(language: str, code: str = "") -> str:
+    """The table name for what the line shell or the user called the language. The line shell
+    cannot tell Rust from Go, or C from C++, by one regular expression: the code decides."""
     lang = (language or "").strip().lower()
     if lang in PYTHON_NAMES:
         return "python"
+    if lang == "rust/go":
+        return "go" if re.search(r"\bfunc\b|\bpackage\s+main\b|\bfmt\.", code) else "rust"
+    if lang == "c" and re.search(r"\bstd::|\bcout\b|<iostream>|\busing\s+namespace\b|\bnullptr\b|\bclass\s+\w+\s*[{:]", code):
+        return "c++"
     return _ALIASES.get(lang, lang)
+
+
+_GO_PACKAGES = ("fmt", "os", "strings", "math", "sort", "time", "strconv", "errors", "bufio", "bytes", "unicode")
+
+
+def wrap(name: str, code: str) -> str:
+    """A line made into a whole program for a built row: ``printf("hi\\n");`` gets ``main`` and the usual
+    includes, ``fmt.Println(1)`` gets ``package main`` and the packages it names. A whole program is kept."""
+    c = code.strip()
+    if name in ("c", "c++"):
+        if re.search(r"\bmain\s*\(", c):
+            return c + "\n"
+        if not c.endswith((";", "}")):
+            c += ";"
+        head = ("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <math.h>\n" if name == "c"
+                else "#include <iostream>\n#include <string>\n#include <vector>\n#include <cmath>\n#include <cstdio>\n"
+                     "using namespace std;\n")
+        return f"{head}int main(void) {{\n{c}\nreturn 0;\n}}\n"
+    if name == "go":
+        if re.search(r"^\s*package\s+\w+", c, re.M):
+            return c + "\n"
+        pkgs = sorted(p for p in _GO_PACKAGES if re.search(rf"\b{p}\.", c))
+        imports = "import (\n" + "".join(f'\t"{p}"\n' for p in pkgs) + ")\n" if pkgs else ""
+        body = c if re.search(r"\bfunc\s+main\s*\(", c) else f"func main() {{\n{c}\n}}"
+        return f"package main\n{imports}{body}\n"
+    if name == "rust":
+        return c + "\n" if re.search(r"\bfn\s+main\s*\(", c) else f"fn main() {{\n{c}\n}}\n"
+    if name == "php":
+        return c + "\n" if c.startswith("<?php") else f"<?php\n{c}\n"
+    return c + "\n"
 
 
 # --------------------------------------------------------------------------
@@ -282,10 +362,10 @@ def _search(candidates: tuple[str, ...], path_env: Optional[str] = None) -> Opti
     return None
 
 
-def find(paths: Paths, language: str) -> Optional[Runtime]:
+def find(paths: Paths, language: str, code: str = "") -> Optional[Runtime]:
     """The runtime for a language, or None if there is none here. Raises
     ``LanguageError`` when you added the language but its program changed or is no longer trusted."""
-    name = canonical(language)
+    name = canonical(language, code)
     custom = load_custom(paths)
     if name in custom:
         row = custom[name]
@@ -298,16 +378,18 @@ def find(paths: Paths, language: str) -> Optional[Runtime]:
     if spec is None:
         return None
     real = _search(spec.candidates)
-    if real is None:
+    if real is None or os.path.basename(real) in MULTICALL:
         return None
-    return Runtime(name, real, spec.args, _read_paths(real), _env_for(spec.env, real))
+    return Runtime(name, real, spec.args, _read_paths(real), _env_for(spec.env, real), ext=spec.ext, build=spec.build,
+                   run=spec.run)
 
 
 def available(paths: Paths) -> list[str]:
     """Names of the languages that would run right now (python first). No program is executed."""
     names = ["python"]
     for name, spec in BUILTIN.items():
-        if _search(spec.candidates):
+        found = _search(spec.candidates)
+        if found and os.path.basename(found) not in MULTICALL:
             names.append(name)
     names += [n for n in sorted(load_custom(paths)) if n not in names]
     return names
@@ -321,7 +403,10 @@ def describe(paths: Paths) -> list[tuple[str, str, str]]:
         if name in custom:
             continue
         found = _search(spec.candidates)
-        rows.append((name, found or "-", "ready" if found else "not installed"))
+        if found and os.path.basename(found) in MULTICALL:
+            rows.append((name, found, "not usable: a launcher shim, not the compiler (install it under /usr or /opt)"))
+            continue
+        rows.append((name, found or "-", ("ready, built" if spec.ext else "ready") if found else "not installed"))
     for name, row in sorted(custom.items()):
         try:
             real = check_trusted(row["exe"])
