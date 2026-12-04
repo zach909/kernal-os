@@ -1,0 +1,13 @@
+{
+  "name": "content-publishing-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Content Publishing Tool - Entries with draft/published status; Build publishes only published ones as static HTML."
+}

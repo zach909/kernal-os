@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "Inspect and repair disks (Disk Utility, Disks, Disk Management, Disk Usage Analyzer)."
+  "description": "Inspect and repair disks."
 }

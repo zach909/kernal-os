@@ -1,0 +1,14 @@
+{
+  "name": "code-review",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:repos"
+  ],
+  "description": "Code Review - Static review of pasted Python (ast only), plus light JS and shell regex checks. Never runs code; no type checking or data-flow analysis."
+}

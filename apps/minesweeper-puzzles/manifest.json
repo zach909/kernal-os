@@ -1,0 +1,13 @@
+{
+  "name": "minesweeper-puzzles",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Minesweeper Puzzles - 9x9 board with 10 mines, a safe first click, flags, and win/loss counts. Turn-based; no timer."
+}

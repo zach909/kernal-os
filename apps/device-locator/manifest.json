@@ -1,0 +1,11 @@
+{
+  "name": "device-locator",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Device Locator - Needs location, a radio and the network, held by the OS. A register of lost items exists (Lost and Found Registry)."
+}

@@ -1,0 +1,13 @@
+{
+  "name": "video-editor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Video Editor - Plans an edit as a timeline and exports an EDL for a real editor. It does not decode or render video."
+}

@@ -768,5 +768,5 @@ ENTRIES = [
     none("Music Streaming", "Needs the network, an audio device and a licensed catalogue. The Music Library keeps a register of your own tracks."),
     none("Audiobook Player", "Needs an audio device. The Book Reader reads text; no app can play sound."),
     none("Live TV Streaming", "Needs the network and a video decoder. The Live TV Guide is a schedule you fill in; it plays nothing."),
-    none("Find My Device", "Needs location, a radio and the network, held by the OS. A register of lost items exists (Lost and Found Registry)."),
+    none("Device Locator", "Needs location, a radio and the network, held by the OS. A register of lost items exists (Lost and Found Registry)."),
 ]

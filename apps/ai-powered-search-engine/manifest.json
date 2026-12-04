@@ -1,0 +1,14 @@
+{
+  "name": "ai-powered-search-engine",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI-Powered Search Engine - BM25 over documents you add; model-written answers when connected."
+}

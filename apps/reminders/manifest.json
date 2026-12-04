@@ -1,0 +1,14 @@
+{
+  "name": "reminders",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:tasks"
+  ],
+  "description": "Reminders - Due list (overdue / today / upcoming), repeat rules (daily, weekly, weekdays, monthly), snooze, done and search. No notifications: KOS apps cannot run in the background, so reminders are o"
+}

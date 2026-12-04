@@ -1,0 +1,15 @@
+{
+  "name": "sales-management",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:deals",
+    "uses:invoices"
+  ],
+  "description": "Sales Management - Quotes and orders with discount and tax, pipeline, win rate, average deal size, targets vs actual. No invoicing, payments, e-signature or sending."
+}

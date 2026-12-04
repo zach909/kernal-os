@@ -1,0 +1,13 @@
+{
+  "name": "document-management-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Document Management System - A document register with versions, owners, approval status and review dates; documents themselves are not stored."
+}

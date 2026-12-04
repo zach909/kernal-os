@@ -1,0 +1,15 @@
+{
+  "name": "procurement",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:inventory",
+    "uses:employees"
+  ],
+  "description": "Procurement - Suppliers, requests, purchase orders (one item per order), receipts, supplier invoices, status lifecycle and a three-way match report, plus reorder suggestions from Inventory. No approva"
+}

@@ -1,0 +1,13 @@
+{
+  "name": "chess",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Chess - Full rules: castling, en passant, promotion, check, mate, stalemate, fifty-move, threefold repetition, FEN, undo. Text board, no graphics. The computer uses alpha-beta to depth 1-3 with a node"
+}

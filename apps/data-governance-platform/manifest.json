@@ -1,0 +1,13 @@
+{
+  "name": "data-governance-platform",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Data Governance Platform - A register of data assets with owners, classification and quality scores. It does not scan systems or enforce policy."
+}

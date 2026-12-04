@@ -1,0 +1,13 @@
+{
+  "name": "neural-data-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Neural Data Manager - Register of recording sessions: subject pseudonym only (never real names), consent yes/no/date, device, rate, channels, duration, tags, storage location, retention expiry, notes;"
+}

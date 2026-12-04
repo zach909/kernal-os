@@ -1,0 +1,15 @@
+{
+  "name": "support-desk",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:contacts",
+    "uses:employees"
+  ],
+  "description": "Support Desk - Tickets, priorities, status workflow, SLA breaches, aging and agent load. Does not receive email or chat, or answer customers; single user."
+}

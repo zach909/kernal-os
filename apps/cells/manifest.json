@@ -1,0 +1,14 @@
+{
+  "name": "cells",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:cells"
+  ],
+  "description": "Kernel Cells - List, start and stop cells: separate Linux kernels on their own cores. Needs KVM. Replaces `kos cell`."
+}

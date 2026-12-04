@@ -1,0 +1,11 @@
+{
+  "name": "text-to-speech-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Text-to-Speech Tool - Needs a speech synthesizer and an audio device; apps get no audio output."
+}

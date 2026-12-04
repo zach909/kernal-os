@@ -1,0 +1,13 @@
+{
+  "name": "electronic-discovery-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Electronic Discovery Tool - Ranked search across documents you load, with legal-hold marking and a hold report. It does not collect from mailboxes or systems."
+}

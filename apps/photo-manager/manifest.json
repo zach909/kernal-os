@@ -1,0 +1,13 @@
+{
+  "name": "photo-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Photo Manager - A catalogue of photo metadata. It does not store or display pictures."
+}

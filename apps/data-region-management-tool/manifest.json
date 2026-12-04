@@ -1,0 +1,13 @@
+{
+  "name": "data-region-management-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Data Region Management Tool - Flags datasets stored outside their allowed regions; it does not move data."
+}

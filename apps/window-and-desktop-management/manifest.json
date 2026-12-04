@@ -1,0 +1,11 @@
+{
+  "name": "window-and-desktop-management",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Window and Desktop Management - Not an app: there is no window manager. `kos boot desktop` runs the taskbar and App Library, which are themselves apps that ask the OS to open, close or focus apps."
+}

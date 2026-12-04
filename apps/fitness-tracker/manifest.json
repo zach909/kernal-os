@@ -1,0 +1,14 @@
+{
+  "name": "fitness-tracker",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:health"
+  ],
+  "description": "Fitness Tracker - Manual activity and sleep logs, goals with progress, weekly totals and streak. Connected health devices and wearables are NOT supported (no device access); no heart-rate or step impo"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "ai-meeting-assistant",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Meeting Assistant - Offline: pulls action items, decisions and questions out of notes; transcript\u2192SRT. It does not listen to meetings."
+}

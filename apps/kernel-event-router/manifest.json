@@ -1,0 +1,11 @@
+{
+  "name": "kernel-event-router",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Kernel Event Router - Not an app: the OS has no event bus and sandboxed apps cannot observe or change the system. Rule Router reacts only to events you fire inside it."
+}

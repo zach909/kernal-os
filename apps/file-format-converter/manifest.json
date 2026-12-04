@@ -1,0 +1,13 @@
+{
+  "name": "file-format-converter",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "File Format Converter - Converts text and small images only: CSV, TSV, JSON, JSON lines, a simple XML table, Markdown to HTML (escaped, no raw HTML), base64, hex, PPM(P3 text) and PNG(base64). Not aud"
+}

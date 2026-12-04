@@ -1,0 +1,11 @@
+{
+  "name": "python-notebooks",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Python Notebooks - Would run code a user typed. Apps may not eval, exec or compile user text (kos-rules). The Script Editor edits scripts; it does not run them in an app."
+}

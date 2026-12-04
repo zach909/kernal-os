@@ -1,0 +1,11 @@
+{
+  "name": "spatial-tracking-and-calibration",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Spatial Tracking and Calibration - Needs motion, position or depth sensors and calibration of real devices. Apps never open devices and the command protocol carries only text and pixels. Nothing cover"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "screen-capture-and-recording",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Screen Capture and Recording - Apps cannot read the screen or other apps by design; capture would break the security model. Screen Capture Tool is also not built, and nothing else covers recording."
+}

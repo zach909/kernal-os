@@ -1,0 +1,13 @@
+{
+  "name": "knowledge-management-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Knowledge Management System - Notes with tags, [[links]] and backlinks, plus ranked search."
+}

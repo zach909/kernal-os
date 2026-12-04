@@ -1,0 +1,13 @@
+{
+  "name": "mahjong-solitaire",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Mahjong Solitaire - Tile matching on a flat 4x9 board: a tile is free when a side is open, and every deal is solvable. No stacked layers and no tile artwork; letters stand for tiles."
+}

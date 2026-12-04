@@ -1,0 +1,13 @@
+{
+  "name": "compliance-management-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Compliance Management System - Control register with status, evidence links, review dates and coverage per framework. It does not collect evidence or audit systems."
+}

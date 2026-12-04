@@ -1,0 +1,13 @@
+{
+  "name": "app-release-tracker",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "App Release Tracker - Versions, tracks and review status for your apps. It publishes nothing to any store."
+}

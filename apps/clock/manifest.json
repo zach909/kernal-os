@@ -1,0 +1,13 @@
+{
+  "name": "clock",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Clock - Alarms, stopwatch with laps, countdown timers and a world clock, stored as timestamps so they stay correct between key presses and restarts. KOS apps have no background tasks and no audio: not"
+}

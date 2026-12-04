@@ -1,0 +1,14 @@
+{
+  "name": "book-reader",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:decks"
+  ],
+  "description": "Book Reader - Reads plain text and Markdown books you type or paste into the vault (no EPUB, PDF or file import): paged reading, chapters from # headings, bookmarks, progress, find, highlights with no"
+}

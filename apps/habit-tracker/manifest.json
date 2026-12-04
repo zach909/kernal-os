@@ -1,0 +1,13 @@
+{
+  "name": "habit-tracker",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Habit Tracker - Habits with daily check-off (today or yesterday), current and longest streak, 7-day completion percentage and a bar summary."
+}

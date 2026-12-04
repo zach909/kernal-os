@@ -1,0 +1,13 @@
+{
+  "name": "add-on-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Add-On Manager - An add-on register: versions, permissions, enabled state. It does not install add-ons."
+}

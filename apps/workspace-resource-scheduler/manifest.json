@@ -1,0 +1,11 @@
+{
+  "name": "workspace-resource-scheduler",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Workspace Resource Scheduler - Not built: the OS does not schedule CPU or memory per workspace. Each app gets fixed limits from the sandbox (1 GiB memory, 64 MiB per file); apps cannot set priorities."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "structured-terminal-pipelines",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Structured Terminal Pipelines - Not built: `kos line` runs one command per line with no pipes, and command output is text. The app-to-OS channel is already JSON lines, but nothing chains commands as o"
+}

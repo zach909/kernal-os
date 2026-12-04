@@ -1,0 +1,13 @@
+{
+  "name": "tag-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Tag Manager - A register of tracking tags with duplicate detection. It cannot inject or fire tags on any site."
+}

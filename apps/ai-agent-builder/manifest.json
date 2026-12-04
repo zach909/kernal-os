@@ -1,0 +1,14 @@
+{
+  "name": "ai-agent-builder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Agent Builder - Agents are deterministic step pipelines (summarize, extract, redact, tables, recall, ask-a-model, save). Not autonomous: they run when you run them."
+}

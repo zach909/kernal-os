@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "Show running programs and their load (Activity Monitor, Task Manager, System Monitor, Resource Monitor)."
+  "description": "Show running programs and their load."
 }

@@ -1,0 +1,13 @@
+{
+  "name": "sound-synthesizer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Sound Synthesizer - Oscillators, noise, ADSR and tremolo mixed to a short mono WAV (max 10 s, 4-22 kHz, size capped). No filters or keyboard, and it cannot play the result: KOS has no audio device."
+}

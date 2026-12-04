@@ -1,0 +1,13 @@
+{
+  "name": "time-tracking-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Time Tracking Tool - Manual time entries with billable value; no running timer (KOS has no background clock)."
+}

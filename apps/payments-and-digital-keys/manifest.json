@@ -1,0 +1,11 @@
+{
+  "name": "payments-and-digital-keys",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Payments and Digital Keys - Storing payment credentials, contactless payment and digital keys need a secure element and encryption KOS does not have (nothing is encrypted yet). KOS will not fake one, "
+}

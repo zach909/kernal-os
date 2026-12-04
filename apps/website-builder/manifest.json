@@ -1,0 +1,13 @@
+{
+  "name": "website-builder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Website Builder - Markdown pages to a linked static site (HTML written to the vault). It does not host it."
+}

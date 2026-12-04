@@ -1,0 +1,13 @@
+{
+  "name": "meeting-recording-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Meeting Recording Tool - A register of meeting recordings (consent, transcript status, retention). It does not record audio."
+}

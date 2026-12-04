@@ -1,0 +1,14 @@
+{
+  "name": "ai-spreadsheet-assistant",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Spreadsheet Assistant - Offline: describe a calculation, get the formula; column statistics and charts. Open-ended analysis needs a model."
+}

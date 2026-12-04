@@ -1,0 +1,11 @@
+{
+  "name": "screen-capture-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Screen Capture Tool - KOS apps cannot read the screen or other apps by design; a capture tool would break the security model."
+}

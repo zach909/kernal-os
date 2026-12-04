@@ -1,0 +1,11 @@
+{
+  "name": "universal-data-bus",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Universal Data Bus - Not built: apps cannot pass rich objects to each other. They share records only through shared folders the owner grants (`kos grant`, `kos spaces`); there is no common clipboard o"
+}

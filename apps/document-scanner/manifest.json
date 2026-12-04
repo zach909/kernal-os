@@ -1,0 +1,11 @@
+{
+  "name": "document-scanner",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Document Scanner - Needs a camera/scanner device and image recognition; apps get no such device."
+}

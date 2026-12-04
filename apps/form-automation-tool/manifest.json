@@ -1,0 +1,13 @@
+{
+  "name": "form-automation-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Form Automation Tool - Routes form submissions (a table) by rules, e.g. by amount."
+}

@@ -1,0 +1,15 @@
+{
+  "name": "map-tools",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "uses:places"
+  ],
+  "description": "Map Tools - Coordinate conversion, great-circle distance/bearing/midpoint/destination, bounding box, polygon area, GeoJSON check and a plain plot, all on coordinates you type. No map tiles, GPS, traff"
+}

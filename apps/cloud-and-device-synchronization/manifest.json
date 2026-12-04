@@ -1,0 +1,11 @@
+{
+  "name": "cloud-and-device-synchronization",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Cloud and Device Synchronization - Needs a network, a remote service and other machines; every connection is blocked by default, a firewall rule must allow each address first and nothing is encrypted "
+}

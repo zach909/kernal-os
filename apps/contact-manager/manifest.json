@@ -1,0 +1,14 @@
+{
+  "name": "contact-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:contacts"
+  ],
+  "description": "Contact Manager - Creates the shared folder `contacts`; the Email Client and Appointment Scheduler can look people up in it once you grant them access."
+}

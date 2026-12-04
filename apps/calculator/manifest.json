@@ -1,0 +1,13 @@
+{
+  "name": "calculator",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Calculator - Scientific, exact-fraction and programmer (8/16/32/64-bit) modes with a safe parser."
+}

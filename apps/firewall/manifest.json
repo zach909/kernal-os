@@ -1,0 +1,14 @@
+{
+  "name": "firewall",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:firewall"
+  ],
+  "description": "Firewall Management - Rules that let one app make one kind of connection to one typed-out address and port; everything else is blocked by the KOS kernel. The OS's own connections and connections from "
+}

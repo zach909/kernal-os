@@ -1,0 +1,11 @@
+{
+  "name": "earth-timelapse",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Earth Timelapse - Needs years of satellite images from a server and video rendering. The Animation Maker draws your own frames."
+}

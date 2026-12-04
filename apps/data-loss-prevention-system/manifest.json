@@ -1,0 +1,13 @@
+{
+  "name": "data-loss-prevention-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Data Loss Prevention System - Finds and redacts card numbers (Luhn-checked), IBANs, SSNs, keys, tokens, private keys in text you paste. It does not watch other apps or networks."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "music-streaming",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Music Streaming - Needs the network, an audio device and a licensed catalogue. The Music Library keeps a register of your own tracks."
+}

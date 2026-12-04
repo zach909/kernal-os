@@ -1,0 +1,13 @@
+{
+  "name": "app-ad-revenue",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "App Ad Revenue - Requests, impressions and revenue you copy in, with exact fill rate and eCPM. It reads no ad network."
+}

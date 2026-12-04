@@ -1,0 +1,13 @@
+{
+  "name": "kids-video-lists",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Kids Video Lists - An approved list of videos by minimum age. It plays no video and filters nothing on any site."
+}

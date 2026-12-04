@@ -1,0 +1,14 @@
+{
+  "name": "build-planner",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:repos"
+  ],
+  "description": "Build Planner - Order, parallel waves, cycles, critical path and rebuild impact for Makefile-like rules. It plans; it never runs a build."
+}

@@ -1,0 +1,14 @@
+{
+  "name": "email-server",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "Email Server - The mail system without sockets: mailboxes, aliases, routing rules, quotas, bounces, relay queue, mbox export. It does not listen on SMTP/IMAP ports (KOS apps cannot), and does not exch"
+}

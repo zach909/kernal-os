@@ -1,0 +1,14 @@
+{
+  "name": "health-records",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:health"
+  ],
+  "description": "Health Records - Manual-entry records: profile, allergies, conditions, measurements with editable ranges and flags, BMI, medications, adherence log, emergency card. No devices, labs or cloud sync, no "
+}

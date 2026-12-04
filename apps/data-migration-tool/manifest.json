@@ -1,0 +1,13 @@
+{
+  "name": "data-migration-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Data Migration Tool - Profile and transform a table (rename, convert, filter, dedupe) before loading elsewhere. No connectors."
+}

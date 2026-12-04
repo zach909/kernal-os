@@ -1,0 +1,13 @@
+{
+  "name": "ai-powered-recommendation-system",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "AI-Powered Recommendation System - Item-based collaborative filtering over a ratings table you provide. Real algorithm, small data."
+}

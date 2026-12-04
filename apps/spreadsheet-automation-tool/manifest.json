@@ -1,0 +1,13 @@
+{
+  "name": "spreadsheet-automation-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Spreadsheet Automation Tool - Repeatable table clean-up pipelines (dedupe, computed columns, sort)."
+}

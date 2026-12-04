@@ -1,0 +1,13 @@
+{
+  "name": "live-tv-guide",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Live TV Guide - A programme guide you fill in, with overlap checks for what you want to record. It streams and records nothing."
+}

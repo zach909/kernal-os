@@ -1,0 +1,14 @@
+{
+  "name": "activity",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:activity"
+  ],
+  "description": "Process and Resource Monitor - One feed of the apps KOS has open and the recent password decisions. Replaces `kos activity`. It sees only what KOS started, not other processes, and shows no CPU or mem"
+}

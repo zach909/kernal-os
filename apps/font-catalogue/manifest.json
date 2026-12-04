@@ -1,0 +1,13 @@
+{
+  "name": "font-catalogue",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Font Catalogue - A register of fonts with style and licence, flagging missing licences. It holds no font files and renders no specimen."
+}

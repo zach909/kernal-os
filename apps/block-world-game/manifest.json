@@ -1,0 +1,11 @@
+{
+  "name": "block-world-game",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Block World Game - Needs a 3D engine and real-time play. KOS apps are turn-based; no 3D renderer exists."
+}

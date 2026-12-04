@@ -1,0 +1,11 @@
+{
+  "name": "speech-recognition-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Speech Recognition Tool - Needs a microphone and a speech model; apps get no audio device."
+}

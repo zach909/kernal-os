@@ -1,0 +1,13 @@
+{
+  "name": "script-editor",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "edit a Python script and check its syntax. It never runs the script"
+}

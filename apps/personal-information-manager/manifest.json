@@ -1,0 +1,16 @@
+{
+  "name": "personal-information-manager",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "uses:calendar",
+    "uses:tasks",
+    "uses:contacts"
+  ],
+  "description": "Personal Information Manager - Read-only agenda over the calendar, tasks and contacts folders you have granted it (empty and explained if not), plus its own quick notes. Edit calendar, tasks and conta"
+}

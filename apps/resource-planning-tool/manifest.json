@@ -1,0 +1,13 @@
+{
+  "name": "resource-planning-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Resource Planning Tool"
+}

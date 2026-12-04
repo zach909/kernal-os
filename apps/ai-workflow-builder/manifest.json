@@ -1,0 +1,14 @@
+{
+  "name": "ai-workflow-builder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI Workflow Builder - Flows with an 'ask the model' step (needs a connected model; skipped otherwise)."
+}

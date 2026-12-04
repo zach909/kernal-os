@@ -1,0 +1,11 @@
+{
+  "name": "voice-and-speech",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Voice and Speech - Needs a microphone, speakers and a speech model; apps get no audio device. Speech Recognition Tool and Text-to-Speech Tool are not built either, so nothing covers it today."
+}

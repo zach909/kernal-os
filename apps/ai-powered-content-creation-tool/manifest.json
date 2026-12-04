@@ -1,0 +1,14 @@
+{
+  "name": "ai-powered-content-creation-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "network"
+  ],
+  "description": "AI-Powered Content Creation Tool - Offline: outline\u2192slides, writing checks. Drafting needs a connected model."
+}

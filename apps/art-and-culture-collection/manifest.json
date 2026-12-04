@@ -1,0 +1,13 @@
+{
+  "name": "art-and-culture-collection",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Art and Culture Collection - A register of works, artists and museums you want to remember. It holds no images and does not browse any museum's collection."
+}

@@ -1,0 +1,17 @@
+{
+  "name": "erp",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:invoices",
+    "owns:inventory",
+    "owns:employees",
+    "uses:contacts"
+  ],
+  "description": "ERP - A hub that opens the five apps with separate storage prefixes plus a read-only summary. Single user; the only cross-module posting is Accounting's confirmed 'post suggested entries' from invoice"
+}

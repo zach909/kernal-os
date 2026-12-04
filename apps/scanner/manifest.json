@@ -1,0 +1,14 @@
+{
+  "name": "scanner",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:scan"
+  ],
+  "description": "Scanner - Scans one file or zip for known-bad patterns. Replaces `kos scan file`. Watching a folder is still `kos scan watch`."
+}

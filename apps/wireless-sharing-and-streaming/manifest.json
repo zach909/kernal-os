@@ -1,0 +1,11 @@
+{
+  "name": "wireless-sharing-and-streaming",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [],
+  "description": "Wireless Sharing and Streaming - Needs radio hardware (Wi-Fi, Bluetooth), a network and other devices. Apps never open devices and every connection is blocked by default. Nothing covers it today."
+}

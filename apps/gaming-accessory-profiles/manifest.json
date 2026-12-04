@@ -1,0 +1,13 @@
+{
+  "name": "gaming-accessory-profiles",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Gaming Accessory Profiles - Notes of the key bindings you want per accessory and game. It cannot configure any device: apps get no device access."
+}

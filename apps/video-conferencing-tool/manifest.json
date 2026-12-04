@@ -1,0 +1,13 @@
+{
+  "name": "video-conferencing-tool",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "description": "Video Conferencing Tool - Control plane only: scheduling, roster, agenda, notes. KOS apps cannot carry audio or video, so there is no call."
+}

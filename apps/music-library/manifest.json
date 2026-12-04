@@ -1,0 +1,14 @@
+{
+  "name": "music-library",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "owns:music"
+  ],
+  "description": "Music Library - A register of tracks, albums, artists, ratings and playlists with totals and M3U export. It only lists your music: it cannot play it, scan files or fetch artwork (no audio device, no n"
+}
