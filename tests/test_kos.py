@@ -1301,7 +1301,7 @@ class TestControlEndToEnd(Env):
         registry = Registry(self.paths)
         inst_id = registry.new_id("hello")
         inst = Instance(id=inst_id, name="hello", mode="cmd", broker_pid=0,
-                        sock_path=str(self.paths.state / "instances" / f"{inst_id}.sock"),
+                        sock_path=str(AppDirs(self.paths, "hello").ensure().run / f"{inst_id}.sock"),
                         log_path=str(self.paths.logs / f"{inst_id}.log"), started=0)
         spawn(inst, app, "cmd", SandboxPolicy(), registry, Path(inst.log_path))
         deadline = __import__("time").monotonic() + 5
@@ -1348,7 +1348,7 @@ class TestControlEndToEnd(Env):
         registry = Registry(self.paths)
         inst_id = registry.new_id("hello")
         inst = Instance(id=inst_id, name="hello", mode="cmd", broker_pid=0,
-                        sock_path=str(self.paths.state / "instances" / f"{inst_id}.sock"),
+                        sock_path=str(AppDirs(self.paths, "hello").ensure().run / f"{inst_id}.sock"),
                         log_path=str(self.paths.logs / f"{inst_id}.log"), started=0)
         spawn(inst, app, "cmd", SandboxPolicy(), registry, Path(inst.log_path))
         deadline = __import__("time").monotonic() + 5
@@ -1577,7 +1577,7 @@ class TestAutonomy(Env):
         registry = Registry(self.paths)
         inst_id = registry.new_id("hello")
         inst = Instance(id=inst_id, name="hello", mode="cmd", broker_pid=0,
-                        sock_path=str(self.paths.state / "instances" / f"{inst_id}.sock"),
+                        sock_path=str(AppDirs(self.paths, "hello").ensure().run / f"{inst_id}.sock"),
                         log_path=str(self.paths.logs / f"{inst_id}.log"), started=0)
         spawn(inst, app, "cmd", SandboxPolicy(), registry, Path(inst.log_path))
         deadline = __import__("time").monotonic() + 5
@@ -1594,10 +1594,10 @@ class TestAutonomy(Env):
         self.assertEqual(code, 0)
         deadline = __import__("time").monotonic() + 5
         while __import__("time").monotonic() < deadline:
-            if not (self.paths.state / "instances" / f"{inst_id}.json").exists():
+            if not registry._file(inst_id).exists():
                 break
             __import__("time").sleep(0.05)
-        self.assertFalse((self.paths.state / "instances" / f"{inst_id}.json").exists())
+        self.assertFalse(registry._file(inst_id).exists())
 
 
 class TestAdmin(Env):
@@ -2388,7 +2388,7 @@ class TestLoginBootsAdminKeyboard(AdminEnv):
         lease = self.paths.state / "admin-lease.json"
         seen = {}
 
-        def fake_shell(console):
+        def fake_shell(console, as_root=False):
             seen["lease_while_shell_runs"] = lease.exists()
             seen["shell"] = kinit.shell_argv()
             return 0

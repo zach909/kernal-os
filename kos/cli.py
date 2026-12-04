@@ -487,7 +487,7 @@ def cmd_close(args, paths: Paths) -> int:
                 except ProcessLookupError:
                     pass
                 for _ in range(20):  # give the broker a moment to shut the app down cleanly
-                    if not os.path.exists(str(paths.state / "instances" / f"{inst.id}.json")):
+                    if not registry._file(inst.id).exists():
                         break
                     _time.sleep(0.1)
             registry.remove(inst.id)
