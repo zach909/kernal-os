@@ -378,6 +378,62 @@ class TestUndoConfirm(Base):
             du.status(m.host())
 
 
+def add_programs(m):
+    m.w("usr/share/applications/org.gnome.Calculator.desktop",
+        "[Desktop Entry]\nType=Application\nName=Calculator\nExec=gnome-calculator\n")
+    m.w("usr/share/applications/firefox-esr.desktop",
+        "[Desktop Entry]\nType=Application\nName=Firefox ESR\nExec=/usr/lib/firefox-esr/firefox-esr %u\n")
+    m.w("usr/share/applications/vendor-gimp.desktop",
+        "[Desktop Entry]\nType=Application\nName=GNU Image Manipulation Program\nExec=gimp-2.10 %U\n")
+    m.w("usr/share/applications/my-tool.desktop", "[Desktop Entry]\nType=Application\nName=My Tool\nExec=my-tool\n")
+    m.w("usr/share/applications/hidden.desktop", "[Desktop Entry]\nName=Helper\nExec=gimp\nNoDisplay=true\n")
+
+
+def fake_packer(ids, out, src):
+    for a in ids:
+        out.joinpath(f"{a}.kapp").write_bytes(b"PK kapp " + a.encode())
+    return list(ids)
+
+
+class TestHitList(Base):
+    def test_check_lists_each_program_and_its_kos_app(self):
+        m = self.machine()
+        add_programs(m)
+        s = du.survey(m.host(), str(m.kernel))
+        self.assertEqual(s.programs, [("Calculator", "calculator"), ("Firefox ESR", "browser"),
+                                      ("GNU Image Manipulation Program", "image-editor"), ("My Tool", None)])
+        out = du.format_survey(s)
+        self.assertIn("Calculator", out)
+        self.assertIn("-> Browser (browser): screen only", out)
+        self.assertIn("My Tool", out)
+        self.assertIn("no KOS app yet", out)
+        self.assertNotIn("Helper", out)
+        self.assertIn("3 of 4 have a KOS app; 2 of those can do the job now", out)
+        self.assertEqual(du.apps_to_stage(s), ["calculator", "image-editor"])
+
+    def test_upgrade_stages_the_apps_and_undo_removes_them(self):
+        m = self.machine()
+        add_programs(m)
+        before = snapshot(m.root)
+        steps = du.upgrade(m.host(), str(m.kernel), src=m.src, packer=fake_packer)
+        self.assertTrue(any("pack the 2 KOS apps" in st for st in steps))
+        staged = sorted(p.name for p in (m.root / du.STAGING).iterdir())
+        self.assertEqual(staged, ["calculator.kapp", "image-editor.kapp"])
+        self.assertEqual(du.load_journal(m.host())["staged"], ["calculator", "image-editor"])
+        self.assertIn("apps waiting to install: calculator, image-editor", du.status(m.host()))
+        du.undo(m.host())
+        self.assertEqual(snapshot(m.root), before)
+
+    def test_the_real_packer_packs_catalog_and_store_apps(self):
+        out = self.td / "packed"
+        made = du.pack_apps(["calculator", "text-editor", "no-such-app"], out)
+        self.assertEqual(made, ["calculator", "text-editor"])
+        import zipfile
+        for a in made:
+            with zipfile.ZipFile(out / f"{a}.kapp") as z:
+                self.assertIn("proof.json", z.namelist())
+
+
 class TestCommand(unittest.TestCase):
     def test_registered(self):
         from kos import cli

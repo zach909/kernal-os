@@ -20,6 +20,9 @@ When it does apply, the upgrade **adds** KOS to Debian's root and never edits a 
 * ``/etc/kos``, ``/var/lib/kos`` and ``/home/owner`` are created for user id 1000. Your Debian files
   stay where they are; under KOS the owner runs as the same user id, so they are still readable;
 * if no user has id 1000, an ``owner`` line is added to /etc/passwd and /etc/group (undo takes it out);
+* the KOS apps that take over from the Debian programs in its menus (the hit list, kos/debapps.py,
+  shown by ``check``) are packed into ``/home/owner/kos-staging/apps``. They are **not installed**:
+  installing needs the KOS password, which is chosen at the first KOS boot (``kos install`` that folder);
 * the KOS kernel plus the pre-boot environment are built into one UEFI image (``ukify``), written to
   the EFI partition at ``EFI/KOS/kos.efi`` and given a firmware boot entry, set as **BootNext only**:
   the next boot is KOS, every boot after that is Debian again until ``confirm``. A KOS boot that
@@ -153,6 +156,7 @@ class Survey:
     esp_part: str = ""
     owner: tuple[str, str] | None = None     # (name, home) of uid 1000 on Debian
     tools: dict[str, str] = field(default_factory=dict)
+    programs: list[tuple[str, str | None]] = field(default_factory=list)   # (Debian name, KOS app id or None)
 
     def add(self, name, status, detail, fix=""):
         self.findings.append(Finding(name, status, detail, fix))
@@ -370,6 +374,7 @@ def survey(host: Host, kernel: str | None = None) -> Survey:
     if sysd.is_dir():
         for wants in sysd.glob("*.wants"):
             units.update(p.name for p in wants.iterdir())
+    s.programs = hit_list(host)
     pkgs = (host.read("var/lib/dpkg/status", 64 << 20) or "").count("Status: install ok installed")
     s.add("Debian programs", "warn",
           f"{pkgs} packages and {len(units)} services stay on disk for Debian; under KOS no service starts "
@@ -384,6 +389,48 @@ def survey(host: Host, kernel: str | None = None) -> Survey:
     return s
 
 
+MAX_PROGRAMS = 500
+
+
+def hit_list(host: Host) -> list[tuple[str, str | None]]:
+    """Every program Debian shows in its menus, and the KOS app that takes over from it (kos/debapps.py)."""
+    from . import debapps
+    seen: dict[str, tuple[str, str | None]] = {}
+    for folder in ("usr/share/applications", "usr/local/share/applications"):
+        d = host.path(folder)
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.desktop"))[:MAX_PROGRAMS]:
+            if f.is_symlink() or not f.is_file():
+                continue
+            entry = debapps.read_desktop(host.read(f"{folder}/{f.name}", 64 << 10) or "")
+            if entry is None:
+                continue
+            key = entry["name"].lower()
+            if key not in seen:
+                seen[key] = (entry["name"], debapps.lookup(f.name[:-len(".desktop")], entry["exe"]))
+    return sorted(seen.values(), key=lambda x: x[0].lower())
+
+
+def format_hit_list(s: Survey) -> str:
+    from .debapps import APPS, SCOPE_TEXT
+    if not s.programs:
+        return ""
+    lines = [f"Your Debian programs and what replaces them on KOS ({len(s.programs)}):"]
+    width = min(max(len(n) for n, _ in s.programs), 32)
+    for name, app in s.programs:
+        if app:
+            title, scope = APPS[app]
+            lines.append(f"  {name[:width]:<{width}}  -> {title} ({app}): {SCOPE_TEXT[scope]}")
+        else:
+            lines.append(f"  {name[:width]:<{width}}  -> no KOS app yet")
+    covered = sum(1 for _, a in s.programs if a)
+    working = sum(1 for _, a in s.programs if a and APPS[a][1] != "screen")
+    lines.append(f"  {covered} of {len(s.programs)} have a KOS app; {working} of those can do the job now, "
+                 "the rest are screens that say what KOS still needs.")
+    return "\n".join(lines)
+
+
 def format_survey(s: Survey) -> str:
     mark = {"ok": "ok   ", "warn": "note ", "block": "STOP "}
     lines = []
@@ -392,6 +439,9 @@ def format_survey(s: Survey) -> str:
         if f.fix and f.status != "ok":
             lines.append(f"      -> {f.fix}")
     lines.append("")
+    hits = format_hit_list(s)
+    if hits:
+        lines += [hits, ""]
     if s.blocked:
         lines.append(f"This machine cannot be upgraded in place yet: {len(s.blocked)} thing(s) above say STOP.")
     else:
@@ -472,6 +522,8 @@ def plan(s: Survey, kernel: str, signed: bool) -> list[str]:
         "copy KOS to /opt/kos and create /sbin/kos-init",
         f"create /etc/kos, /var/lib/kos and /home/owner for user id {OWNER_UID}"
         + ("" if s.owner else " (and add the 'owner' user)"),
+        f"pack the {len(apps_to_stage(s))} KOS apps that take over from your Debian programs into "
+        f"/{STAGING} (installed after the first KOS boot, with the KOS password)",
         "build the pre-boot environment (boot/mkinitramfs.sh)",
         f"build one UEFI image from {kernel} + the pre-boot + kernel/cmdline.txt (root UUID {s.luks_uuid})"
         + (", signed" if signed else ", NOT signed"),
@@ -480,8 +532,43 @@ def plan(s: Survey, kernel: str, signed: bool) -> list[str]:
     ]
 
 
+STAGING = "home/owner/kos-staging/apps"
+
+
+def apps_to_stage(s: Survey) -> list[str]:
+    """The KOS apps that take over from this machine's Debian programs and can do (part of) the job.
+    Screen-only apps are left out: they would install a screen that does nothing."""
+    from .debapps import APPS
+    return sorted({a for _, a in s.programs if a and APPS[a][1] != "screen"})
+
+
+def pack_apps(app_ids: list[str], out: Path, src: Path = REPO) -> list[str]:
+    """Pack each app into OUT/<id>.kapp, through the proof gate, the same way `bin/suite build` and
+    `kos pack` do. Returns the ids packed. Nothing is installed: that needs the KOS password."""
+    import sys
+    from .kapp import pack
+    out.mkdir(parents=True, exist_ok=True)
+    made = []
+    with tempfile.TemporaryDirectory(prefix="kos-suite-") as td:
+        sys.path.insert(0, str(src))
+        try:
+            from suite.gen import build
+            build(Path(td))
+        finally:
+            sys.path.remove(str(src))
+        for a in app_ids:
+            built = Path(td).joinpath(f"{a}.kapp")
+            if built.is_file():
+                shutil.copyfile(built, out.joinpath(f"{a}.kapp"))
+                made.append(a)
+            elif src.joinpath("apps/store", a, "manifest.json").is_file():
+                pack(src.joinpath("apps/store", a), out.joinpath(f"{a}.kapp"))
+                made.append(a)
+    return made
+
+
 def upgrade(host: Host, kernel: str, sb_key: str | None = None, sb_cert: str | None = None,
-            dry_run: bool = False, src: Path = REPO) -> list[str]:
+            dry_run: bool = False, src: Path = REPO, packer=pack_apps) -> list[str]:
     s = survey(host, kernel)
     if s.blocked:
         raise UpgradeError("cannot upgrade in place:\n" + format_survey(s))
@@ -558,7 +645,23 @@ def upgrade(host: Host, kernel: str, sb_key: str | None = None, sb_cert: str | N
         os.chmod(allow, 0o600)
         added("etc/kos/firmware.allow")
 
-    # 3. the UEFI image
+    # 3. the apps that take over from Debian's programs, packed but not installed
+    wanted = apps_to_stage(s)
+    if wanted:
+        mkdirs(STAGING, 0o700)
+        for d in ("home/owner/kos-staging", STAGING):
+            _chown(host, host.path(d))
+        with tempfile.TemporaryDirectory(prefix="kos-apps-") as td:
+            made = packer(wanted, Path(td), src)
+            for a in made:
+                rel = f"{STAGING}/{a}.kapp"
+                shutil.copyfile(Path(td).joinpath(f"{a}.kapp"), host.path(rel))
+                _chown(host, host.path(rel))
+                added(rel)
+        j["staged"] = made
+        save_journal(host, j)
+
+    # 4. the UEFI image
     with tempfile.TemporaryDirectory(prefix="kos-debian-") as work:
         initrd, cmdline, efi = f"{work}/initramfs.cpio.gz", f"{work}/cmdline", f"{work}/kos.efi"
         _ok(host.run([str(src.joinpath("boot/mkinitramfs.sh")), initrd]), "building the pre-boot environment")
@@ -574,7 +677,7 @@ def upgrade(host: Host, kernel: str, sb_key: str | None = None, sb_cert: str | N
         shutil.copyfile(efi, dest)
         added(dest_rel)
 
-    # 4. the firmware boot entry: BootNext only
+    # 5. the firmware boot entry: BootNext only
     order, before = _efi_entries(host)
     j["boot"] = {"order_before": order}
     save_journal(host, j)
@@ -679,7 +782,8 @@ def status(host: Host) -> str:
     if not j:
         return "No upgrade on this machine. Start with: kos debian check"
     lines = [f"state: {j.get('state')}", f"disk: {j.get('luks_device')} (UUID {j.get('luks_uuid')})",
-             f"boot entry: {j.get('boot', {}).get('entry', 'none')}", "added:"]
+             f"boot entry: {j.get('boot', {}).get('entry', 'none')}",
+             f"apps waiting to install: {', '.join(j.get('staged', [])) or 'none'}", "added:"]
     lines += [f"  {a['path']}" for a in j["added"]]
     lines += [f"  {d}/" for d in j.get("dirs", [])]
     lines += [f"  a line in {x['path']}" for x in j.get("lines", [])]
@@ -718,6 +822,8 @@ def cmd_debian(args, paths=None, host: Host | None = None) -> int:
                 print("\nReboot now. The next boot is KOS: the pre-boot asks for the disk password, then KOS asks "
                       "you to choose the KOS password.\nIf KOS does not start, reboot again: Debian comes back. "
                       "When KOS works, boot Debian once more and run: sudo kos debian confirm")
+                print(f"\nIn KOS, install the apps that replace your Debian programs: kos install /{STAGING} "
+                      "(each asks for the KOS password)")
             return 0
         if args.action == "confirm":
             print(confirm(host))
