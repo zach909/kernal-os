@@ -1,0 +1,20 @@
+{
+  "name": "agent-bridge",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui"
+  ],
+  "permissions": [
+    "storage",
+    "service:activity",
+    "service:audit",
+    "service:files",
+    "service:norestart",
+    "service:packages",
+    "service:security",
+    "service:system"
+  ],
+  "description": "Agent Bridge - An outside AI agent hands over a plan of at most eight read-only steps as a JSON file; you open it here, see every step, and each one runs only after your password in the OS's own promp"
+}

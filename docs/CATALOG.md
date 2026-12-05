@@ -337,7 +337,7 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 
 The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in `pack_os`). Each asks the OS for what it shows or changes through the service layer (`kos/servicespec.py`); the permission it asks for is in the third column, and the password is typed in the OS's own prompt every time. `kos desktop install` installs them together.
 
-**14 apps.** The commands that now open them: `kos/launchmap.py`.
+**15 apps.** The commands that now open them: `kos/launchmap.py`.
 
 | App | Title | Asks the OS for | Opens for these commands | What it is / what it is not |
 |---|---|---|---|---|
@@ -350,6 +350,7 @@ The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in 
 | `deb-converter` | Package Converter | `service:packages` | `convert` | Turns a .deb into an app (static programs only, no scripts run, no permissions). Replaces `kos convert`. The package is still read and parsed by the OS, not inside this app. |
 | `skill-maker` | Skill Maker | `service:skills` | `skills` | Shows agent skills made from the installed apps and the commands. Replaces `kos skills` without `--out`; writing them to disk is still `kos skills --out` (it needs the administrator keyboard). |
 | `terminal` | Terminal | `service:code` + `system` | `line` | The line shell as an app: a line in your language becomes one command, run by opening the app that now holds it. Replaces `kos line`. Output of other apps is not shown here; they open in their own screen. |
+| `agent-bridge` | Agent Bridge | `service:activity`, `service:audit`, `service:files`, `service:norestart`, `service:packages`, `service:security`, `service:system` | - | An outside AI agent hands over a plan of at most eight read-only steps as a JSON file; you open it here, see every step, and each one runs only after your password in the OS's own prompt. It cannot change anything, open apps, or send the answers back to the agent: they are shown only to you. |
 | `disk-care` | Storage and Disk Management | `service:maintenance` | `optimize`, `settle`, `owed` | Shows what earlier writes still owe and does it: the security scan, then the disk optimize (recompress apps, prune dead state, trim the audit log). Replaces `kos owed`, `settle`, `optimize`. It cannot see or partition disks; `kos usb list` still lists USB disks. |
 | `activity` | Process and Resource Monitor | `service:activity` | `activity` | One feed of the apps KOS has open and the recent password decisions. Replaces `kos activity`. It sees only what KOS started, not other processes, and shows no CPU or memory figures. |
 | `system-info` | System Information and Diagnostics | `service:system` | `doctor`, `firmware` | Which kernel protections this machine has, whether this is the KOS kernel, firmware control and the firmware plan. Replaces `kos doctor` and `kos firmware`. It reports only what KOS checks; it is not a hardware inventory. |
