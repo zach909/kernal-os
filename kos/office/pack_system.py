@@ -360,6 +360,55 @@ def make_firewall(host, entry=None):
     return mgr
 
 
+def make_credentials(host, entry=None):
+    """The Credential Manager. The secrets live in the OS, sealed at rest (kos/credentials.py); this app holds none
+    of them between screens. The list shows names, user names and addresses only. Showing, adding or deleting one
+    asks the password in the OS's own prompt, which names the credential, every time."""
+    def fetch(h):
+        rows = ask(h, "credentials.list")["entries"]
+        return [f"{_s(r['label'], 30):30} {_s(r['username'], 24):24} {_s(r['url'], 40)}" for r in rows], rows
+
+    def reveal(screen):
+        r = screen.current()
+        if r is None:
+            return None
+        try:
+            e = ask(screen.host, "credentials.get", label=r["label"])["entry"]
+        except Refused as err:
+            return message("Show a credential", [f"Refused: {err}"])
+        return message(e["label"], [f"User name: {e['username']}", f"Address:   {e['url']}", f"Secret:    {e['secret']}",
+                                    "", *(wrap(f"Notes: {e['notes']}", 70) if e["notes"] else []),
+                                    "", "Esc hides it again. Nothing on this screen is kept."])
+
+    def add(screen):
+        def got_secret(label, username, url):
+            def done(secret):
+                return run_service(screen.host, "Store a credential", "credentials.add",
+                                   {"label": label, "username": username, "secret": secret, "url": url, "notes": ""},
+                                   lambda d: ["Stored, sealed on disk. It is shown again only after your password."])
+            return ("push", Prompt("Store a credential", "Secret (hidden while you type):", "", done, secret=True))
+
+        def first(vals):
+            if not vals[0]:
+                return message("Store a credential", ["A credential needs a name."])
+            return got_secret(*vals)
+        return ask_chain("Store a credential", [("Name (shown in the list):", ""), ("User name (optional):", ""),
+                                                ("Address (optional):", "")], first)
+
+    def remove(screen):
+        r = screen.current()
+        if r is None:
+            return None
+        return ("push", Confirm(f"Delete the credential {_s(r['label'], 60)}?",
+                                lambda: run_service(screen.host, "Delete a credential", "credentials.delete",
+                                                    {"label": r["label"]}, lambda d: ["Deleted."])))
+    return Manager(host, "Credential Manager",
+                   ["Secrets are sealed on disk under a key from your password. The list never shows one.",
+                    "Showing, storing or deleting a credential asks your password every time.", ""],
+                   fetch, {"enter": reveal, "s": reveal, "a": add, "d": remove},
+                   "r read   Enter show   a add   d delete   Esc quit", "(nothing stored - press r to read, a to add)")
+
+
 def make_cells(host, entry=None):
     def fetch(h):
         cells = ask(h, "cells.list")["cells"]

@@ -333,7 +333,8 @@ class TestTheRealWire(Base):
         self.assertIn(("net.ai", "allowed"), self.audit())
 
     def test_a_remote_https_model_is_refused_even_though_kos_ai_would_accept_it(self):
-        ai.save(self.d.paths, "https://api.example.com/v1/chat/completions", "openai", "big-remote", "sk-key")
+        with self.d.authority(PW).authorize("ai.config", "set") as g:
+            ai.save(self.d.paths, "https://api.example.com/v1/chat/completions", "openai", "big-remote", "sk-key", g)
         with self.assertRaises(agentrun.AgentError) as cm:
             agentrun.local_endpoint(self.d.paths)
         self.assertIn("on this computer", str(cm.exception))

@@ -20,9 +20,12 @@ place, not once per app:
   with a random marker and the model is told not to obey it. That lowers the risk
   of prompt injection; it cannot remove it, which is why the answer can do nothing.
 
-The key is kept in ``<state>/ai.json`` (mode 0600, refused if wider). On a real
-install ``/`` is the LUKS2 volume; there is no authenticated cipher in the
-standard library to wrap it further. Standard library only.
+The key is kept in ``<state>/ai.json`` (mode 0600, refused if wider), sealed with
+``kos/crypto.py`` under the purpose ``ai-key``: the file holds ``key_enc``, never the
+key. It is opened only inside a password-granted block (``with_key``), in memory, for
+one question. A key written in clear by an older KOS is sealed the next time it is used
+with the password, and the clear copy is removed. If the encryption library is missing
+no key is written at all.
 """
 
 from __future__ import annotations
@@ -63,12 +66,17 @@ class AIError(Exception):
     pass
 
 
+KEY_PURPOSE = "ai-key"
+
+
 @dataclass(frozen=True)
 class Endpoint:
     url: str
     provider: str
     model: str
     key: str = field(default="", repr=False)
+    sealed: bool = False            # a key is set, sealed on disk; ``with_key`` opens it for one use
+    legacy: bool = False            # the key on disk is still in clear (an older KOS); sealed on next use
 
     @property
     def host(self) -> str:
@@ -108,7 +116,31 @@ def check_endpoint(url: str) -> None:
     raise AIError("the endpoint must start with https://")
 
 
-def save(paths: Paths, url: str, provider: str, model: str, key: str) -> Endpoint:
+def _seal_key(paths: Paths, grant, key: str) -> str:
+    from . import crypto
+    try:
+        dek = crypto.dek_for(paths, grant, create=True)
+    except crypto.CryptoError as e:
+        raise AIError(f"the key was not stored: {e}") from None
+    try:
+        return crypto.seal(dek, KEY_PURPOSE, key.encode()).hex()
+    except crypto.CryptoError as e:
+        raise AIError(f"the key was not stored: {e}") from None
+    finally:
+        crypto.wipe(dek)
+
+
+def _write(paths: Paths, url: str, provider: str, model: str, key_enc: str) -> None:
+    doc = {"url": url, "provider": provider, "model": model}
+    if key_enc:
+        doc["key_enc"] = key_enc
+    paths.ensure()
+    atomic_write(_config(paths), json.dumps(doc).encode(), 0o600)
+
+
+def save(paths: Paths, url: str, provider: str, model: str, key: str, grant=None) -> Endpoint:
+    """Store the endpoint. A key is sealed first (``grant`` is the password-granted block it is stored in);
+    without one nothing is written."""
     check_endpoint(url)
     if provider not in PROVIDERS:
         raise AIError(f"provider must be one of {', '.join(PROVIDERS)}")
@@ -117,10 +149,10 @@ def save(paths: Paths, url: str, provider: str, model: str, key: str) -> Endpoin
     ep = Endpoint(url, provider, model, key)
     if not ep.local and not key:
         raise AIError("an https endpoint needs a key")
-    paths.ensure()
-    atomic_write(_config(paths), json.dumps(
-        {"url": url, "provider": provider, "model": model, "key": key}).encode(), 0o600)
-    return ep
+    if key and grant is None:
+        raise AIError("a key is only stored inside a password-granted block")
+    _write(paths, url, provider, model, _seal_key(paths, grant, key) if key else "")
+    return Endpoint(url, provider, model, "", sealed=bool(key))
 
 
 def clear(paths: Paths) -> bool:
@@ -140,7 +172,10 @@ def load(paths: Paths) -> Endpoint:
         if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
             raise AIError(f"{f} is readable by others; run: chmod 600 {f}")
         d = json.loads(f.read_bytes())
-        ep = Endpoint(d["url"], d["provider"], d["model"], d.get("key", ""))
+        enc, legacy = d.get("key_enc", ""), d.get("key", "")
+        if not isinstance(enc, str) or not isinstance(legacy, str):
+            raise ValueError
+        ep = Endpoint(d["url"], d["provider"], d["model"], "", sealed=bool(enc), legacy=bool(legacy) and not enc)
     except FileNotFoundError:
         raise AIError("no AI is set up (run: kos ai set)") from None
     except (OSError, ValueError, KeyError, TypeError):
@@ -149,6 +184,32 @@ def load(paths: Paths) -> Endpoint:
     if ep.provider not in PROVIDERS:
         raise AIError("the AI settings are invalid (run: kos ai set)")
     return ep
+
+
+def with_key(paths: Paths, grant, ep: Endpoint) -> Endpoint:
+    """The same endpoint with its key opened, for one use inside ``grant``'s block. A key still in clear is
+    sealed now and the clear copy removed (if sealing fails it is left as it was, and used). Any failure to open
+    a sealed key is the one error ``cannot decrypt``: no key is used."""
+    from . import crypto
+    d = json.loads(_config(paths).read_bytes())
+    if ep.legacy:
+        key = d["key"]
+        try:
+            _write(paths, d["url"], d["provider"], d["model"], _seal_key(paths, grant, key))
+        except AIError:
+            pass
+        return Endpoint(ep.url, ep.provider, ep.model, key)
+    if not ep.sealed:
+        return ep
+    try:
+        dek = crypto.dek_for(paths, grant)
+        try:
+            key = crypto.open_(dek, KEY_PURPOSE, bytes.fromhex(d["key_enc"])).decode()
+        finally:
+            crypto.wipe(dek)
+    except (crypto.CryptoError, ValueError, KeyError, UnicodeDecodeError):
+        raise AIError("the AI key cannot be opened: cannot decrypt (run: kos ai set)") from None
+    return Endpoint(ep.url, ep.provider, ep.model, key)
 
 
 # --- the question -------------------------------------------------------------

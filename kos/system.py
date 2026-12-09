@@ -286,8 +286,12 @@ class SystemBridge:
         sent = len(question) + len(context) + len(source)
         target = f"{self.app or '?'}: send {sent} characters to {ep.host}"
         try:
-            authority.authorize("ai.ask", target).close()
+            with authority.authorize("ai.ask", target) as grant:
+                ep = ai.with_key(self.paths, grant, ep)      # the sealed key is opened for this one question
         except (AuthorizationDenied, AuthError) as e:
+            return refuse(str(e))
+        except ai.AIError as e:
+            ai.log(self.paths, self.app or "?", ep.host, "failed")
             return refuse(str(e))
         try:
             lines = ai.send(ep, question, context, source)

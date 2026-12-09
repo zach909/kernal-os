@@ -170,7 +170,7 @@ Shared folders: an app that **owns** one creates it (and its permission); an app
 
 Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Every app here also has the built-in agent (Ctrl-N). `docs/CAPABILITIES.md` maps every capability that was asked for to the app, OS command or reason that covers it.
 
-**158 products: 18 full, 90 partial, 50 not built.**
+**158 products: 18 full, 91 partial, 49 not built.**
 
 | Product | App | Scope | What it is / what it is not |
 |---|---|---|---|
@@ -244,7 +244,7 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 | System Information and Diagnostics | `system-info` | partial | Which kernel protections this machine has, whether this is the KOS kernel, firmware control and the firmware plan. Replaces `kos doctor` and `kos firmware`. It reports only what KOS checks; it is not a hardware inventory. |
 | Software Updates | `software-updates` | partial | Installed apps with their run permits: install, update, remove, permit and revoke. Each scans first, then asks your password. Replaces `kos install`, `update`, `remove`, `permit`, `list`. Apps only: there is no OS update, and `kos update all` is not here. |
 | Firewall Management | `firewall` | partial | Rules that let one app make one kind of connection to one typed-out address and port; everything else is blocked by the KOS kernel. The OS's own connections and connections from outside the sandbox are not covered yet, and a change reaches an app the next time it is opened. |
-| Credential Manager | - | none | Not built: nothing in KOS is encrypted yet, and storing secrets safely needs a vetted crypto library, which is an open owner decision (README). No `kos` command covers it. |
+| Credential Manager | `credential-manager` | partial | Your saved logins and keys, sealed on disk under a key from your password. The list shows names only; showing, storing or deleting one asks your password each time. Apps cannot read them, and it does not fill logins in. |
 | Device Pairing | - | none | Not an app: apps cannot reach Bluetooth or other devices, and KOS has no pairing support. Nothing covers it; `kos usb` only writes boot images to USB sticks. |
 | Window and Desktop Management | - | none | Not an app: there is no window manager. `kos boot desktop` runs the taskbar and App Library, which are themselves apps that ask the OS to open, close or focus apps. |
 | Camera and Photo Booth | - | none | Needs a camera. KOS apps never open devices and the command protocol carries only text and pixels, so there is no way to get a frame in. Nothing covers it today. |
@@ -337,7 +337,7 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 
 The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in `pack_os`). Each asks the OS for what it shows or changes through the service layer (`kos/servicespec.py`); the permission it asks for is in the third column, and the password is typed in the OS's own prompt every time. `kos desktop install` installs them together.
 
-**15 apps.** The commands that now open them: `kos/launchmap.py`.
+**16 apps.** The commands that now open them: `kos/launchmap.py`.
 
 | App | Title | Asks the OS for | Opens for these commands | What it is / what it is not |
 |---|---|---|---|---|
@@ -356,3 +356,4 @@ The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in 
 | `system-info` | System Information and Diagnostics | `service:system` | `doctor`, `firmware` | Which kernel protections this machine has, whether this is the KOS kernel, firmware control and the firmware plan. Replaces `kos doctor` and `kos firmware`. It reports only what KOS checks; it is not a hardware inventory. |
 | `software-updates` | Software Updates | `service:packages` | `install`, `update`, `remove`, `permit`, `list` | Installed apps with their run permits: install, update, remove, permit and revoke. Each scans first, then asks your password. Replaces `kos install`, `update`, `remove`, `permit`, `list`. Apps only: there is no OS update, and `kos update all` is not here. |
 | `firewall` | Firewall Management | `service:firewall` | - | Rules that let one app make one kind of connection to one typed-out address and port; everything else is blocked by the KOS kernel. The OS's own connections and connections from outside the sandbox are not covered yet, and a change reaches an app the next time it is opened. |
+| `credential-manager` | Credential Manager | `service:credentials` | - | Your saved logins and keys, sealed on disk under a key from your password. The list shows names only; showing, storing or deleting one asks your password each time. Apps cannot read them, and it does not fill logins in. |

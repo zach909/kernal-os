@@ -79,6 +79,7 @@ from .auth import (AuthError, Authority, AuthorizationDenied, KdfParams, Passwor
                    derive_master, subkey)
 from .cells import CellError
 from .exact import frac
+from .crypto import CryptoError
 from .kapp import MANIFEST, KApp, KAppError, has_program_below, pack, pack_tree
 from .paths import Paths
 from .permit import PermitError
@@ -167,12 +168,14 @@ def cmd_setup(args, paths: Paths) -> int:
 def cmd_passwd(args, paths: Paths) -> int:
     authority, prompter = _authority(paths)
     store = AppStore(paths)
+    from . import crypto
     with authority.authorize("auth.change") as old:
         new_pw = _new_password(prompter)
         params = _kdf(args)
         with derive_master(new_pw, params, authority.store.chip_secret()) as master:   # keeps the chip
-            n = store.reseal_all(old, subkey(master, SEAL_KEY_LABEL))
-            authority.store.write(params, master, authority.store.throttle_base())
+            with crypto.rekey(paths, old, master):     # the sealed data key moves to the new password, crash-safe
+                n = store.reseal_all(old, subkey(master, SEAL_KEY_LABEL))
+                authority.store.write(params, master, authority.store.throttle_base())
     print(f"Password changed; {n} app(s) re-sealed.")
     print("Remember to also change the disk password: cryptsetup luksChangeKey <root device>")
     return 0
@@ -890,8 +893,8 @@ def cmd_ai(args, paths: Paths) -> int:
             import getpass
             key = getpass.getpass("API key (hidden): ")
         authority, _ = _authority(paths)
-        with authority.authorize("ai.config", "set"):
-            ep = ai.save(paths, args.url, args.provider, args.model, key.strip())
+        with authority.authorize("ai.config", "set") as grant:
+            ep = ai.save(paths, args.url, args.provider, args.model, key.strip(), grant)
         print(f"AI set: {ep.provider} {ep.model} at {ep.host} ({'this computer' if ep.local else 'https'})")
         return 0
     authority, _ = _authority(paths)
@@ -901,7 +904,8 @@ def cmd_ai(args, paths: Paths) -> int:
         return 0
     with authority.authorize("ai.config", "show"):
         ep = ai.load(paths)
-    print(f"{ep.provider} {ep.model} at {ep.url} (key {'set' if ep.key else 'none'})")
+    key = "set, sealed" if ep.sealed else ("set, IN CLEAR - sealed the next time it is used" if ep.legacy else "none")
+    print(f"{ep.provider} {ep.model} at {ep.url} (key {key})")
     return 0
 
 
@@ -1984,7 +1988,7 @@ def main(argv: list[str] | None = None) -> int:
         eprint(f"denied: {e}")
         return 2
     except (KAppError, SandboxError, CellError, RegistryError, VFSError, WatchError, AutonomyError,
-            NoTTY, BackupError, AIError, LanguageError, OSError) as e:
+            NoTTY, BackupError, AIError, LanguageError, CryptoError, OSError) as e:
         eprint(f"error: {e}")
         return 1
     except KeyboardInterrupt:

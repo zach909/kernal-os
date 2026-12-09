@@ -46,6 +46,16 @@ class Paths:
         return self.state / "backup"
 
     @property
+    def keyring_file(self) -> Path:
+        """The data key, sealed under a key from the password (kos/crypto.py)."""
+        return self.state / "keyring.bin"
+
+    @property
+    def credentials_file(self) -> Path:
+        """The Credential Manager's store, sealed (kos/credentials.py)."""
+        return self.state / "credentials.bin"
+
+    @property
     def auth_file(self) -> Path:
         return self.etc / "auth.json"
 
