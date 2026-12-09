@@ -94,6 +94,8 @@ class FakeMachine:
         self.fail = set()
         self.calls = []
         self.cmdline = ""
+        self.manual = {"linux-image-amd64", "grub-efi-amd64", "gnome", "firefox-esr", "python3", "sudo"}
+        self.purged = False
 
     def w(self, rel, text):
         p = self.root / rel
@@ -120,6 +122,17 @@ class FakeMachine:
             out = argv[argv.index("--output") + 1]
             self.cmdline = Path(argv[argv.index("--cmdline") + 1][1:]).read_text()
             Path(out).write_bytes(b"MZ uki")
+            return du.Result(0)
+        if name == "apt-mark":
+            if argv[1] == "showmanual":
+                return du.Result(0, "\n".join(sorted(self.manual)) + "\n")
+            if argv[1] == "auto":
+                self.manual -= set(argv[2:])
+            if argv[1] == "manual":
+                self.manual |= set(argv[2:])
+            return du.Result(0)
+        if name == "apt-get":
+            self.purged = True
             return du.Result(0)
         if name == "efibootmgr":
             a = argv[1:]
@@ -432,6 +445,89 @@ class TestHitList(Base):
         for a in made:
             with zipfile.ZipFile(out / f"{a}.kapp") as z:
                 self.assertIn("proof.json", z.namelist())
+
+
+class TestFinish(Base):
+    def upgraded(self):
+        m = self.machine()
+        home = m.root / "home/dana"
+        (home / "Documents").mkdir(parents=True)
+        (home / "Documents/thesis.txt").write_text("my work")
+        (home / ".bashrc").write_text("alias ll='ls -l'")
+        (home / "kos-staging").mkdir()            # a name /home/owner already has
+        (home / "kos-staging/mine.txt").write_text("mine")
+        (m.root / "boot/efi/EFI/debian").mkdir(parents=True)
+        (m.root / "boot/efi/EFI/debian/shimx64.efi").write_bytes(b"shim")
+        add_programs(m)
+        du.upgrade(m.host(), str(m.kernel), src=m.src, packer=fake_packer)
+        m.w("etc/kos/auth.json", "{}")            # what the first KOS boot writes
+        return m
+
+    def test_finish_replaces_debian_and_keeps_the_files(self):
+        m = self.upgraded()
+        entry = du.load_journal(m.host())["boot"]["entry"]
+        du.finish(m.host(), confirm_word=lambda _: "REPLACE")
+        owner = m.root / "home/owner"
+        self.assertEqual((owner / "Documents/thesis.txt").read_text(), "my work")
+        self.assertEqual((owner / ".bashrc").read_text(), "alias ll='ls -l'")
+        self.assertEqual((owner / "kos-staging (from Debian)/mine.txt").read_text(), "mine")
+        self.assertTrue((owner / "kos-staging/apps/calculator.kapp").exists(), "the staged apps stay")
+        self.assertEqual(list((m.root / "home/dana").iterdir()), [])
+        # KOS is the only system that boots; the PXE entry is not Debian's and stays
+        self.assertEqual(m.order, [entry, "0001"])
+        self.assertNotIn("0000", m.entries)
+        # Debian's packages go, what KOS runs on stays
+        self.assertTrue(m.purged)
+        self.assertNotIn("linux-image-amd64", m.manual)
+        self.assertNotIn("grub-efi-amd64", m.manual)
+        self.assertIn("python3", m.manual)
+        self.assertIn("python3-cryptography", m.manual)
+        self.assertFalse((m.root / "boot/efi/EFI/debian").exists())
+        self.assertTrue((m.root / "boot/efi/EFI/KOS/kos.efi").exists())
+        with self.assertRaisesRegex(du.UpgradeError, "nothing to go back to"):
+            du.undo(m.host())
+        with self.assertRaisesRegex(du.UpgradeError, "already finished"):
+            du.finish(m.host(), confirm_word=lambda _: "REPLACE")
+
+    def test_finish_waits_until_kos_has_booted(self):
+        m = self.upgraded()
+        (m.root / "etc/kos/auth.json").unlink()
+        with self.assertRaisesRegex(du.UpgradeError, "has not booted"):
+            du.finish(m.host(), confirm_word=lambda _: "REPLACE")
+        self.assertTrue((m.root / "home/dana/Documents/thesis.txt").exists())
+        self.assertFalse(m.purged)
+
+    def test_finish_needs_the_word_and_the_password(self):
+        m = self.upgraded()
+        with self.assertRaisesRegex(du.UpgradeError, "not confirmed"):
+            du.finish(m.host(), confirm_word=lambda _: "yes")
+        m.password_ok = False
+        with self.assertRaisesRegex(du.UpgradeError, "disk password"):
+            du.finish(m.host(), confirm_word=lambda _: "REPLACE")
+        self.assertTrue((m.root / "home/dana/Documents/thesis.txt").exists())
+        self.assertIn("0000", m.entries)
+        self.assertFalse(m.purged)
+
+    def test_dry_run_lists_the_packages_and_changes_nothing(self):
+        m = self.upgraded()
+        before = snapshot(m.root)
+        steps = du.finish(m.host(euid=1000), dry_run=True)
+        self.assertIn("/home/dana", steps[0])
+        self.assertIn("firefox-esr gnome grub-efi-amd64 linux-image-amd64 sudo", steps[-1])
+        self.assertNotIn("python3 ", steps[-1])
+        self.assertEqual(snapshot(m.root), before)
+
+    def test_a_finish_that_stops_before_debian_is_touched_can_be_undone(self):
+        m = self.upgraded()
+        del m.entries[du.load_journal(m.host())["boot"]["entry"]]     # someone removed the KOS entry
+        with self.assertRaisesRegex(du.UpgradeError, "gone from the firmware"):
+            du.finish(m.host(), confirm_word=lambda _: "REPLACE")
+        self.assertFalse(m.purged)
+        self.assertTrue((m.root / "home/owner/Documents/thesis.txt").exists())
+        du.undo(m.host())
+        self.assertEqual((m.root / "home/dana/Documents/thesis.txt").read_text(), "my work")
+        self.assertEqual((m.root / "home/dana/kos-staging/mine.txt").read_text(), "mine")
+        self.assertFalse((m.root / "home/owner").exists())
 
 
 class TestCommand(unittest.TestCase):

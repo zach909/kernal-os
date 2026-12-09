@@ -3,7 +3,8 @@
     kos debian check                      look only: can this machine become KOS, and what changes
     kos debian upgrade --kernel bzImage   install KOS beside Debian and boot it ONCE
     kos debian confirm                    make KOS the default boot (run from Debian, after KOS booted)
-    kos debian undo                       take everything back out; Debian is as it was
+    kos debian finish                     replace Debian for good, like an update: system out, your files kept
+    kos debian undo                       take everything back out; Debian is as it was (not after finish)
     kos debian status                     what an earlier upgrade did, from its journal
 
 What "in place" means here
@@ -30,6 +31,23 @@ When it does apply, the upgrade **adds** KOS to Debian's root and never edits a 
 
 Nothing is deleted from Debian. ``/etc/systemd`` and setuid programs stay (the pre-boot mounts the root
 ``nosuid``, and kos-init starts no service), so Debian still boots from GRUB exactly as before.
+
+Finish: replace Debian, keep your files
+--------------------------------------
+``finish`` is the update itself: once KOS has booted on the machine and its password was chosen
+(``/etc/kos/auth.json`` exists), it
+
+* **moves** every file and folder in the uid-1000 user's Debian home into ``/home/owner`` (a rename on
+  the same disk: nothing is copied, nothing is deleted; a name already there gets " (from Debian)");
+* makes KOS the only system the firmware boots and deletes Debian's boot entries;
+* removes Debian's system: every package Debian installed and everything only they needed
+  (``apt-get autoremove --purge``), except what KOS runs on (``KEEP_PACKAGES``: python3,
+  cryptography, cryptsetup, the boot-image tools) and Debian's Essential packages; then deletes
+  ``EFI/debian`` from the EFI partition.
+
+It asks you to type REPLACE and the disk password. Other users' home folders, ``/srv`` and any other data
+outside the system packages are left where they are. Removing Debian cannot be undone: ``undo``
+refuses after ``finish``.
 
 Verification
 ------------
@@ -726,12 +744,135 @@ def confirm(host: Host) -> str:
     return j["state"]
 
 
+# --- finish: replace Debian, keep the owner's files ---------------------------------------------
+
+# What KOS itself needs from Debian's packages, so it stays when the rest of Debian goes (with whatever
+# these depend on, and Debian's Essential/required packages, which apt never removes).
+KEEP_PACKAGES = ("apt", "python3", "python3-cryptography", "cryptsetup", "busybox-static", "efibootmgr",
+                 "systemd-ukify", "cpio", "gzip", "util-linux", "e2fsprogs", "dosfstools")
+FROM_DEBIAN = " (from Debian)"
+
+
+def _kos_has_booted(host: Host) -> bool:
+    """kos-init asks for a KOS password at the first boot and writes /etc/kos/auth.json."""
+    from .paths import Paths
+    return Paths(host.root).auth_file.is_file()
+
+
+def _debian_entries(labels: dict[str, str]) -> list[str]:
+    return sorted(n for n, label in labels.items() if "debian" in label.lower())
+
+
+def _manual_packages(host: Host) -> list[str]:
+    r = host.run(["apt-mark", "showmanual"])
+    if r.rc != 0:
+        raise UpgradeError("apt-mark could not list Debian's packages")
+    return sorted({p.strip() for p in r.out.split() if re.fullmatch(r"[a-z0-9][a-z0-9+.:-]*", p.strip())})
+
+
+def finish_plan(host: Host) -> tuple[dict, list[str], list[str]]:
+    j = load_journal(host)
+    if not j or "entry" not in j.get("boot", {}):
+        raise UpgradeError("there is no finished upgrade: run kos debian upgrade first")
+    if j.get("finished"):
+        raise UpgradeError("this machine was already finished: Debian is gone and KOS is the system")
+    owner = _passwd_uid(host, OWNER_UID)
+    remove = [p for p in _manual_packages(host) if p not in KEEP_PACKAGES]
+    steps = []
+    if owner and owner[1].rstrip("/") != "/home/owner":
+        steps.append(f"move everything in {owner[1]} into /home/owner (your files, settings and folders; "
+                     f"a name already there gets '{FROM_DEBIAN}' added)")
+    steps += ["make KOS the only system the firmware boots (Debian's boot entries are deleted)",
+              f"remove Debian's system: {len(remove)} packages it installed and everything only they needed "
+              f"(apt-get autoremove --purge), keeping what KOS runs on: {', '.join(KEEP_PACKAGES)}",
+              f"delete Debian's boot loader from the EFI partition (EFI/debian)"]
+    return j, steps, remove
+
+
+def _move_home(host: Host, j: dict, src_home: str) -> list[dict]:
+    """Rename each entry of the old home into /home/owner (same filesystem: nothing is copied)."""
+    src, dst = host.path(src_home), host.path("home/owner")
+    moved = j.setdefault("moved", [])
+    if not src.is_dir() or src.is_symlink():
+        return moved
+    for entry in sorted(src.iterdir(), key=lambda p: p.name):
+        target = dst.joinpath(entry.name)
+        if os.path.lexists(target):
+            target = dst.joinpath(entry.name + FROM_DEBIAN)
+            n = 2
+            while os.path.lexists(target):
+                target = dst.joinpath(f"{entry.name}{FROM_DEBIAN[:-1]} {n})")
+                n += 1
+        os.rename(entry, target)
+        moved.append({"from": "/" + str(entry.relative_to(host.root)), "to": "/" + str(target.relative_to(host.root))})
+        save_journal(host, j)
+    return moved
+
+
+def finish(host: Host, confirm_word=input, dry_run: bool = False) -> list[str]:
+    """Replace Debian with KOS for good, like a system update: the system goes, the owner's files stay.
+
+    Only after KOS has booted on this machine and its password was chosen, so a machine is never left
+    with no system that works. Moving the files is undone by ``undo``; removing Debian is not."""
+    j, steps, remove = finish_plan(host)
+    if dry_run:
+        return steps + ["packages that go: " + (" ".join(remove) or "none")]
+    _need_root(host)
+    if not _kos_has_booted(host):
+        raise UpgradeError("KOS has not booted on this machine yet (no KOS password was chosen). "
+                           "Reboot into KOS once first; Debian stays until then")
+    print("This replaces Debian with KOS. Your files are kept; Debian's system, programs and boot loader are removed "
+          "and cannot be brought back with undo.")
+    for i, st in enumerate(steps, 1):
+        print(f"  {i}. {st}")
+    if confirm_word("Type REPLACE to go on: ").strip() != "REPLACE":
+        raise UpgradeError("not confirmed; nothing was changed")
+    check_disk_password(host, Survey(luks_device=j["luks_device"]))
+
+    # 1. the owner's files, moved, never copied or deleted
+    owner = _passwd_uid(host, OWNER_UID)
+    if owner and owner[1].rstrip("/") != "/home/owner":
+        j["old_home"] = owner[1]
+        _move_home(host, j, owner[1])
+
+    # 2. boot: KOS first and only
+    order, labels = _efi_entries(host)
+    entry = j["boot"]["entry"]
+    if entry not in labels:
+        raise UpgradeError(f"boot entry {entry} is gone from the firmware; nothing more was changed")
+    gone = _debian_entries(labels)
+    j["boot"]["debian_removed"] = gone
+    _ok(host.run(["efibootmgr", "--bootorder", ",".join([entry] + [o for o in order if o != entry and o not in gone])]),
+        "making KOS the default")
+    for n in gone:
+        _ok(host.run(["efibootmgr", "--bootnum", n, "--delete-bootnum"]), f"removing Debian's boot entry {n}")
+    j["state"] = "finishing: removing Debian"
+    j["finished"] = True          # from here on undo cannot bring Debian back
+    save_journal(host, j)
+
+    # 3. Debian's system: everything not needed by what KOS runs on
+    if remove:
+        _ok(host.run(["apt-mark", "auto", *remove]), "marking Debian's packages for removal")
+    _ok(host.run(["apt-mark", "manual", *KEEP_PACKAGES]), "keeping what KOS runs on")
+    _ok(host.run(["apt-get", "autoremove", "--purge", "-y"]), "removing Debian's packages")
+    esp_debian = host.path(f"{j['esp_mount'].lstrip('/')}/EFI/debian")
+    if esp_debian.is_dir() and not esp_debian.is_symlink():
+        shutil.rmtree(esp_debian)
+    j["removed_packages"] = remove
+    j["state"] = "finished: KOS is the system; Debian was removed, your files are in /home/owner"
+    save_journal(host, j)
+    return steps
+
+
 def undo(host: Host) -> list[str]:
     """Take back what the journal says was added. A file that changed since is left, and listed."""
     _need_root(host)
     j = load_journal(host)
     if not j:
         raise UpgradeError("there is no upgrade to undo")
+    if j.get("finished"):
+        raise UpgradeError("Debian was already removed by 'kos debian finish', so there is nothing to go back to; "
+                           "your files are in /home/owner")
     check_disk_password(host, Survey(luks_device=j.get("luks_device", "")))
     kept = []
     boot = j.get("boot", {})
@@ -753,6 +894,12 @@ def undo(host: Host) -> list[str]:
                 p.unlink()
             else:
                 kept.append(f"{item['path']} changed since the upgrade; left in place")
+    for item in reversed(j.get("moved", [])):       # a finish stopped before Debian was touched
+        src, dst = host.path(item["to"]), host.path(item["from"])
+        if os.path.lexists(src) and not os.path.lexists(dst):
+            os.rename(src, dst)
+        else:
+            kept.append(f"{item['to']} could not go back to {item['from']}; left in place")
     for item in j.get("lines", []):
         p = host.path(item["path"])
         text = p.read_text()
@@ -783,7 +930,8 @@ def status(host: Host) -> str:
         return "No upgrade on this machine. Start with: kos debian check"
     lines = [f"state: {j.get('state')}", f"disk: {j.get('luks_device')} (UUID {j.get('luks_uuid')})",
              f"boot entry: {j.get('boot', {}).get('entry', 'none')}",
-             f"apps waiting to install: {', '.join(j.get('staged', [])) or 'none'}", "added:"]
+             f"apps waiting to install: {', '.join(j.get('staged', [])) or 'none'}",
+             f"files moved into /home/owner: {len(j.get('moved', []))}", "added:"]
     lines += [f"  {a['path']}" for a in j["added"]]
     lines += [f"  {d}/" for d in j.get("dirs", [])]
     lines += [f"  a line in {x['path']}" for x in j.get("lines", [])]
@@ -793,12 +941,12 @@ def status(host: Host) -> str:
 # --- command line ------------------------------------------------------------------------------
 
 def add_parser(sub) -> None:
-    s = sub.add_parser("debian", help="upgrade this Debian machine to KOS in place: check | upgrade | confirm | undo | status")
-    s.add_argument("action", choices=["check", "upgrade", "confirm", "undo", "status"])
+    s = sub.add_parser("debian", help="upgrade this Debian machine to KOS in place: check | upgrade | confirm | finish | undo | status")
+    s.add_argument("action", choices=["check", "upgrade", "confirm", "finish", "undo", "status"])
     s.add_argument("--kernel", help="the KOS kernel (bzImage from kernel/build.sh)")
     s.add_argument("--sb-key", help="Secure Boot signing key")
     s.add_argument("--sb-cert", help="Secure Boot certificate")
-    s.add_argument("--dry-run", action="store_true", help="upgrade: show the steps, change nothing")
+    s.add_argument("--dry-run", action="store_true", help="upgrade, finish: show the steps, change nothing")
 
 
 def cmd_debian(args, paths=None, host: Host | None = None) -> int:
@@ -827,6 +975,15 @@ def cmd_debian(args, paths=None, host: Host | None = None) -> int:
             return 0
         if args.action == "confirm":
             print(confirm(host))
+            return 0
+        if args.action == "finish":
+            steps = finish(host, dry_run=args.dry_run)
+            if args.dry_run:
+                print("Would do:")
+                for i, st in enumerate(steps, 1):
+                    print(f"  {i}. {st}")
+            else:
+                print("Done: KOS is the system. Debian is gone; your files are in /home/owner.")
             return 0
         if args.action == "undo":
             kept = undo(host)
