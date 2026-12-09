@@ -45,6 +45,7 @@ class OS(sdk.App):
         self._queue, self._seq, self.ai_error, self.vault_error = deque(), 0, "", ""
         self.sent, self.vault, self.services = [], dict(vault or {}), services or {}
         self.refuse_writes, self.replies = refuse_writes, deque()
+        self.pages, self._drawn_pages, self._page_buttons, self._page_size = True, False, [], (80, 24)
 
     def send(self, obj):
         validate_app_message(json.loads(json.dumps(obj)), self.mode)     # raises ProtocolError like the OS

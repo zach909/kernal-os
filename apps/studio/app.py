@@ -382,7 +382,7 @@ def new_state():
 
 
 def main():
-    app = App()
+    app = App(pages=True)
     st = new_state()
     for ev in app.events():
         if not handle(app, st, ev):
