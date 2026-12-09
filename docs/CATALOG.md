@@ -170,7 +170,7 @@ Shared folders: an app that **owns** one creates it (and its permission); an app
 
 Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Every app here also has the built-in agent (Ctrl-N). `docs/CAPABILITIES.md` maps every capability that was asked for to the app, OS command or reason that covers it.
 
-**158 products: 18 full, 91 partial, 49 not built.**
+**158 products: 18 full, 94 partial, 46 not built.**
 
 | Product | App | Scope | What it is / what it is not |
 |---|---|---|---|
@@ -235,10 +235,10 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 | Chess | `chess` | full | Full rules: castling, en passant, promotion, check, mate, stalemate, fifty-move, threefold repetition, FEN, undo. Text board, no graphics. The computer uses alpha-beta to depth 1-3 with a node cap: modest strength, no opening book, no clock. |
 | Casual Games | `casual-games` | full | 2048, Minesweeper, Sudoku and Tic-Tac-Toe, turn-based with best scores saved. No timers, so no speed scores; Minesweeper keeps win/loss counts but does not resume a half-played board. |
 | Game Library | `game-library` | partial | A register of games with play-time totals. It cannot launch games or other apps and does not read any game's own play-time. |
-| Device Settings | - | none | Not an app: sandboxed apps cannot read or change device or system settings, and the OS has no settings layer yet. Nothing covers it today; `kos passwd` changes only your password. |
-| Battery and Power | - | none | Not an app: a sandboxed app cannot read the battery or change power state, and the OS has no power management yet. No `kos` command covers it; nothing in KOS reads battery or sets sleep. |
+| Device Settings | `device-settings` | partial | One read-only view of what is switched on: permitted apps, extensions and mods, shared-folder grants, the security chip, the admin password, stored credentials, free memory. It does not change anything; each setting is changed where it lives. |
+| Battery and Power | `battery-and-power` | partial | Charge, charging state and power supplies as the kernel reports them, and uptime. Read-only: it cannot change power settings, sleep or brightness; KOS has no power management yet. |
 | Storage and Disk Management | `disk-care` | partial | Shows what earlier writes still owe and does it: the security scan, then the disk optimize (recompress apps, prune dead state, trim the audit log). Replaces `kos owed`, `settle`, `optimize`. It cannot see or partition disks; `kos usb list` still lists USB disks. |
-| Network and Wireless | - | none | Not an app: apps run in an empty network namespace and cannot configure networks. KOS has no network or Wi-Fi manager; connection rules are the Firewall Management app. Nothing manages networks or Wi-Fi. |
+| Network and Wireless | `network-and-wireless` | partial | Which apps may use the network, how many firewall rules you typed, whether the kernel enforces them, and the AI endpoint. Read-only policy view: it does not manage Wi-Fi or interfaces and shows no addresses. |
 | Printer Management | - | none | Not an app: apps cannot reach printers or drivers, and KOS has no printing support. No `kos` command or other app covers it; nothing in KOS talks to a printer. |
 | Process and Resource Monitor | `activity` | partial | One feed of the apps KOS has open and the recent password decisions. Replaces `kos activity`. It sees only what KOS started, not other processes, and shows no CPU or memory figures. |
 | System Information and Diagnostics | `system-info` | partial | Which kernel protections this machine has, whether this is the KOS kernel, firmware control and the firmware plan. Replaces `kos doctor` and `kos firmware`. It reports only what KOS checks; it is not a hardware inventory. |
@@ -337,7 +337,7 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 
 The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in `pack_os`). Each asks the OS for what it shows or changes through the service layer (`kos/servicespec.py`); the permission it asks for is in the third column, and the password is typed in the OS's own prompt every time. `kos desktop install` installs them together.
 
-**16 apps.** The commands that now open them: `kos/launchmap.py`.
+**19 apps.** The commands that now open them: `kos/launchmap.py`.
 
 | App | Title | Asks the OS for | Opens for these commands | What it is / what it is not |
 |---|---|---|---|---|
@@ -351,7 +351,10 @@ The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in 
 | `skill-maker` | Skill Maker | `service:skills` | `skills` | Shows agent skills made from the installed apps and the commands. Replaces `kos skills` without `--out`; writing them to disk is still `kos skills --out` (it needs the administrator keyboard). |
 | `terminal` | Terminal | `service:code` + `system` | `line` | The line shell as an app: a line in your language becomes one command, run by opening the app that now holds it. Replaces `kos line`. Output of other apps is not shown here; they open in their own screen. |
 | `agent-bridge` | Agent Bridge | `service:activity`, `service:audit`, `service:files`, `service:norestart`, `service:packages`, `service:security`, `service:system` | - | An outside AI agent hands over a plan of at most eight read-only steps as a JSON file; you open it here, see every step, and each one runs only after your password in the OS's own prompt. It cannot change anything, open apps, or send the answers back to the agent: they are shown only to you. |
+| `device-settings` | Device Settings | `service:system` | - | One read-only view of what is switched on: permitted apps, extensions and mods, shared-folder grants, the security chip, the admin password, stored credentials, free memory. It does not change anything; each setting is changed where it lives. |
+| `battery-and-power` | Battery and Power | `service:system` | - | Charge, charging state and power supplies as the kernel reports them, and uptime. Read-only: it cannot change power settings, sleep or brightness; KOS has no power management yet. |
 | `disk-care` | Storage and Disk Management | `service:maintenance` | `optimize`, `settle`, `owed` | Shows what earlier writes still owe and does it: the security scan, then the disk optimize (recompress apps, prune dead state, trim the audit log). Replaces `kos owed`, `settle`, `optimize`. It cannot see or partition disks; `kos usb list` still lists USB disks. |
+| `network-and-wireless` | Network and Wireless | `service:system` | - | Which apps may use the network, how many firewall rules you typed, whether the kernel enforces them, and the AI endpoint. Read-only policy view: it does not manage Wi-Fi or interfaces and shows no addresses. |
 | `activity` | Process and Resource Monitor | `service:activity` | `activity` | One feed of the apps KOS has open and the recent password decisions. Replaces `kos activity`. It sees only what KOS started, not other processes, and shows no CPU or memory figures. |
 | `system-info` | System Information and Diagnostics | `service:system` | `doctor`, `firmware` | Which kernel protections this machine has, whether this is the KOS kernel, firmware control and the firmware plan. Replaces `kos doctor` and `kos firmware`. It reports only what KOS checks; it is not a hardware inventory. |
 | `software-updates` | Software Updates | `service:packages` | `install`, `update`, `remove`, `permit`, `list` | Installed apps with their run permits: install, update, remove, permit and revoke. Each scans first, then asks your password. Replaces `kos install`, `update`, `remove`, `permit`, `list`. Apps only: there is no OS update, and `kos update all` is not here. |

@@ -6,6 +6,9 @@
   "modes": [
     "tui"
   ],
-  "permissions": [],
-  "description": "Network and Wireless - Not an app: apps run in an empty network namespace and cannot configure networks. KOS has no network or Wi-Fi manager; connection rules are the Firewall Management app. Nothing "
+  "permissions": [
+    "storage",
+    "service:system"
+  ],
+  "description": "Network and Wireless - Which apps may use the network, how many firewall rules you typed, whether the kernel enforces them, and the AI endpoint. Read-only policy view: it does not manage Wi-Fi or inte"
 }
