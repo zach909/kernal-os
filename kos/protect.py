@@ -42,7 +42,7 @@ class Protected:
 
 class ProtectStore:
     def __init__(self, paths: Paths):
-        self.file = paths.state / "protected.json"
+        self.file = paths.state.joinpath("protected.json")
 
     def _read(self) -> list[str]:
         try:

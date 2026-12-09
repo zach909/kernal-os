@@ -105,7 +105,7 @@ class Watcher:
 
 def run_watch(paths: list[str], on_hit: Callable[[ScanHit], None],
              should_stop: Callable[[], bool], on_scan: Optional[Callable[[str], None]] = None,
-             poll_timeout: float = 1.0) -> None:
+             poll_timeout: int = 1) -> None:
     """Blocking loop: scan every file the watcher reports until `should_stop`
     returns True. `on_hit` is called only for files the scanner flags;
     `on_scan` (optional) is called for every file scanned, clean or not."""
@@ -135,9 +135,9 @@ def run_watch(paths: list[str], on_hit: Callable[[ScanHit], None],
 def quarantine_hit(paths: Paths, hit: ScanHit) -> str:
     """Move a flagged file out of harm's way. Shared by the foreground and
     background forms of `kos scan watch` so both quarantine the same way."""
-    qdir = paths.state / "quarantine"
+    qdir = paths.state.joinpath("quarantine")
     qdir.mkdir(parents=True, exist_ok=True)
-    qpath = qdir / f"{Path(hit.path).name}-{int(time.time())}"
+    qpath = qdir.joinpath(f"{Path(hit.path).name}-{time.time_ns() // 1_000_000_000}")
     os.replace(hit.path, qpath)
     return str(qpath)
 
@@ -151,7 +151,7 @@ class WatchJob:
     protected_dirs: list[str] = field(default_factory=list)
     pid: int = 0
     log_path: str = ""
-    started: float = 0.0
+    started: int = 0
     status: str = "starting"  # starting -> running -> exited
 
 
@@ -169,7 +169,7 @@ def _alive(pid: int) -> bool:
 
 class WatchRegistry:
     def __init__(self, paths: Paths):
-        self.dir = paths.state / "watchjobs"
+        self.dir = paths.state.joinpath("watchjobs")
 
     def new_id(self) -> str:
         return f"watch-{secrets.token_hex(3)}"
@@ -177,7 +177,7 @@ class WatchRegistry:
     def _file(self, job_id: str) -> Path:
         if "/" in job_id or job_id in ("", ".", ".."):
             raise WatchError(f"invalid watch job id {job_id!r}")
-        return self.dir / f"{job_id}.json"
+        return self.dir.joinpath(f"{job_id}.json")
 
     def write(self, job: WatchJob) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -226,7 +226,7 @@ def spawn_background(dirs: list[str], protected_dirs: list[str], paths: Paths,
     pid = os.fork()
     if pid:  # parent
         job = WatchJob(id=job_id, dirs=dirs, protected_dirs=protected_dirs, pid=pid,
-                       log_path=str(log_path), started=time.time(), status="running")
+                       log_path=str(log_path), started=time.time_ns() // 1_000_000_000, status="running")
         registry.write(job)
         return job
     # child: becomes the watcher

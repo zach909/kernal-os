@@ -85,6 +85,13 @@ class Broker:
         self.attached: Optional[socket.socket] = None
         self._control_pending: dict[socket.socket, bytearray] = {}
         self._stop = False
+        # Everything the broker waits for is a file descriptor, so an idle broker
+        # sleeps in select() with no timeout and wakes zero times per second:
+        # the app exiting (pidfd) and SIGTERM (a pipe the signal handler writes to).
+        self._pidfd = _pidfd(app_proc.pid)
+        self._wake_r, self._wake_w = os.pipe()
+        os.set_blocking(self._wake_r, False)
+        os.set_blocking(self._wake_w, False)
 
     @staticmethod
     def _bind(path: str) -> socket.socket:
@@ -97,18 +104,6 @@ class Broker:
         os.chmod(path, 0o600)
         s.listen(4)
         return s
-        self.listener.bind(inst.sock_path)
-        os.chmod(inst.sock_path, 0o600)
-        self.listener.listen(1)
-        self.attached: Optional[socket.socket] = None
-        self._stop = False
-        # Everything the broker waits for is a file descriptor, so an idle broker
-        # sleeps in select() with no timeout and wakes zero times per second:
-        # the app exiting (pidfd) and SIGTERM (a pipe the signal handler writes to).
-        self._pidfd = _pidfd(app_proc.pid)
-        self._wake_r, self._wake_w = os.pipe()
-        os.set_blocking(self._wake_r, False)
-        os.set_blocking(self._wake_w, False)
 
     def _handle_sigterm(self, signum, frame) -> None:
         self._stop = True
@@ -221,10 +216,8 @@ class Broker:
             while not self._stop:
                 if self.app_proc.poll() is not None:
                     break
-                fds = ([self.listener, self.control_listener, self.app_channel]
-                      + ([self.attached] if self.attached else [])
-                      + list(self._control_pending))
-                fds = [self.listener, self.app_channel, self._wake_r]
+                fds = [self.listener, self.control_listener, self.app_channel, self._wake_r,
+                       *self._control_pending]
                 if self._pidfd is not None:
                     fds.append(self._pidfd)
                 if self.attached:
@@ -298,10 +291,6 @@ class Broker:
                     os.close(fd)
                 except OSError:
                     pass
-        try:
-            os.unlink(self.inst.sock_path)
-        except FileNotFoundError:
-            pass
         if self.cache_dir is not None:
             cache.wipe(self.cache_dir)
         if self.on_exit is not None:
