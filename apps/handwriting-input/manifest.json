@@ -6,6 +6,8 @@
   "modes": [
     "tui"
   ],
-  "permissions": [],
-  "description": "Handwriting Input - Needs a pen or touch device and a recognition model. Apps get only the pointer events the OS forwards, and no model ships."
+  "permissions": [
+    "storage"
+  ],
+  "description": "Handwriting Input - Draw a letter or digit on a grid with the arrow keys and it is read by shape against 0-9 and A-Z; teach it your own shapes. No pen or touch device and no trained model: it reads 36"
 }

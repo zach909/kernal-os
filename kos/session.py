@@ -386,6 +386,10 @@ class Session:
                 self.guard.request_failed()
             self._send(out)
 
+        if msg["action"] == "open" and msg.get("mode") == wire_mode(self.mode) != self.mode:
+            # An app in a text or chars session asks for what it was told it is (tui or graphical). Open the
+            # new app the way this screen is shown, so a desktop over SSH stays drawn with characters.
+            msg = {**msg, "mode": self.mode}
         target = self.bridge.handle(msg, reply, self.authority)
         self.surface_dirty = True
         if target:

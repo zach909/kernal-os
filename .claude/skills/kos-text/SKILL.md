@@ -57,6 +57,22 @@ named `text` (`RESERVED_NAMES`). `protocol.validate_app_message` takes `screen` 
   mouse reporting (`enable_mouse` does nothing).
 - New output needs a test that every line is `KOS| ` or `app| ` and that no `\x1b` appears.
 
+## Drawing with characters (`chars`)
+
+`kos/textdraw.py` (`TextDrawSurface`) is the other text view: a *graphical* app's `frame` ops drawn on a
+character grid, full screen, mouse working (`run chars NAME`, `kos boot desktop --chars`). `chars` is a run
+mode like `text`: `supports_mode` lets any `graphical` app run in it, `wire_mode` tells the app `graphical`,
+a manifest cannot declare it, and no app can be named `chars`. Keep these true:
+
+- Every cell holds one character from `safe_char` (no control, bidi, combining or double-width character);
+  only the OS's own escape sequences reach the terminal.
+- A click is told to the app at the centre pixel of its cell (`to_app_coords`), and a rect fills a cell exactly
+  when that centre is inside it. Do not change one without the other (`tests/test_textdraw.py` checks 300 rects).
+- Title, status, pointer and the password overlay are drawn after the app's ops. Work per frame is capped
+  (`WORK_BUDGET`); dropped ops are counted and shown, never queued. The graphics guard (`frame-budget`) applies.
+- System apps (`kapp.is_system_app`) must list `tui` and `graphical`. One that only has text pages uses
+  `App(pages=True)`: the SDK draws its pages as frames with a button row (`sdk.page_canvas`, `sdk.page_event`).
+
 ## Not covered (say so, do not claim it)
 
 Not tested on a real terminal, a serial console or a screen reader. The prefix stops forging an OS line

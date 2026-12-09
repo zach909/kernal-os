@@ -4,8 +4,12 @@
   "runtime": "python",
   "entry": "app:main",
   "modes": [
-    "tui"
+    "tui",
+    "graphical"
   ],
-  "permissions": [],
-  "description": "Battery and Power - Not an app: a sandboxed app cannot read the battery or change power state, and the OS has no power management yet. No `kos` command covers it; nothing in KOS reads battery or sets "
+  "permissions": [
+    "storage",
+    "service:system"
+  ],
+  "description": "Battery and Power - Charge, charging state and power supplies as the kernel reports them, and uptime. Read-only: it cannot change power settings, sleep or brightness; KOS has no power management yet."
 }

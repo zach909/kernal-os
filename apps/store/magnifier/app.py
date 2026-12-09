@@ -124,7 +124,7 @@ def lines(app, state):
 
 
 def main():
-    app = App()
+    app = App(pages=True)
     state = {"cam": 0, "zoom": 2, "cx": 0, "cy": 0, "shot": None,
              "msg": ["c takes one still picture: the camera opens only for that, and the OS asks for your password.",
                      "+ and - zoom, the arrow keys move, 0 to 9 choose the camera. This does not stream: it magnifies "

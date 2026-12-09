@@ -52,6 +52,13 @@ VERBS = (*LAUNCH, "close", "focus", "extend", "unextend")
 OPEN, CLOSE = "app.open", "app.close"
 UNATTENDED = (OPEN, CLOSE)
 
+# The password actions for using an app that an autonomy grant (kos/autonomy.py, ``--token``) may stand in for.
+# They are named here and imported there, and a grant is only ever redeemed by ``traverse`` itself (through
+# ``autonomy.TokenAuthority``), so a token never skips the gui and app layers. A normal grant may close an app;
+# only a privileged one (minted with the admin password, carrying the seal key) may start one.
+TOKEN_ACTIONS = (CLOSE,)
+PRIVILEGED_TOKEN_ACTIONS = (OPEN, "app.run", "app.graphical")
+
 
 @dataclass(frozen=True)
 class Request:

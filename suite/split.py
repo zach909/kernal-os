@@ -53,6 +53,12 @@ class Blocked(Exception):
 
 
 # ---------------------------------------------------------------- exact maths ----
+
+def _pages(e) -> bool:
+    """A system app with no graphical screens of its own: its manifest still says graphical (kapp.SYSTEM_MODES),
+    so the SDK draws its text pages graphically (``App(pages=True)``)."""
+    return not getattr(e, "graphical", False) and bool(getattr(e, "services", None) or getattr(e, "system", False))
+
 def qn(attr: str) -> ast.Attribute:
     return ast.Attribute(ast.Name("qnum", ast.Load()), attr, ast.Load())
 
@@ -674,7 +680,7 @@ def build_app(e, home: str, index: int, total: int) -> dict:
         + (f"from {home_mod} import {', '.join(wanted)}\n" if wanted else "")
         + "".join(f"from {m_} import {n_}\n" for m_, n_ in sorted(set(direct)))
         + "\n\nclass _Entry:\n    def __init__(self, **kw):\n        self.__dict__.update(kw)\n\n\n"
-        "def main():\n    host = AppHost(App())\n"
+        "def main():\n    host = AppHost(App(" + ("pages=True" if _pages(e) else "") + "))\n"
         f"    e = {entry_src}\n"
         f"    root = ({builder_src})(host, e)\n"
         "    run(host, root)\n")

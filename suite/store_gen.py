@@ -1416,8 +1416,13 @@ def build(e):
             .replace("@CIVIL@", CIVIL).replace("@COMMON@", COMMON).replace("@LISTED@", LISTED))
     # the listed skeleton refers to PREFIX, which only the apps that have it define
     code = HEAD.replace("@ID@", e["id"]).replace("@TITLE@", e["title"]).replace("@DOES@", e["does"]) + body
+    perms = PERMS.get(e["arch"], [])
+    system = any(p.startswith("service:") for p in perms)
+    if system:      # a system app ships tui and graphical (kapp.SYSTEM_MODES): the SDK draws its pages graphically
+        assert code.count("    app = App()\n") == 1, e["id"]
+        code = code.replace("    app = App()\n", "    app = App(pages=True)\n")
     manifest = {"name": "store." + e["id"], "version": "1.0", "runtime": "python", "entry": "app:main",
-                "modes": ["tui"], "permissions": PERMS.get(e["arch"], []),
+                "modes": ["tui", "graphical"] if system else ["tui"], "permissions": perms,
                 "description": (e["does"] + " " + (e["note"] or "")).strip()[:200]}
     return code, json.dumps(manifest, indent=2) + "\n"
 

@@ -43,20 +43,23 @@ MAX_ENTRIES = 4096
 MAX_UNCOMPRESSED = 1 << 30
 MAX_RATIO = 200
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}\Z")   # \Z, not $: "$" lets a trailing newline through
-# "text" is a way to *show* an app, not a kind of app: the non-graphical text layer (``textsurface.py``)
-# serves any app that has a ``tui`` mode, and the app is still told ``tui`` - it speaks ``screen``,
-# exactly as before. So a manifest can never declare "text" (MODES above) and nothing needs repacking.
-RUN_MODES = ("tui", "text", "graphical", "cmd")
+# "text" and "chars" are ways to *show* an app, not kinds of app. "text" is the non-graphical text layer
+# (``textsurface.py``): it serves any app that has a ``tui`` mode, and the app is still told ``tui`` - it speaks
+# ``screen``, exactly as before. "chars" (``textdraw.py``) serves any app that has a ``graphical`` mode: the app
+# is told ``graphical``, sends the same ``frame`` ops, and the OS draws them with characters. So a manifest can
+# never declare either (MODES below) and nothing needs repacking.
+RUN_MODES = ("tui", "text", "graphical", "chars", "cmd")
+_SHOWN_AS = {"text": "tui", "chars": "graphical"}
 
 
 def supports_mode(modes, mode: str) -> bool:
     """May an app whose manifest lists ``modes`` be run in ``mode``?"""
-    return mode in modes or (mode == "text" and "tui" in modes)
+    return mode in modes or (mode in _SHOWN_AS and _SHOWN_AS[mode] in modes)
 
 
 def wire_mode(mode: str) -> str:
-    """The mode the *app* is told. The text layer is the OS's business; the app just sees tui."""
-    return "tui" if mode == "text" else mode
+    """The mode the *app* is told. The text and chars layers are the OS's business: the app sees tui or graphical."""
+    return _SHOWN_AS.get(mode, mode)
 # An id is the path of groups down to the app, joined with dots: ``backup.add`` is the app
 # ``add`` in the group ``backup``. Groups nest as deep as you like - there is no level limit. The
 # only bound is the id's total length (it becomes a file name, ``<id>.kapp``, and an instance
@@ -66,7 +69,7 @@ MAX_ID_LEN = 200
 ID_PATTERN = r"[a-z][a-z0-9-]{0,31}(?:\.[a-z][a-z0-9-]{0,31})*"
 ID_RE = re.compile(rf"^(?=.{{1,{MAX_ID_LEN}}}\Z){ID_PATTERN}\Z")      # length first: no regex work on a huge string
 INSTANCE_RE = re.compile(rf"^(?=.{{1,{MAX_ID_LEN + 7}}}\Z){ID_PATTERN}-[0-9a-f]{{6}}\Z")
-RESERVED_NAMES = {"graphical", "text", "kos", "system", "all"}
+RESERVED_NAMES = {"graphical", "text", "chars", "kos", "system", "all"}
 RUNTIMES = {"python", "native"}
 MODES = {"tui", "graphical", "cmd"}
 # ``admin`` lets a program ask the OS for the administrator keyboard's one job, the guarded file
@@ -92,6 +95,19 @@ _MANIFEST_KEYS = {"name", "version", "runtime", "entry", "modes", "permissions",
 # An extension or a mod is still a .kapp: installed, scanned, sealed, permitted and opened like any other.
 KINDS = ("app", "extension", "mod")
 SYSTEM_APP_NAMES = ("taskbar", "app-library")
+# A system app must be usable both ways: as text (a serial console, SSH, a screen reader, no framebuffer) and
+# graphically. Its manifest lists both ``tui`` and ``graphical``; that is what lets the OS show it in all four
+# run modes (tui, text, graphical, chars). See is_system_app() for which apps these are.
+SYSTEM_MODES = ("tui", "graphical")
+
+
+def is_system_app(name: str, permissions) -> bool:
+    """An app that is one of the OS's own (the taskbar, the App Library) or that can ask the OS to act: it holds
+    ``system`` (opens and closes apps) or a ``service:GROUP`` (the OS's own functions). Only permissions the
+    manifest declares count; a program inside a group (``ask:ACTION``) is not one."""
+    perms = [str(p) for p in permissions]
+    return name in SYSTEM_APP_NAMES or "system" in perms or any(SERVICE_PERM_RE.match(p) for p in perms)
+
 EXTENSION_FILE = "extension.json"
 
 # Every app can explain itself: ``help.json`` is its own "help" command, as data. It is validated
@@ -190,6 +206,10 @@ class Manifest:
                             f"'ask:ACTION' (one of {', '.join(ASK_ACTIONS)}), "
                             "'owns:NAME' (create a shared folder), 'uses:NAME' (look for one) "
                             "or 'service:GROUP' (ask the OS for a group of functions)")
+        if is_system_app(name, perms) and not set(SYSTEM_MODES) <= set(modes):
+            raise KAppError(f"{name} is a system app (it is one of {', '.join(SYSTEM_APP_NAMES)}, or holds the "
+                            f"'system' or a 'service:' permission): it must ship {' and '.join(SYSTEM_MODES)} modes "
+                            f"(so it works as text and graphically), it has: {', '.join(modes)}")
         desc = d.get("description", "")
         if not isinstance(desc, str) or len(desc) > 200:
             raise KAppError("description must be a string of at most 200 characters")

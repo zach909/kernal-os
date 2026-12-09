@@ -12,9 +12,10 @@
     run NAME                        run the app as a text (TUI) page
     run text NAME                   run it as plain text only: no colours, no cursor, no screen
     run graphical NAME              run the app's graphical version
+    run chars NAME                  run the graphical version drawn with characters (no framebuffer, mouse works)
     run cmd NAME                    run it with no drawing: raw command stream
-    run [graphical|text|cmd] NAME --cell C   run it inside kernel cell C
-    kos open [graphical|text|cmd] NAME   open an app in the background, return immediately
+    run [graphical|text|chars|cmd] NAME --cell C   run it inside kernel cell C
+    kos open [graphical|text|chars|cmd] NAME   open an app in the background, return immediately
     kos go kos://NAME[/path][?q]    open an address, like a browser's address bar (run/open take them too)
     kos extend NAME                 switch an extension or mod on for the app it extends (password)
     kos extend --revoke NAME / --list
@@ -26,9 +27,8 @@
     kos close ID                    stop an app opened with 'kos open'
     kos control ID mouse move X Y / click BUTTON X Y / scroll DY X Y
     kos control ID keyboard KEY [KEY...]   drive a booted device with a command
-    kos boot desktop                choose among open apps (no desktop otherwise)
     kos desktop install             pack, scan, install + permit the taskbar, App Library, mouse, keyboard, display, wallpaper
-    kos boot desktop [--graphical]  the desktop screen + App Library + search; right mouse = App Library, Windows key = search
+    kos boot desktop [--graphical|--chars]  the desktop screen + App Library + search; right mouse = App Library, Windows key = search
     kos ls PATH / kos cat PATH      browse/view real dirs and zips - never extracted
     kos explore [PATH]              interactive cd/ls/cat, straight into zip files
     kos activity                    one feed: open apps + recent password decisions
@@ -38,6 +38,7 @@
     kos scan watch DIR...           scan every file written here until Ctrl-C (password to start)
     kos update all --from DIR       update every installed app that's newer in DIR, scanned first
     kos optimize                    recompress apps, prune dead state, reclaim disk space
+    kos debian check|upgrade|confirm|undo|status   upgrade this Debian machine to KOS in place
     kos mv SRC DST                  move a file: separate passwords for move, optimize, scan
     kos cell start NAME --kernel K --initrd I [--cpus 2,3] [--memory 256]
     kos cell list | kos cell stop NAME
@@ -78,6 +79,8 @@ from .launchmap import APP_FOR_COMMAND
 from .auth import (AuthError, Authority, AuthorizationDenied, KdfParams, PasswordStore,
                    derive_master, subkey)
 from .cells import CellError
+from .exact import frac
+from .crypto import CryptoError
 from .kapp import MANIFEST, KApp, KAppError, has_program_below, pack, pack_tree
 from .paths import Paths
 from .permit import PermitError
@@ -122,6 +125,8 @@ def _authorize_or_redeem_privileged(paths: Paths, args, action: str, target: str
         from .autonomy import AutonomyStore
         return AutonomyStore(paths).redeem_privileged(token, action, target)
     return _authority(paths)[0].authorize(action, target)
+
+
 def _view(paths: Paths, what: str) -> None:
     """Looking at what is installed, open, logged or owed needs the password too: the audit log and
     the activity feed show what you did and which apps you run. Refused before anything is printed."""
@@ -164,12 +169,14 @@ def cmd_setup(args, paths: Paths) -> int:
 def cmd_passwd(args, paths: Paths) -> int:
     authority, prompter = _authority(paths)
     store = AppStore(paths)
+    from . import crypto
     with authority.authorize("auth.change") as old:
         new_pw = _new_password(prompter)
         params = _kdf(args)
         with derive_master(new_pw, params, authority.store.chip_secret()) as master:   # keeps the chip
-            n = store.reseal_all(old, subkey(master, SEAL_KEY_LABEL))
-            authority.store.write(params, master, authority.store.throttle_base())
+            with crypto.rekey(paths, old, master):     # the sealed data key moves to the new password, crash-safe
+                n = store.reseal_all(old, subkey(master, SEAL_KEY_LABEL))
+                authority.store.write(params, master, authority.store.throttle_base())
     print(f"Password changed; {n} app(s) re-sealed.")
     print("Remember to also change the disk password: cryptsetup luksChangeKey <root device>")
     return 0
@@ -213,22 +220,25 @@ def cmd_pack(args, paths: Paths) -> int:
 
 
 def cmd_install(args, paths: Paths) -> int:
-    """Normally: pass the live `Authority` straight through, unchanged -
-    `AppStore._install` parses the file and asks for the password against
-    the app's real name in one step, exactly as it always has. Only with
-    `--privileged-token` do we need to look at the name *first*, so the
-    grant we redeem is checked against exactly the app actually being
-    installed, not just whatever the grant's issuer typed by hand."""
+    """Normally: pass the live `Authority` straight through - `AppStore._install`
+    parses each file and asks for the password against the app's real name in
+    one step. A folder of programs (what `kos pack` wrote) installs each one on
+    its own, scanned and sealed on its own, each asking for the password. Only
+    with `--privileged-token` do we look at the name *first*, so the grant we
+    redeem is checked against exactly the app actually being installed, not
+    just whatever the grant's issuer typed by hand."""
+    src = Path(args.file)
     token = getattr(args, "privileged_token", None)
     if token:
+        if src.is_dir():
+            raise KAppError("--privileged-token installs one .kapp file, not a folder")
         from .autonomy import AutonomyStore
         from .kapp import KApp
-        name = KApp.from_file(Path(args.file)).manifest.name
-        grant_or_authority = AutonomyStore(paths).redeem_privileged(token, "app.install", name)
-    else:
-        grant_or_authority, _ = _authority(paths)
-    m = AppStore(paths).install(Path(args.file), grant_or_authority)
-    print(f"installed {m.name} {m.version} (modes: {', '.join(m.modes)}) - kept zipped, sealed")
+        name = KApp.from_file(src).manifest.name
+        grant = AutonomyStore(paths).redeem_privileged(token, "app.install", name)
+        m = AppStore(paths).install(src, grant)
+        print(f"installed {m.name} {m.version} (modes: {', '.join(m.modes)}) - kept zipped, sealed")
+        return 0
     authority, _ = _authority(paths)
     src = Path(args.file)
     # A folder of programs (what `kos pack` wrote): each one is installed on its own, scanned and
@@ -286,9 +296,9 @@ def cmd_list(args, paths: Paths) -> int:
 def _parse_run_target(words: list[str]) -> tuple[str, str]:
     if len(words) == 1:
         return "tui", words[0]
-    if len(words) == 2 and words[0] in ("graphical", "text", "cmd"):
+    if len(words) == 2 and words[0] in ("graphical", "text", "chars", "cmd"):
         return words[0], words[1]
-    raise KAppError("usage: run [graphical|text|cmd] APP")
+    raise KAppError("usage: run [graphical|text|chars|cmd] APP")
 
 
 def _address_and_mode(explicit: str | None, text: str):
@@ -468,26 +478,16 @@ def cmd_control(args, paths: Paths) -> int:
 
 def cmd_close(args, paths: Paths) -> int:
     """Stop an open app - live, with the password, or unattended with a
-    `--token` from `kos autonomy grant app.close ID ...` issued earlier."""
-    import signal
-    import time as _time
-    from .registry import Registry
-
-    registry = Registry(paths)
-    inst = registry.get(args.id)
-    with _authorize_or_redeem(paths, args, "app.close", inst.id):
-        if inst.status == "running":
-            try:
-                os.kill(inst.broker_pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            for _ in range(20):  # give the broker a moment to shut the app down cleanly
-                if not os.path.exists(str(paths.state / "instances" / f"{inst.id}.json")):
-                    break
-                _time.sleep(0.1)
-        registry.remove(inst.id)
-    authority, _ = _authority(paths)
-    inst = close_instance(paths, authority, args.id)
+    `--token` from `kos autonomy grant app.close ID ...` issued earlier. Both go
+    through the layers (gui, app, kernel); the token only stands in for the
+    password at the kernel layer."""
+    token = getattr(args, "token", None)
+    if token:
+        from .autonomy import TokenAuthority
+        inst = close_instance(paths, TokenAuthority(paths, token), args.id)
+    else:
+        authority, _ = _authority(paths)
+        inst = close_instance(paths, authority, args.id)
     print(f"closed {inst.id}")
     return 0
 
@@ -513,25 +513,10 @@ def cmd_boot(args, paths: Paths) -> int:
     from .desktop import Desktop, DesktopError
     from .registry import Registry
 
+    if getattr(args, "graphical", False) and getattr(args, "chars", False):
+        raise KAppError("choose --graphical or --chars, not both")
+    mode = "graphical" if args.graphical else ("chars" if getattr(args, "chars", False) else "tui")
     _authorize_or_redeem(paths, args, "device.desktop", "").close()
-    registry = Registry(paths)
-    insts = [i for i in registry.list() if i.status == "running"]
-    if not insts:
-        print("no apps open (kos open NAME first)")
-        return 0
-    with RawTerminal() as term:
-        term.write("\x1b[?1049l")  # desktop chooser is plain scrollback, not alt-screen
-    print("\r\nKOS desktop - open apps:\r\n")
-    for n, i in enumerate(insts, 1):
-        print(f"  {n}. {i.name} [{i.mode}]  ({i.id})\r")
-    print("\r\nq to cancel\r\n")
-    choice = input("attach to: ").strip()
-    if not choice or choice == "q":
-        return 0
-    mode = "graphical" if args.graphical else "tui"
-    authority, prompter = _authority(paths)
-    authority.authorize("device.desktop").close()
-    prompter.close()
     installed = {a.name for a in AppStore(paths).installed()}
     # The home screen is the desktop (wallpaper, icons, bar) when it is installed, else the plain taskbar.
     home = _ensure_open(paths, "desktop" if "desktop" in installed else "taskbar", mode)
@@ -701,6 +686,7 @@ def _build_surface(mode, name, term):
     from .cmdsurface import CmdSurface
     from .devices import EvdevDevices, TerminalDevices
     from .display import FbdevBackend, GraphicalSurface, TerminalBackend
+    from .textdraw import TextDrawSurface
     from .textsurface import TextSurface
     from .tui import TUISurface
 
@@ -713,6 +699,8 @@ def _build_surface(mode, name, term):
         return TUISurface(1, cols, rows, name), TerminalDevices(term, cell_to_pixels=False)
     if mode == "text":
         return TextSurface(1, cols, rows, name), TerminalDevices(term, cell_to_pixels=False)
+    if mode == "chars":
+        return TextDrawSurface(1, cols, rows, name), TerminalDevices(term, cell_to_pixels=False)
     if use_fb:
         backend = FbdevBackend(tty_fd=0)
         return (GraphicalSurface(backend, status_in_frame=True),
@@ -853,7 +841,6 @@ def cmd_permit(args, paths: Paths) -> int:
         raise KAppError("usage: kos permit NAME | kos permit --revoke NAME | kos permit --list")
     if not args.revoke:
         _refuse_group(paths, args.name)       # before any password: there is nothing to approve
-    authority, _ = _authority(paths)
     action = "app.revoke" if args.revoke else "app.permit"
     with _authorize_or_redeem(paths, args, action, args.name):
         if args.revoke:
@@ -869,19 +856,73 @@ def cmd_permit(args, paths: Paths) -> int:
     return 0
 
 
+def cmd_dirs(args, paths: Paths) -> int:
+    """Where an app's stuff lives: cache (wiped), data (kept), run (live state)."""
+    from .appdirs import AppDirs
+    d = AppDirs(paths, args.name)
+    for label, p, note in (("cache", d.cache, "scratch, wiped when the app ends"), ("data", d.data, "private user data, kept"),
+                           ("run", d.run, "running instances: record, socket, log")):
+        n = len(list(p.glob("*"))) if p.is_dir() else 0
+        print(f"{label:6} {p}  [{n} entries]  {note}")
+    print(f"perms  {paths.state / 'permissions' / 'grants.json'}  universal, for every app")
+    return 0
+
+
+def cmd_aios(args, paths: Paths) -> int:
+    """AI OS: `kos aios status` lists the four layers; `kos aios gui|app|kernel|skill WORDS...` runs one
+    request on a layer. No password: NeuroClaw's own approvals decide what happens."""
+    from . import aios
+    if args.layer == "status":
+        info = aios.status()
+        for l in info.get("layers", []):
+            print(f"{'ok ' if l.get('available') else 'no '} {l['id']:7} {l['label']}" + (f" ({l['reason']})" if l.get("reason") else ""))
+        return 0
+    out = aios.run_layer(args.layer, args.words)
+    print(out.get("text", ""))
+    status = out.get("status")
+    return 0 if status == "ran" else 4 if status == "held" else 1
+
+
+def cmd_ai(args, paths: Paths) -> int:
+    """`kos ai set|show|clear`: the one model endpoint the OS may send text to. Every form needs the
+    password. Asking the AI is not a command: it is the `ai` app, or any app with the `ai` permission."""
+    from . import ai
+    if args.what == "set":
+        ai.check_endpoint(args.url)                       # refuse a bad address before any prompt
+        key = os.environ.get("KOS_AI_KEY", "")         # never on the command line: argv is public
+        if not key and not args.url.startswith("http://") and sys.stdin.isatty():
+            import getpass
+            key = getpass.getpass("API key (hidden): ")
+        authority, _ = _authority(paths)
+        with authority.authorize("ai.config", "set") as grant:
+            ep = ai.save(paths, args.url, args.provider, args.model, key.strip(), grant)
+        print(f"AI set: {ep.provider} {ep.model} at {ep.host} ({'this computer' if ep.local else 'https'})")
+        return 0
+    authority, _ = _authority(paths)
+    if args.what == "clear":
+        with authority.authorize("ai.config", "clear"):
+            print("AI removed" if ai.clear(paths) else "no AI was set up")
+        return 0
+    with authority.authorize("ai.config", "show"):
+        ep = ai.load(paths)
+    key = "set, sealed" if ep.sealed else ("set, IN CLEAR - sealed the next time it is used" if ep.legacy else "none")
+    print(f"{ep.provider} {ep.model} at {ep.url} (key {key})")
+    return 0
+
+
 def cmd_scan(args, paths: Paths) -> int:
-    """`kos scan file PATH` checks one file or zip right now, no password
-    needed (it's read-only, like `kos list`). `kos scan watch DIR...` is
-    different: starting it needs the password, the same as starting a
-    kernel cell, because from that point on it keeps running and acting -
-    scanning every file written under those directories - until you stop
-    it. `kos scan protect DIR` goes further: the directory is locked (no
-    write access for anyone, not even you) the instant you protect it, and
-    stays locked except while a `kos scan watch` covering it is actively
-    running - that's what "needs the password to start, but blocks you from
-    moving a file in if you don't let it start" means literally."""
+    """`kos scan file PATH` is the Scanner app now (see launchmap.py). `kos scan
+    watch DIR...` scans every file written under those directories until you
+    stop it: starting it needs the password, the same as starting a kernel
+    cell, because from that point on it keeps running and acting. `kos scan
+    protect DIR` goes further: the directory is locked (no write access for
+    anyone, not even you) the instant you protect it, and stays locked except
+    while a `kos scan watch` covering it is actively running - that's what
+    "needs the password to start, but blocks you from moving a file in if you
+    don't let it start" means literally."""
+    if args.scan_cmd == "file":
+        return _launcher("scan")(args, paths)
     from .protect import ProtectStore, held_unlock
-    from .scan import scan_file
 
     if args.scan_cmd == "protect":
         ProtectStore(paths).protect(args.dir, _authority(paths)[0])
@@ -925,9 +966,9 @@ def cmd_scan(args, paths: Paths) -> int:
                 except ProcessLookupError:
                     pass
                 for _ in range(20):
-                    if not os.path.exists(str(paths.state / "watchjobs" / f"{job.id}.json")):
+                    if not registry._file(job.id).exists():
                         break
-                    _time.sleep(0.1)
+                    _time.sleep(frac("1/10"))
             registry.remove(job.id)
         print(f"stopped {job.id}")
         return 0
@@ -944,7 +985,7 @@ def cmd_scan(args, paths: Paths) -> int:
 
         if args.background:
             paths.ensure()
-            log_path = paths.logs / f"scan-{Path(real_dirs[0]).name}-{os.getpid()}.log"
+            log_path = paths.logs.joinpath(f"scan-{Path(real_dirs[0]).name}-{os.getpid()}.log")
             job = spawn_background(real_dirs, protected_dirs, paths, log_path)
             print(f"watching in the background as {job.id} - {', '.join(real_dirs)}")
             print(f"  kos scan jobs   |   kos scan stop {job.id}")
@@ -963,17 +1004,9 @@ def cmd_scan(args, paths: Paths) -> int:
             except OSError as e:
                 print(f"\x1b[1;31mFLAGGED\x1b[0m {hit.path}: {hit.result.summary()} - "
                      f"could NOT be quarantined ({e}) - still on disk")
-def cmd_dirs(args, paths: Paths) -> int:
-    """Where an app's stuff lives: cache (wiped), data (kept), run (live state)."""
-    from .appdirs import AppDirs
-    d = AppDirs(paths, args.name)
-    for label, p, note in (("cache", d.cache, "scratch, wiped when the app ends"), ("data", d.data, "private user data, kept"),
-                           ("run", d.run, "running instances: record, socket, log")):
-        n = len(list(p.glob("*"))) if p.is_dir() else 0
-        print(f"{label:6} {p}  [{n} entries]  {note}")
-    print(f"perms  {paths.state / 'permissions' / 'grants.json'}  universal, for every app")
-    return 0
 
+        def on_scan(path: str) -> None:
+            print(f"scanned: {path}")
 
         contexts = [held_unlock(d, d in protected_dirs) for d in real_dirs]
         try:
@@ -988,66 +1021,16 @@ def cmd_dirs(args, paths: Paths) -> int:
                 ctx.__exit__(None, None, None)
             for d in protected_dirs:
                 print(f"relocked (protected): {d}")
-def cmd_aios(args, paths: Paths) -> int:
-    """AI OS: `kos aios status` lists the four layers; `kos aios gui|app|kernel|skill WORDS...` runs one
-    request on a layer. No password: NeuroClaw's own approvals decide what happens."""
-    from . import aios
-    if args.layer == "status":
-        info = aios.status()
-        for l in info.get("layers", []):
-            print(f"{'ok ' if l.get('available') else 'no '} {l['id']:7} {l['label']}" + (f" ({l['reason']})" if l.get("reason") else ""))
         return 0
-    out = aios.run_layer(args.layer, args.words)
-    print(out.get("text", ""))
-    status = out.get("status")
-    return 0 if status == "ran" else 4 if status == "held" else 1
+
+    raise KAppError("usage: kos scan file|watch|protect|unprotect|protected|jobs|stop")
 
 
-def cmd_ai(args, paths: Paths) -> int:
-    """`kos ai set|show|clear`: the one model endpoint the OS may send text to. Every form needs the
-    password. Asking the AI is not a command: it is the `ai` app, or any app with the `ai` permission."""
-    from . import ai
-    if args.what == "set":
-        ai.check_endpoint(args.url)                       # refuse a bad address before any prompt
-        key = os.environ.get("KOS_AI_KEY", "")         # never on the command line: argv is public
-        if not key and not args.url.startswith("http://") and sys.stdin.isatty():
-            import getpass
-            key = getpass.getpass("API key (hidden): ")
-        authority, _ = _authority(paths)
-        with authority.authorize("ai.config", "set"):
-            ep = ai.save(paths, args.url, args.provider, args.model, key.strip())
-        print(f"AI set: {ep.provider} {ep.model} at {ep.host} ({'this computer' if ep.local else 'https'})")
-        return 0
-    authority, _ = _authority(paths)
-    if args.what == "clear":
-        with authority.authorize("ai.config", "clear"):
-            print("AI removed" if ai.clear(paths) else "no AI was set up")
-        return 0
-    with authority.authorize("ai.config", "show"):
-        ep = ai.load(paths)
-    print(f"{ep.provider} {ep.model} at {ep.url} (key {'set' if ep.key else 'none'})")
-    return 0
 
+    def on_scan(path: str) -> None:
+        print(f"scanned: {path}")
 
-def cmd_scan(args, paths: Paths) -> int:
-    """`kos scan watch DIR...` scans every file written under those directories until you stop it. Starting it
-    needs the password, the same as starting a kernel cell, because from that point on it keeps running and
-    acting. `kos scan file` is the Scanner app now (see launchmap.py)."""
-    if args.scan_cmd == "file":
-        return _launcher("scan")(args, paths)
-    from .watch import ScanHit, run_watch
-    for d in args.dirs:
-        if not os.path.isdir(d):
-            raise KAppError(f"not a directory: {d}")
-    authority, prompter = _authority(paths)
-    authority.authorize("scan.watch", ", ".join(args.dirs)).close()
-    prompter.close()
-    print(f"watching {', '.join(args.dirs)} - every file written here is scanned. Ctrl-C to stop.")
-
-    def on_hit(hit: "ScanHit") -> None:
-        print(f"\x1b[1;31mFLAGGED\x1b[0m {hit.path}: {hit.result.summary()}")
-
-def cmd_admin(args, paths: Paths) -> int:
+def cmd_adminslot(args, paths: Paths) -> int:
     """A second, higher-privileged password. Setting one up needs the
     owner's password (you must already have full access to grant more of
     it), and logging in with it - at the real console, via kos-init - gives
@@ -1055,7 +1038,7 @@ def cmd_admin(args, paths: Paths) -> int:
     'no root login exists' design from the first version of KOS,
     deliberately, off by default, only for someone who explicitly creates
     it with the keys they already hold."""
-    from .admin import AdminError, AdminStore
+    from .adminslot import AdminStore
 
     store = AdminStore(paths)
     if args.admin_cmd == "status":
@@ -1080,7 +1063,7 @@ def cmd_admin(args, paths: Paths) -> int:
         store.remove(authority)
         print("admin account removed")
         return 0
-    raise KAppError("usage: kos admin setup|remove|status")
+    raise KAppError("usage: kos adminslot setup|remove|status")
 
 
 def cmd_autonomy(args, paths: Paths) -> int:
@@ -1090,6 +1073,7 @@ def cmd_autonomy(args, paths: Paths) -> int:
     genuinely can, because it's the one thing carrying real seal-derivation
     power - use --privileged deliberately, briefly, and narrowly."""
     from .autonomy import AUTONOMOUS_ACTIONS, AutonomyStore, PRIVILEGED_ACTIONS
+    from . import layers
 
     store = AutonomyStore(paths)
     if args.autonomy_cmd == "list":
@@ -1099,13 +1083,13 @@ def cmd_autonomy(args, paths: Paths) -> int:
         if not grants and not privileged:
             print("no autonomous grants issued")
         for g in grants:
-            left = max(0, g.expires_at - _t.time())
+            left = max(0, g.expires_at - _t.time_ns() // 1_000_000_000)
             print(f"{g.id:20} {g.action:14} {g.target:24} "
-                 f"{g.uses_remaining}/{g.max_uses} uses, {left:.0f}s left")
+                 f"{g.uses_remaining}/{g.max_uses} uses, {left}s left")
         for g in privileged:
-            left = max(0, g["expires_at"] - _t.time())
+            left = max(0, g["expires_at"] - _t.time_ns() // 1_000_000_000)
             print(f"{g['id']:20} {g['action']:14} {g['target']:24} "
-                 f"{g['uses_remaining']}/{g['max_uses']} uses, {left:.0f}s left  [PRIVILEGED]")
+                 f"{g['uses_remaining']}/{g['max_uses']} uses, {left}s left  [PRIVILEGED]")
         return 0
     if args.autonomy_cmd == "actions":
         print("actions that can ever be granted for autonomous use (kos autonomy grant):")
@@ -1123,7 +1107,7 @@ def cmd_autonomy(args, paths: Paths) -> int:
                                       duration_s=args.for_seconds, max_uses=args.uses)
         print(f"PRIVILEGED grant issued: {g_id}")
         print(f"  ...--privileged-token {g_id}")
-        print(f"  good for {args.uses} use(s), expires in {args.for_seconds:.0f}s")
+        print(f"  good for {args.uses} use(s), expires in {args.for_seconds}s")
         print("  this genuinely carries install/run/optimize power until it expires - "
              "treat the grant file like a password.")
         return 0
@@ -1137,7 +1121,7 @@ def cmd_autonomy(args, paths: Paths) -> int:
         g = store.issue(args.action, args.target, authority,
                         duration_s=args.for_seconds, max_uses=args.uses)
         usage = {
-            "app.close": f"kos close {args.target} --token {g.id}",
+            layers.CLOSE: f"kos close {args.target} --token {g.id}",
             "app.permit": f"kos permit {args.target} --token {g.id}",
             "app.revoke": f"kos permit {args.target} --revoke --token {g.id}",
             "cell.start": f"kos cell start {args.target} ... --token {g.id}",
@@ -1147,7 +1131,7 @@ def cmd_autonomy(args, paths: Paths) -> int:
         }.get(args.action, f"--token {g.id}")
         print(f"granted: {g.id}")
         print(f"  {usage}")
-        print(f"  good for {args.uses} use(s), expires in {args.for_seconds:.0f}s")
+        print(f"  good for {args.uses} use(s), expires in {args.for_seconds}s")
         return 0
     if args.autonomy_cmd == "revoke":
         authority, _ = _authority(paths)
@@ -1157,13 +1141,6 @@ def cmd_autonomy(args, paths: Paths) -> int:
     raise KAppError("usage: kos autonomy grant|list|revoke|actions")
 
 
-    def on_scan(path: str) -> None:
-        print(f"scanned: {path}")
-
-    try:
-        run_watch(args.dirs, on_hit, lambda: False, on_scan=on_scan)
-    except KeyboardInterrupt:
-        print("\nstopped")
 def cmd_optimize(args, paths: Paths) -> int:
     from .optimize import optimize
     report = optimize(paths, _authorize_or_redeem_privileged(paths, args, "disk.optimize", ""))
@@ -1715,11 +1692,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("remove", help="remove an app")
     s.add_argument("name")
     sub.add_parser("list", help="list installed apps")
-    s = sub.add_parser("run", help="run an app: run [graphical|text|cmd] NAME")
+    s = sub.add_parser("run", help="run an app: run [graphical|text|chars|cmd] NAME")
     s.add_argument("target", nargs="+")
     s.add_argument("--cell", help="run inside this kernel cell")
-    s = sub.add_parser("open", help="open an app in the background: open [graphical|text|cmd] NAME")
-    s.add_argument("mode", nargs="?", choices=["graphical", "text", "cmd"], default=None)
+    s = sub.add_parser("open", help="open an app in the background: open [graphical|text|chars|cmd] NAME")
+    s.add_argument("mode", nargs="?", choices=["graphical", "text", "chars", "cmd"], default=None)
     s.add_argument("name")
     s = sub.add_parser("go", help="open an address, like a browser's address bar: go kos://NAME[/path][?query]")
     s.add_argument("address")
@@ -1743,12 +1720,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("close", help="stop an app opened with 'kos open'")
     s.add_argument("id")
     s.add_argument("--token", help="redeem an autonomy grant instead of asking for the password")
-    s = sub.add_parser("boot", help="boot desktop: choose among open apps")
-    s.add_argument("what", choices=["desktop"])
-    s.add_argument("--token", help="redeem an autonomy grant instead of asking for the password")
     s = sub.add_parser("boot", help="boot the desktop: the taskbar + App Library, made of apps")
     s.add_argument("what", choices=["desktop"])
+    s.add_argument("--token", help="redeem an autonomy grant instead of asking for the password")
     s.add_argument("--graphical", action="store_true", help="draw the desktop graphically")
+    s.add_argument("--chars", action="store_true", help="draw the graphical desktop with characters (no framebuffer)")
     s = sub.add_parser("desktop", help="set up the desktop apps")
     s.add_argument("desktop_cmd", choices=["install"])
     s.add_argument("--from", dest="src", help="directory holding taskbar/ and app-library/")
@@ -1765,7 +1741,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--revoke", action="store_true", help="take away permission instead of granting it")
     s.add_argument("--list", action="store_true", help="list every app with permission to run")
     s.add_argument("--token", help="redeem an autonomy grant instead of asking for the password")
-    s = sub.add_parser("admin", help="a second, higher-privileged password (root at login)")
+    s = sub.add_parser("adminslot", help="a second, higher-privileged password (root at login)")
     sad = s.add_subparsers(dest="admin_cmd", required=True)
     sad.add_parser("setup", help="create the admin account (needs the owner's password)")
     sad.add_parser("remove", help="remove it (needs the owner's password specifically)")
@@ -1775,14 +1751,14 @@ def build_parser() -> argparse.ArgumentParser:
     sg = sa.add_parser("grant", help="issue a temporary permission (needs the password)")
     sg.add_argument("action", help="e.g. app.close, cell.start - see 'kos autonomy actions'")
     sg.add_argument("target")
-    sg.add_argument("--for", dest="for_seconds", type=float, default=3600,
+    sg.add_argument("--for", dest="for_seconds", type=int, default=3600,
                     help="seconds until it expires (default 3600)")
     sg.add_argument("--uses", type=int, default=1, help="how many times it can be redeemed")
     sgp = sa.add_parser("grant-privileged",
                         help="issue a PRIVILEGED permission - needs the ADMIN password")
     sgp.add_argument("action", help="e.g. app.install, disk.optimize - see 'kos autonomy actions'")
     sgp.add_argument("target")
-    sgp.add_argument("--for", dest="for_seconds", type=float, default=3600,
+    sgp.add_argument("--for", dest="for_seconds", type=int, default=3600,
                      help="seconds until it expires (default 3600)")
     sgp.add_argument("--uses", type=int, default=1, help="how many times it can be redeemed")
     sa.add_parser("list", help="list active grants, both tiers (no password needed)")
@@ -1880,6 +1856,8 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("app")
     s = sub.add_parser("folders", help="the standard data folders (create makes them; password)")
     s.add_argument("folders_cmd", nargs="?", choices=["list", "create"], default="list")
+    from .debupgrade import add_parser as _debian_parser
+    _debian_parser(sub)
     s = sub.add_parser("convert", help="convert a Debian .deb package into a .kapp (static programs only)")
     s.add_argument("file", help="the .deb to convert")
     s.add_argument("-o", "--output", required=True, help="the .kapp to create (must not exist)")
@@ -1931,14 +1909,6 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-COMMANDS = {"setup": cmd_setup, "passwd": cmd_passwd, "pack": cmd_pack,
-            "install": cmd_install, "update": cmd_update, "view": cmd_view, "remove": cmd_remove,
-            "list": cmd_list, "run": cmd_run, "open": cmd_open, "ps": cmd_ps, "attach": cmd_attach,
-            "close": cmd_close, "boot": cmd_boot, "ls": cmd_ls, "cat": cmd_cat,
-            "explore": cmd_explore, "activity": cmd_activity,
-            "permit": cmd_permit, "autonomy": cmd_autonomy, "admin": cmd_admin,
-            "scan": cmd_scan, "optimize": cmd_optimize, "mv": cmd_mv,
-            "cell": cmd_cell, "doctor": cmd_doctor, "audit": cmd_audit}
 def cmd_skills(args, paths: Paths) -> int:
     """`kos skills` is the Skill Maker app (a preview). `kos skills --out DIR` stays here: each SKILL.md is a
     guarded write (administrator keyboard, scan, optimize), and the exclusive keyboard is not something an app
@@ -1994,23 +1964,23 @@ def _launcher(command: str):
     return go
 
 
+def _cmd_debian(args, paths: Paths) -> int:
+    from .debupgrade import cmd_debian
+    return cmd_debian(args, paths)
+
+
 # Commands that are apps now (kos/launchmap.py) only open the app; `skills` and `scan` keep their own
 # function because `skills --out` and `scan watch` are guarded writes / a watcher the OS itself runs.
 COMMANDS = {
     "setup": cmd_setup, "passwd": cmd_passwd, "pack": cmd_pack, "install": cmd_install, "update": cmd_update,
     "remove": cmd_remove, "list": cmd_list, "run": cmd_run, "open": cmd_open, "go": cmd_go,
-    "extend": cmd_extend, "ps": cmd_ps, "attach": cmd_attach, "close": cmd_close, "boot": cmd_boot,
-    "permit": cmd_permit, "dirs": cmd_dirs, "do": cmd_do, "line": cmd_line, "exec": cmd_exec,
-    "admin": cmd_admin, "write": cmd_write, "desktop": cmd_desktop, "backup": cmd_backup,
-    "aios": cmd_aios, "usb": cmd_usb, "help": cmd_help, "scan": cmd_scan,
-    "overlay": cmd_overlay, "hardware": cmd_hardware, "runtimes": cmd_runtimes, "folders": cmd_folders, "ai": cmd_ai,
-    # the commands that are apps now: the command line only opens the app (kos/launchmap.py)
-    "skills": cmd_skills,
     "extend": cmd_extend, "overlay": cmd_overlay, "ps": cmd_ps, "attach": cmd_attach, "close": cmd_close,
     "boot": cmd_boot, "permit": cmd_permit, "dirs": cmd_dirs, "do": cmd_do, "line": cmd_line, "exec": cmd_exec,
-    "admin": cmd_admin, "write": cmd_write, "desktop": cmd_desktop, "backup": cmd_backup, "folders": cmd_folders,
+    "admin": cmd_admin, "adminslot": cmd_adminslot, "autonomy": cmd_autonomy, "mv": cmd_mv,
+    "write": cmd_write, "desktop": cmd_desktop, "backup": cmd_backup, "folders": cmd_folders,
     "aios": cmd_aios, "usb": cmd_usb, "help": cmd_help, "ai": cmd_ai, "hardware": cmd_hardware, "chip": cmd_chip,
-    "runtimes": cmd_runtimes, "scan": cmd_scan, "skills": cmd_skills,
+    "runtimes": cmd_runtimes, "scan": cmd_scan, "skills": cmd_skills, "debian": _cmd_debian,
+    # the commands that are apps now: the command line only opens the app (kos/launchmap.py)
     **{c: _launcher(c) for c in APP_FOR_COMMAND if c not in ("scan", "skills")}}
 
 
@@ -2022,16 +1992,11 @@ def main(argv: list[str] | None = None) -> int:
     except (TamperedError, VirusFoundError, WriteBlocked, VaultTamperedError) as e:
         eprint(f"\x1b[1;31mSECURITY: {e}\x1b[0m")
         return 3
-    except (AuthorizationDenied, AuthError, PermitError, ProtectError) as e:
+    except (AuthorizationDenied, AuthError, PermitError, ProtectError, AdminError) as e:
         eprint(f"denied: {e}")
         return 2
-    except (KAppError, SandboxError, CellError, RegistryError, VFSError, WatchError,
-           AutonomyError, AdminError, NoTTY, OSError) as e:
-    except (AuthorizationDenied, AuthError, PermitError, AdminError) as e:
-        eprint(f"denied: {e}")
-        return 2
-    except (KAppError, SandboxError, CellError, RegistryError, VFSError, NoTTY, BackupError,
-            AIError, LanguageError, OSError) as e:
+    except (KAppError, SandboxError, CellError, RegistryError, VFSError, WatchError, AutonomyError,
+            NoTTY, BackupError, AIError, LanguageError, CryptoError, OSError) as e:
         eprint(f"error: {e}")
         return 1
     except KeyboardInterrupt:

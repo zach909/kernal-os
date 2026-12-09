@@ -125,7 +125,7 @@ class TestPacking(unittest.TestCase):
             m = Manifest.parse((p / "manifest.json").read_bytes())
             self.assertEqual(list(m.permissions), [f"service:{GROUP_OF[g]}"], m.name)
             self.assertEqual(m.name, f"{g}.{p.name}")
-            self.assertEqual(list(m.modes), ["tui"])
+            self.assertEqual(list(m.modes), ["tui", "graphical"])      # a system app: tui and graphical (kapp.SYSTEM_MODES)
             for power in ("network", "system", "storage", "ai", "admin", "cookies", "passwords"):
                 self.assertNotIn(power, m.permissions)
 

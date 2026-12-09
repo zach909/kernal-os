@@ -6,6 +6,8 @@
   "modes": [
     "tui"
   ],
-  "permissions": [],
-  "description": "Structured Terminal Pipelines - Not built: `kos line` runs one command per line with no pipes, and command output is text. The app-to-OS channel is already JSON lines, but nothing chains commands as o"
+  "permissions": [
+    "storage"
+  ],
+  "description": "Structured Terminal Pipelines - Tables of records and pipelines of stages joined by | (from, where, sort, select, head, count, sum, group) that pass rows, not text. Works on tables you type in; it can"
 }

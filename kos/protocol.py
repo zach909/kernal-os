@@ -11,7 +11,10 @@ of control characters so an app cannot inject terminal escape sequences.
 
 OS -> app
     {"cmd": "hello", "mode": "tui"|"graphical"|"cmd", "width": W, "height": H}
-                       (a ``text`` session is told "tui": the text layer shows the same ``screen`` commands)
+                       (a ``text`` session is told "tui": the text layer shows the same ``screen`` commands;
+                        a ``chars`` session is told "graphical": textdraw.py draws the same ``frame`` ops with
+                        characters, W x H is the grid in the app's own pixels, CELL_W x CELL_H per cell, and a
+                        click is reported at the pixel in the middle of the cell it landed on)
     {"cmd": "key", "key": "a" | "enter" | "backspace" | "up" | ...}
     {"cmd": "pointer", "x": X, "y": Y}
     {"cmd": "button", "button": "left"|"middle"|"right", "pressed": bool, "x": X, "y": Y}
@@ -44,7 +47,7 @@ app -> OS
         color = "#rrggbb"
     {"cmd": "log", "msg": str}
     {"cmd": "request", "action": "apps"}                       list installed + open apps
-    {"cmd": "request", "action": "open", "app": NAME, "mode": "tui"|"text"|"graphical"|"cmd"}
+    {"cmd": "request", "action": "open", "app": NAME, "mode": "tui"|"text"|"graphical"|"chars"|"cmd"}
     {"cmd": "request", "action": "open", "address": "kos://NAME[/path][?query]", "mode": ...}
                                          the same, as an address (see address.py); the app is told the path
     {"cmd": "request", "action": "status", "topic": "mouse"|"keyboard"|"display"}
@@ -104,7 +107,7 @@ MAX_ADMIN_TEXT = 200_000      # one admin write from an app; a bigger file is wr
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _APP_NAME_RE = ID_RE
 _INSTANCE_RE = INSTANCE_RE
-REQUEST_MODES = ("tui", "text", "graphical", "cmd")
+REQUEST_MODES = ("tui", "text", "graphical", "chars", "cmd")
 STATUS_TOPICS = ("mouse", "keyboard", "display")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩]")
 
@@ -191,7 +194,7 @@ def _request(msg: dict) -> dict:
         if not isinstance(app, str) or not _APP_NAME_RE.match(app):
             raise ProtocolError("request.app must be an app name")
         if mode not in REQUEST_MODES:
-            raise ProtocolError("request.mode must be tui, text, graphical or cmd")
+            raise ProtocolError("request.mode must be tui, text, graphical, chars or cmd")
         return {"cmd": "request", "action": "open", "app": app, "mode": mode, "address": launch}
     if action in ("focus", "close"):
         ident = msg.get("id")
@@ -317,7 +320,7 @@ def validate_app_message(msg: Any, mode: str) -> dict:
                 "title": clean_text(msg.get("title", ""), 80),
                 "lines": [clean_text(l, MAX_LINE_CHARS) for l in lines],
                 "status": clean_text(msg.get("status", ""), 200)}
-    if cmd == "frame" and mode == "graphical":
+    if cmd == "frame" and mode in ("graphical", "chars"):
         ops = msg.get("ops")
         if not isinstance(ops, list) or len(ops) > MAX_OPS:
             raise ProtocolError("frame.ops must be a list of at most 5000 ops")

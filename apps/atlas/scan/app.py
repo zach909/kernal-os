@@ -89,7 +89,7 @@ def analyse(rig, data, bg):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     store = core.MarkStore(Space(app))
     rig, note = load_rig(app.vault_get(CFG, space=SPACE))
     bg = core.Background(keep=3)

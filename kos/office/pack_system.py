@@ -15,6 +15,9 @@ to the same syntax guard as every pack."""
 
 from __future__ import annotations
 
+import json
+import re
+
 from ..launchmap import STILL_THE_OS, app_for
 from .packkit import app
 from .ui import Confirm, ListNav, Message, Prompt, Screen, TextInput, TextView, wrap
@@ -228,6 +231,75 @@ def make_system(host, entry=None):
                   report, {"f": firmware(False), "p": firmware(True)}, "r read   f firmware   p plan   Esc quit")
 
 
+def _facts(h, topic):
+    return ask(h, "system.facts", topic=topic)["facts"]
+
+
+def make_battery(host, entry=None):
+    def report(h):
+        f = _facts(h, "battery")
+        rows = f.get("supplies") or []
+        if not rows:
+            return ["No battery or power supply is reported by the kernel.", "",
+                    "(On a desktop or a virtual machine that is normal.)"]
+        out = []
+        for r in rows:
+            line = f"{r.get('type', '?'):9}"
+            if "percent" in r:
+                line += f" {r['percent']:3}%"
+            if "status" in r:
+                line += f"  {r['status']}"
+            if "online" in r:
+                line += "  plugged in" if r["online"] else "  not plugged in"
+            out.append(line)
+        m = _facts(h, "load")
+        if "uptime_s" in m:
+            out += ["", f"Up for {m['uptime_s'] // 3600} h {m['uptime_s'] % 3600 // 60} min"]
+        return out
+    return Report(host, "Battery and Power",
+                  ["", "Charge, charging state and power supplies, read by the OS.", "", "r  read"], report,
+                  hint="r read (asks your password)   Esc quit")
+
+
+def make_network(host, entry=None):
+    def report(h):
+        f = _facts(h, "network")
+        apps = f.get("apps_with_network") or []
+        state = {"ok": "", "empty": "", "tampered": " (THE RULE FILE FAILED ITS SEAL: its rules are ignored)"}.get(
+            f.get("firewall_state"), "")
+        return ["Apps run with no network unless their manifest asks for it AND a firewall rule lets one",
+                "connection through. Everything else is blocked.", "",
+                f"Apps that ask for the network : {', '.join(apps) if apps else '(none)'}",
+                f"Firewall rules you typed      : {f.get('firewall_rules', 0)}{state}",
+                f"Kernel enforcing them         : {'yes' if f.get('kernel_enforcing') else 'NO (stock kernel)'}",
+                f"AI endpoint                   : {f.get('ai_endpoint') or '(none set up)'}", "",
+                "Rules are changed in Firewall Management. Wi-Fi and network setup are not managed by KOS."]
+    return Report(host, "Network and Wireless",
+                  ["", "Who may connect, and through which rules.", "", "r  read"], report,
+                  hint="r read (asks your password)   Esc quit")
+
+
+def make_device_settings(host, entry=None):
+    def report(h):
+        f = _facts(h, "settings")
+        yn = lambda b: "yes" if b else "no"
+        out = [f"Apps permitted to run   : {f.get('permitted_apps', 0)}",
+               f"Security chip (TPM)     : {'enrolled' if f.get('chip_enrolled') else 'not used'}",
+               f"Administrator password  : {yn(f.get('admin_slot'))}",
+               f"Credentials stored      : {yn(f.get('credentials_stored'))}", "", "Extensions and mods switched on:"]
+        out += [f"  {e['name']} ({e['kind']} of {e['host_app']})" for e in f.get("extensions_on") or []] or ["  (none)"]
+        out += ["", "Shared folders opened to other apps:"]
+        out += [f"  {g['app']} -> {g['space']} ({g['level']})" for g in f.get("shared_folder_grants") or []] or ["  (none)"]
+        m = _facts(h, "memory")
+        if "total_mib" in m:
+            out += ["", f"Memory: {m.get('available_mib', '?')} of {m['total_mib']} MiB free"]
+        return out
+    return Report(host, "Device Settings",
+                  ["", "What is switched on, in one place. Changing it is done where it lives", "(kos passwd, kos chip, "
+                   "kos grant, kos extend, the Firewall Management app).", "", "r  read"], report,
+                  hint="r read (asks your password)   Esc quit")
+
+
 def make_disk(host, entry=None):
     def fetch(h):
         owed = ask(h, "maintenance.owed")["owed"]
@@ -355,6 +427,55 @@ def make_firewall(host, entry=None):
                    "r read   a add   d remove   l connection log   Esc quit", "(no rules: everything is blocked)")
     mgr.log = []
     return mgr
+
+
+def make_credentials(host, entry=None):
+    """The Credential Manager. The secrets live in the OS, sealed at rest (kos/credentials.py); this app holds none
+    of them between screens. The list shows names, user names and addresses only. Showing, adding or deleting one
+    asks the password in the OS's own prompt, which names the credential, every time."""
+    def fetch(h):
+        rows = ask(h, "credentials.list")["entries"]
+        return [f"{_s(r['label'], 30):30} {_s(r['username'], 24):24} {_s(r['url'], 40)}" for r in rows], rows
+
+    def reveal(screen):
+        r = screen.current()
+        if r is None:
+            return None
+        try:
+            e = ask(screen.host, "credentials.get", label=r["label"])["entry"]
+        except Refused as err:
+            return message("Show a credential", [f"Refused: {err}"])
+        return message(e["label"], [f"User name: {e['username']}", f"Address:   {e['url']}", f"Secret:    {e['secret']}",
+                                    "", *(wrap(f"Notes: {e['notes']}", 70) if e["notes"] else []),
+                                    "", "Esc hides it again. Nothing on this screen is kept."])
+
+    def add(screen):
+        def got_secret(label, username, url):
+            def done(secret):
+                return run_service(screen.host, "Store a credential", "credentials.add",
+                                   {"label": label, "username": username, "secret": secret, "url": url, "notes": ""},
+                                   lambda d: ["Stored, sealed on disk. It is shown again only after your password."])
+            return ("push", Prompt("Store a credential", "Secret (hidden while you type):", "", done, secret=True))
+
+        def first(vals):
+            if not vals[0]:
+                return message("Store a credential", ["A credential needs a name."])
+            return got_secret(*vals)
+        return ask_chain("Store a credential", [("Name (shown in the list):", ""), ("User name (optional):", ""),
+                                                ("Address (optional):", "")], first)
+
+    def remove(screen):
+        r = screen.current()
+        if r is None:
+            return None
+        return ("push", Confirm(f"Delete the credential {_s(r['label'], 60)}?",
+                                lambda: run_service(screen.host, "Delete a credential", "credentials.delete",
+                                                    {"label": r["label"]}, lambda d: ["Deleted."])))
+    return Manager(host, "Credential Manager",
+                   ["Secrets are sealed on disk under a key from your password. The list never shows one.",
+                    "Showing, storing or deleting a credential asks your password every time.", ""],
+                   fetch, {"enter": reveal, "s": reveal, "a": add, "d": remove},
+                   "r read   Enter show   a add   d delete   Esc quit", "(nothing stored - press r to read, a to add)")
 
 
 def make_cells(host, entry=None):
@@ -529,6 +650,165 @@ def make_terminal(host, entry=None):
 
 
 # ---------------------------------------------------------------------------------------------------------
+# Agent Bridge: an outside AI agent proposes, you approve every step
+# ---------------------------------------------------------------------------------------------------------
+# What an agent's plan may ask for: read-only services only, each asking your password again when it runs.
+PLAN_STEPS = {"system.report": {}, "security.check": {}, "packages.list": {}, "audit.verify": {},
+              "norestart.status": {}, "activity.feed": {"n": (1, 200)}}
+PLAN_MAX_STEPS = 8
+PLAN_MAX_BYTES = 20_000
+_PLAN_TEXT = re.compile(r"^[^\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]{1,80}$")
+
+
+class PlanRefused(Exception):
+    pass
+
+
+def _no_decimal(text):
+    raise PlanRefused("a plan holds whole numbers only")
+
+
+def check_plan(raw: str) -> dict:
+    """An outside agent's plan, checked: {"agent", "title", "steps": [{"service", "args"}]}. Raises PlanRefused."""
+    if not isinstance(raw, str) or len(raw.encode("utf-8", "replace")) > PLAN_MAX_BYTES:
+        raise PlanRefused(f"a plan is text of at most {PLAN_MAX_BYTES} bytes")
+    try:
+        doc = json.loads(raw, parse_float=_no_decimal, parse_constant=_no_decimal)
+    except PlanRefused:
+        raise
+    except ValueError:
+        raise PlanRefused("not valid JSON") from None
+    if not isinstance(doc, dict) or set(doc) - {"agent", "title", "steps"}:
+        raise PlanRefused("a plan is an object with agent, title and steps only")
+    title, agent = doc.get("title"), doc.get("agent", "an agent")
+    if not isinstance(title, str) or not _PLAN_TEXT.match(title):
+        raise PlanRefused("title: 1 to 80 plain characters")
+    if not isinstance(agent, str) or not _PLAN_TEXT.match(agent):
+        raise PlanRefused("agent: 1 to 80 plain characters")
+    steps = doc.get("steps")
+    if not isinstance(steps, list) or not 1 <= len(steps) <= PLAN_MAX_STEPS:
+        raise PlanRefused(f"steps: 1 to {PLAN_MAX_STEPS}")
+    out = []
+    for i, st in enumerate(steps, 1):
+        if not isinstance(st, dict) or set(st) - {"service", "args"}:
+            raise PlanRefused(f"step {i}: an object with service and args only")
+        name, args = st.get("service"), st.get("args", {})
+        if name not in PLAN_STEPS:
+            raise PlanRefused(f"step {i}: {str(name)[:40]!r} is not a read-only service a plan may use")
+        if not isinstance(args, dict) or set(args) - set(PLAN_STEPS[name]):
+            raise PlanRefused(f"step {i}: arguments not allowed for {name}")
+        for k, v in args.items():
+            lo, hi = PLAN_STEPS[name][k]
+            if type(v) is not int or not lo <= v <= hi:
+                raise PlanRefused(f"step {i}: {k} must be a whole number from {lo} to {hi}")
+        out.append({"service": name, "args": dict(args)})
+    return {"agent": agent, "title": title, "steps": out}
+
+
+def _flat(v, prefix="", out=None, limit=60):
+    """Any answer as short "key: value" lines, at most ``limit`` of them."""
+    out = [] if out is None else out
+    if len(out) >= limit:
+        return out
+    if isinstance(v, dict):
+        for k, x in v.items():
+            _flat(x, f"{prefix}{k}.", out, limit)
+    elif isinstance(v, list):
+        if not v:
+            out.append(f"{prefix.rstrip('.')}: (none)")
+        for i, x in enumerate(v[:20]):
+            _flat(x, f"{prefix}{i}.", out, limit)
+    else:
+        out.append(f"{prefix.rstrip('.')}: {_s(v, 120)}")
+    return out[:limit]
+
+
+def _step_line(st) -> str:
+    return st["service"] + "".join(f" {k}={v}" for k, v in st["args"].items())
+
+
+class PlanView(Screen):
+    """One checked plan: nothing has run. Enter runs it step by step; each step asks your password in the OS's prompt."""
+
+    def __init__(self, host, plan, source):
+        self.host, self.plan, self.source = host, plan, source
+        self.title = "Agent Bridge  plan"
+        self.help = "Enter run it, step by step (password each step)   Esc discard"
+
+    def render(self, w, h):
+        p = self.plan
+        lines = [f"From  : {p['agent']} (what it calls itself; KOS cannot check that)", f"Plan  : {p['title']}",
+                 f"File  : {self.source}", "", "Steps (read-only; nothing has run yet):"]
+        lines += [f"  {i}. {_step_line(st)}" for i, st in enumerate(p["steps"], 1)]
+        lines += ["", "Each step asks for your password in the OS's own prompt. Say no to any step and the rest",
+                  "does not run. The agent gets nothing back from KOS: the answers are shown here, to you."]
+        return lines[:h]
+
+    def key(self, k):
+        if k == "escape":
+            return ("pop", None)
+        if k == "enter":
+            return ("push", TextView("Agent Bridge  results", self.run()))
+        return None
+
+    def run(self):
+        """The answers, with the outcome on the first line so it is seen before any scrolling."""
+        body, n = [], len(self.plan["steps"])
+        for i, st in enumerate(self.plan["steps"], 1):
+            body.append(f"{i}. {_step_line(st)}")
+            try:
+                data = ask(self.host, st["service"], **st["args"])
+            except Refused as e:
+                return [f"Stopped: steps {i + 1} to {n} did not run." if i < n else "Stopped at the last step.",
+                        f"{self.plan['agent']}: {self.plan['title']}", ""] + body + [f"   refused: {e}"]
+            body += ["   " + l for l in _flat(data, limit=24)] + [""]
+        return ["Done: every step ran with your password.", f"{self.plan['agent']}: {self.plan['title']}", ""] + body
+
+
+def make_agent_bridge(host, entry=None):
+    def opened(path):
+        path = path.strip()
+        if not path:
+            return None
+        try:
+            d = ask(host, "files.read", path=path, limit=PLAN_MAX_BYTES)
+        except Refused as e:
+            return message("Agent Bridge", [f"Could not read the plan: {e}"])
+        if d.get("binary") or d.get("shown", 0) < d.get("size", 0):
+            return message("Agent Bridge", ["Refused: a plan is a text file of at most 20,000 bytes.", "Nothing ran."])
+        try:
+            plan = check_plan(d.get("text", ""))
+        except PlanRefused as e:
+            return message("Agent Bridge", [f"Refused: {e}", "", "Nothing ran. The plan was not kept."])
+        return ("push", PlanView(host, plan, path))
+
+    intro = ["", "An AI agent outside KOS (a program you run, such as a coding agent) cannot act in KOS. It can",
+             "only write a plan: a JSON file of at most eight read-only steps, for example",
+             '  {"agent": "my-agent", "title": "Check the machine",',
+             '   "steps": [{"service": "security.check"}, {"service": "activity.feed", "args": {"n": 10}}]}',
+             "", "Allowed steps: " + ", ".join(sorted(PLAN_STEPS)) + ".", "",
+             "o  open a plan file (reading it asks your password)"]
+
+    class Bridge(Screen):
+        title = "Agent Bridge"
+        help = "o open a plan file   Esc quit"
+
+        def render(self, w, h):
+            out = []
+            for l in intro:
+                out += wrap(l, w - 2) if l else [""]
+            return out[:h]
+
+        def key(self, k):
+            if k == "o":
+                return ("push", Prompt("Agent Bridge", "Plan file:", "", opened))
+            if k == "escape":
+                return ("quit", None)
+            return None
+    return Bridge()
+
+
+# ---------------------------------------------------------------------------------------------------------
 # Catalogue
 # ---------------------------------------------------------------------------------------------------------
 ENTRIES: list = [
@@ -563,4 +843,9 @@ ENTRIES: list = [
         "The line shell as an app: a line in your language becomes one command, run by opening the app that now holds it. "
         "Replaces `kos line`. Output of other apps is not shown here; they open in their own screen.",
         name="terminal", services=["code"], system=True),
+    app("Agent Bridge", make_agent_bridge, "partial",
+        "An outside AI agent hands over a plan of at most eight read-only steps as a JSON file; you open it here, see "
+        "every step, and each one runs only after your password in the OS's own prompt. It cannot change anything, open "
+        "apps, or send the answers back to the agent: they are shown only to you.",
+        name="agent-bridge", services=["activity", "audit", "files", "norestart", "packages", "security", "system"]),
 ]

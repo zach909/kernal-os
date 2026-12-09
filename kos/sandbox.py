@@ -48,6 +48,8 @@ FS_EXECUTE = 1 << 0
 FS_WRITE_FILE = 1 << 1
 FS_READ_FILE = 1 << 2
 FS_READ_DIR = 1 << 3
+FS_REMOVE_DIR = 1 << 4
+FS_REMOVE_FILE = 1 << 5
 FS_MAKE_DIR = 1 << 7
 FS_MAKE_REG = 1 << 8
 FS_REFER = 1 << 13        # ABI 2
@@ -191,6 +193,10 @@ class SandboxPolicy:
     # Directories the app may create files in - e.g. its per-run cache,
     # wiped by whoever launched it the moment the app's process ends.
     rw_dirs: list[str] = field(default_factory=list)
+    # Directories the app may also run programs from and delete in: only the compiler path's
+    # scratch directory (kos/coderun.py), where the compiler leaves a program it then runs. Wiped
+    # at exit like any cache. Every app launched any other way leaves this empty.
+    exec_dirs: list[str] = field(default_factory=list)
     ro_files: list[str] = field(default_factory=lambda: ["/dev/urandom"])
     max_open_files: int = 256
     # Address-space cap. A deliberately heavy app (every suite module, SQLite, threads,
@@ -292,6 +298,8 @@ class SandboxPolicy:
                             | FS_MAKE_REG | FS_MAKE_DIR) & handled
             for p in self.rw_dirs:
                 self._add_rule(ruleset, p, rw_dir_rights)
+            for p in self.exec_dirs:
+                self._add_rule(ruleset, p, (rw_dir_rights | FS_EXECUTE | FS_REMOVE_FILE | FS_REMOVE_DIR) & handled)
             _syscall(SYS_landlock_restrict_self, ctypes.c_int(ruleset), ctypes.c_uint32(0))
         finally:
             os.close(ruleset)

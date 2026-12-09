@@ -16,7 +16,7 @@ land instead of getting lost in chat.
   the token path, not just the same quick plumbing `install`/`optimize`
   got.
 - **Multiple named admin keyslots.** Right now there's exactly one; a
-  second `kos admin setup` refuses. Independently-named, independently-
+  second `kos adminslot setup` refuses. Independently-named, independently-
   revocable admins would need the keyslot storage to become a small list.
 - **Local device mesh.** Paired KOS machines, encrypted peer links, handoff, then camera and tether sharing. Design and four open owner decisions are in `docs/MESH.md`; no code yet. Blocked on a crypto dependency and the firmware-gate question.
 - **Backup follow-ups.** Encrypt blob bodies with a password-derived key
@@ -172,9 +172,32 @@ land instead of getting lost in chat.
   without the password"; a single desktop grant covering the two system apps
   is possible if that is too noisy.
 
+## Backlog - from old PR #65 (closed, not ported)
+
+PR #65 (branch `claude/vigilant-maxwell-vmgdhb`, October) was a 22,000-line fork. Its compiler path
+(#84) and its agent bridge (the Agent Bridge app) were rebuilt on main. The rest is kept here, and
+the code is still on that branch:
+
+- **A 3D desktop.** Every layer (wallpaper, windows, dock, bar) is a block drawn in depth order, with
+  the "waterfall" scene below it: a matrix-terminal ground, a lake that reflects the wallpaper, kernel
+  and hardware blocks that open their monitors, and a cone-on-cylinder pointer. In #65 it is
+  `kos/shell.py`, `looks.py`, `blocks.py`, `fbgfx.py`, `ttf.py`, `scenehost.py`, `scenelib.py` and
+  `compositor.py` (about 3,500 lines). Why it was not ported: it replaces main's desktop instead of
+  adding to it, and it uses decimals throughout (alpha 0.16, scale factors), against the
+  whole-numbers rule. To bring it back, rebuild it on whole numbers, as an interface app that draws
+  through the OS (#65's "interfaces are apps": normal, 3D, VR, AR, neural over a scene transport).
+- **One compositor library** shared by the OS's flat desktop and the interface apps, so the desktop
+  is drawn the same way wherever it runs.
+- **A settings hub app** that lists the settings apps (it links to them; each setting stays its own
+  app, as rule 6 requires).
+- **Swipe between desktops**, frameless shaped windows with click-through, and see-through colours.
+- **Not wanted on main:** #65 unpacked apps into a folder before running them, but main keeps apps
+  zipped and sealed (run from a memfd). It also had a JS/npm app runtime, but main's apps are
+  Python and import only `kos.sdk`.
+
 ## Shipped
 
-- **Admin keyslot + root login + privileged autonomy.** `kos admin setup`
+- **Admin keyslot + root login + privileged autonomy.** `kos adminslot setup`
   (owner password only) adds a second password that unlocks the *same*
   master key (LUKS-style keyslots), off by default. Logging in with it at
   the console gives a root shell instead of the owner's - the deliberate,

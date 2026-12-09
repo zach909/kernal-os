@@ -219,6 +219,75 @@ class TestReadingApps(Os):
         h = self.drive("system-info", ["p"])
         self.assertIn("read-only", h.text)
 
+    def _plan(self, text, name="plan.json"):
+        f = self.root / name
+        f.write_text(text)
+        return str(f)
+
+    def test_agent_bridge_shows_a_plan_and_each_step_asks_the_password_in_the_os_prompt(self):
+        import json as _json
+        path = self._plan(_json.dumps({"agent": "test-agent", "title": "Check the machine",
+                                       "steps": [{"service": "security.check"}, {"service": "activity.feed", "args": {"n": 5}}]}))
+        h = self.drive("agent-bridge", ["o"] + typed(path) + ["enter"])
+        self.assertIn("Check the machine", h.text)
+        self.assertIn("2. activity.feed n=5", h.text)
+        self.assertNotIn("Done:", h.text)                                   # opening ran nothing
+        h = self.drive("agent-bridge", ["o"] + typed(path) + ["enter", "enter"])
+        self.assertIn("Done: every step ran with your password.", h.text)
+        self.assertIn("checks", h.text)
+        asked = self.prompter.asked
+        self.assertEqual(len(asked), 3, asked)                              # the file, then one per step
+
+    def test_agent_bridge_stops_at_the_first_no(self):
+        import json as _json
+        path = self._plan(_json.dumps({"title": "Two looks", "steps": [{"service": "security.check"},
+                                                                       {"service": "packages.list"}]}))
+        h = self.drive("agent-bridge", ["o"] + typed(path) + ["enter", "enter"], answers=[PW] + ["no"] * 10)
+        self.assertIn("Stopped: steps 2 to 2 did not run.", h.text)
+        self.assertIn("refused", h.text)
+        self.assertNotIn("Done:", h.text)
+
+    def test_agent_bridge_refuses_a_hostile_plan_and_runs_nothing(self):
+        from kos.office.pack_system import PlanRefused, check_plan
+        bad = ['{"title": "x", "steps": [{"service": "firewall.allow", "args": {}}]}',
+               '{"title": "x", "steps": [{"service": "activity.feed", "args": {"n": 1.5}}]}',
+               '{"title": "x", "steps": [{"service": "activity.feed", "args": {"n": 9999}}]}',
+               '{"title": "x", "steps": [{"service": "security.check", "args": {"path": "/"}}]}',
+               '{"title": "x\u001b[2J", "steps": [{"service": "security.check"}]}',
+               '{"title": "x\u202e", "steps": [{"service": "security.check"}]}',
+               '{"title": "x", "steps": []}', '{"title": "x", "steps": ' + str([{"service": "security.check"}] * 9).replace("'", '"') + '}',
+               '{"title": "x", "steps": [{"service": "security.check"}], "run": "rm -rf /"}',
+               '{"title": "x", "steps": [{"service": "activity.feed", "args": {"n": NaN}}]}',
+               'not json', "[1]", "x" * 30000]
+        for raw in bad:
+            with self.assertRaises(PlanRefused, msg=raw[:60]):
+                check_plan(raw)
+        path = self._plan(bad[0])
+        h = self.drive("agent-bridge", ["o"] + typed(path) + ["enter"])
+        self.assertIn("Refused:", h.text)
+        self.assertEqual(len(self.prompter.asked), 1)                       # only reading the file
+
+    def test_agent_bridge_steps_are_all_read_only_services(self):
+        from kos.office.pack_system import PLAN_STEPS
+        from kos.servicespec import SPECS
+        for name in PLAN_STEPS:
+            self.assertIn(name, SPECS)
+        self.assertFalse(set(PLAN_STEPS) & {"firewall.allow", "packages.install", "packages.remove", "files.read",
+                                            "code.run", "agent.run", "permissions.grant", "maintenance.optimize"})
+
+    def test_battery_network_and_device_settings_read_the_os_after_the_password(self):
+        h = self.drive("battery-and-power", ["r"])
+        self.assertRegex(h.text, r"(No battery|Battery|Mains|USB|UPS)")
+        h = self.drive("network-and-wireless", ["r"])
+        self.assertIn("Firewall rules you typed", h.text)
+        self.assertRegex(h.text, r"Kernel enforcing them +: (yes|NO)")
+        h = self.drive("device-settings", ["r"])
+        self.assertIn("Apps permitted to run", h.text)
+        self.assertIn("Shared folders opened to other apps", h.text)
+        for name in ("battery-and-power", "network-and-wireless", "device-settings"):
+            h = self.drive(name, ["r"], answers=["no"] * 10)
+            self.assertIn("refused", h.frames[-1][2], name)
+
     def test_activity_lists_the_decisions_so_far(self):
         AuditLog(self.paths).record("app.run", "hello", "granted")
         h = self.drive("activity", ["r"])
@@ -481,8 +550,8 @@ class TestInstallingTheOsApps(Os):
         permits = PermitStore(self.paths)
         for e in ENTRIES:
             self.assertTrue(permits.is_permitted(e.name), e.name)
-        for n in ("desktop", "taskbar", "app-library", "search", "mouse", "keyboard", "display", "wallpaper"):
-        for n in ("taskbar", "app-library", "mouse", "keyboard", "display", "wallpaper", "app-builder"):
+        for n in ("desktop", "taskbar", "app-library", "search", "mouse", "keyboard", "display", "wallpaper",
+                  "app-builder"):
             self.assertTrue(permits.is_permitted(n), n)
         self.assertEqual(sum("install the OS's own apps" in p for p in prompter.asked), 1)
         # running it again changes nothing and asks for nothing

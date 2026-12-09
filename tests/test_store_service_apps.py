@@ -83,7 +83,7 @@ class Fake:
 def run(i, keys, replies=None, size=SIZES[0]):
     mod = load(i)
     app = Fake(replies, list(keys) + ["escape"], *size)       # every run ends the way a person ends it
-    mod.App = lambda: app
+    mod.App = lambda **kw: app
     mod.main()
     return app, mod
 
@@ -570,7 +570,7 @@ class TestOverTheRealWire(unittest.TestCase):
         for k in list(keys) + ["escape"]:
             send({"cmd": "key", "key": k})
         mod = load(i)
-        mod.App = lambda: RealApp(a)
+        mod.App = lambda **kw: RealApp(a, **kw)
         mod.main()
         a.shutdown(socket.SHUT_RDWR)
         a.close()

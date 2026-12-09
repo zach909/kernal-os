@@ -23,6 +23,7 @@ import heapq
 import json
 import re
 
+from .newapps import make_pipelines
 from .packkit import app, none
 from .ui import ListNav, Confirm, Editor, Menu, Message, Prompt, Screen, Store, TextView, now_stamp, table, today
 
@@ -1253,9 +1254,9 @@ ENTRIES: list = [
     none("Universal Data Bus",
          "Not built: apps cannot pass rich objects to each other. They share records only through shared "
          "folders the owner grants (`kos grant`, `kos spaces`); there is no common clipboard or drag-and-drop."),
-    none("Structured Terminal Pipelines",
-         "Not built: `kos line` runs one command per line with no pipes, and command output is text. The "
-         "app-to-OS channel is already JSON lines, but nothing chains commands as objects."),
+    app("Structured Terminal Pipelines", make_pipelines, "partial",
+        "Tables of records and pipelines of stages joined by | (from, where, sort, select, head, count, sum, group) "
+        "that pass rows, not text. Works on tables you type in; it cannot pipe OS commands, which still print text."),
     none("Atomic Component Applications",
          "Not built: an app is a whole sandboxed program with its own screen, and one app cannot embed "
          "another's view. Shared folders are the only way apps combine today."),

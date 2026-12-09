@@ -132,6 +132,13 @@ def _system(ctx: Ctx) -> dict:
             "password_configured": PasswordStore(ctx.paths).exists()}
 
 
+@service("system.facts")
+def _system_facts(ctx: Ctx, topic: str) -> dict:
+    from . import sysinfo
+    with ctx.authority.authorize("system.read", topic) as grant:
+        return {"topic": topic, "facts": sysinfo.read(topic, paths=ctx.paths, grant=grant)}
+
+
 @service("system.firmware")
 def _firmware(ctx: Ctx, plan: bool) -> dict:
     from . import firmware
@@ -252,6 +259,75 @@ def _fw_remove(ctx: Ctx, app: str, proto: str, direction: str, host: str, port: 
     with ctx.authority.authorize("firewall.change", f"remove {app} {proto} {direction} {e.host}:{port}") as g:
         removed = firewall.FirewallStore(ctx.paths).remove(g.key(firewall.KEY_LABEL), e)
     return {"removed": removed, "rule": _rule_dict(e), "note": "takes effect the next time the app is opened"}
+
+
+# ---- the Credential Manager ---------------------------------------------------------------------
+# Secrets sealed at rest (kos/credentials.py, kos/crypto.py). The password is asked for every call, in the OS's
+# own prompt, and the prompt names the credential; the audit log gets the action and the app, never a label or a
+# value. Every refusal is one short code (refused / unavailable / not-found / exists / full), so no error ever
+# carries what was stored.
+
+def _cred_label(label: str) -> str:
+    from . import credentials
+    try:
+        return credentials.check_field("label", label)
+    except credentials.CredentialError:
+        raise ServiceError("refused") from None
+
+
+def _cred_do(ctx: Ctx, action: str, shown: str, work, create: bool = False):
+    """Ask the password, open the data key, run ``work(dek)``, wipe the key. Maps every failure to a code."""
+    from . import credentials, crypto
+    with ctx.authority.authorize(action, ctx.caller, shown=shown) as grant:
+        try:
+            dek = crypto.dek_for(ctx.paths, grant, create=create)
+        except crypto.CryptoError:
+            raise ServiceError("unavailable") from None
+        try:
+            return work(dek)
+        except credentials.CredentialError as e:
+            raise ServiceError(e.code) from None
+        except crypto.CryptoError:
+            raise ServiceError("unavailable") from None
+        finally:
+            crypto.wipe(dek)
+
+
+@service("credentials.list")
+def _cred_list(ctx: Ctx) -> dict:
+    from . import credentials, crypto
+    if not credentials.exists(ctx.paths) and not crypto.keyring_exists(ctx.paths):
+        with ctx.authority.authorize("credential.list", ctx.caller):
+            return {"entries": []}              # nothing stored yet: no keyring is made just to list nothing
+    return {"entries": _cred_do(ctx, "credential.list", "", lambda dek: credentials.list_rows(ctx.paths, dek))}
+
+
+@service("credentials.get")
+def _cred_get(ctx: Ctx, label: str) -> dict:
+    from . import credentials
+    label = _cred_label(label)
+    return {"entry": _cred_do(ctx, "credential.get", repr(label), lambda dek: credentials.get(ctx.paths, dek, label))}
+
+
+@service("credentials.add")
+def _cred_add(ctx: Ctx, label: str, username: str, secret: str, url: str, notes: str) -> dict:
+    from . import credentials
+    try:
+        entry = credentials.check_entry({"label": label, "username": username, "secret": secret, "url": url,
+                                         "notes": notes})
+    except credentials.CredentialError:
+        raise ServiceError("refused") from None
+    rows = _cred_do(ctx, "credential.add", repr(entry["label"]), lambda dek: credentials.add(ctx.paths, dek, entry),
+                    create=True)
+    return {"entries": rows}
+
+
+@service("credentials.delete")
+def _cred_delete(ctx: Ctx, label: str) -> dict:
+    from . import credentials
+    label = _cred_label(label)
+    return {"entries": _cred_do(ctx, "credential.delete", repr(label),
+                                lambda dek: credentials.delete(ctx.paths, dek, label))}
 
 
 # ---- kernel cells -------------------------------------------------------------------------------
