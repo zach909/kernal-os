@@ -157,7 +157,7 @@ def lines(app, state):
 
 
 def main():
-    app = App()
+    app = App(pages=True)
     state = {"cams": None, "sel": 0, "shot": None,
              "msg": ["l lists the cameras. c takes one still picture: the camera opens only for that, and the OS asks for "
                      "your password each time."]}

@@ -105,7 +105,7 @@ def ask(client, state, name, **args):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     state = {"hours": 8, "lines": ["Press s to ask the OS which open apps are out of date.", "",
                                    "Nothing is asked or changed until you press a key."]}
     for ev in app.events():

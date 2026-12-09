@@ -121,7 +121,7 @@ class Env(unittest.TestCase):
         d.mkdir(parents=True)
         (d / "app.py").write_text(APP_SRC)
         (d / "manifest.json").write_text(json.dumps({
-            "name": name, "version": version, "runtime": "python", "entry": "app:main", "modes": ["tui"],
+            "name": name, "version": version, "runtime": "python", "entry": "app:main", "modes": ["tui", "graphical"],
             "permissions": list(perms), "description": "a test app"}))
         out = self.root / f"{name}-{version}.kapp"
         pack(d, out)

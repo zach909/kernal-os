@@ -40,7 +40,7 @@ def split_name(line):
 
 
 def main():
-    app = App()
+    app = App(pages=True)          # a system app: its text pages are drawn graphically too
     store = core.MarkStore(Space(app))
     text, note, saved = "", "Type anything and press Enter.", 0
     for ev in app.events():

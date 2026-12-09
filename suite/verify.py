@@ -69,7 +69,7 @@ def run_old(entry, keys, pack="", mode="tui"):
     real = ui.AppHost
     import kos.sdk
     orig = kos.sdk.App
-    kos.sdk.App = lambda: app
+    kos.sdk.App = lambda **kw: app
     try:
         launch(entry.name, pack)
     finally:
@@ -86,7 +86,7 @@ def run_new(name, keys, mode="tui"):
         import kos.sdk
         app = FakeApp(keys, mode)
         orig = kos.sdk.App
-        kos.sdk.App = lambda: app
+        kos.sdk.App = lambda **kw: app
         try:
             for stale in ("app", "ui", "qnum"):
                 sys.modules.pop(stale, None)

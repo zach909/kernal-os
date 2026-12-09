@@ -87,8 +87,52 @@ def _canvas_with(base: Canvas, ops: list) -> Canvas:
     return c
 
 
+# A text-page app shown graphically (``App(pages=True)``). The app keeps speaking ``screen``; in ``graphical``
+# mode (and so in ``chars``, which the app is told is graphical) the SDK draws each page as a frame with one
+# row of buttons under it, and turns a click back into what the app understands: a click on a button is that
+# button's key, any other click is the character cell it landed on, as a tui app would be told. Cell-aligned
+# (CELL_W x CELL_H, kos/font.py), so in ``chars`` mode what is drawn as a button is exactly what a click hits.
+PAGE_BUTTONS = (("Back", "escape"), ("Up", "up"), ("Down", "down"), ("OK", "enter"))
+CELL_W, CELL_H = 6, 12
+
+
+def page_canvas(cols: int, rows: int, title: str, lines: list, status: str) -> tuple:
+    """A text page of ``cols`` x ``rows`` cells as draw ops: title bar (row 0), the lines (rows 1 ..
+    rows - 3), the status (rows - 2) and the button row (the last). Returns (canvas, buttons), buttons being
+    [(x, y, w, h, key)] in pixels. Line i starts at cell (0, 1 + i), so a click maps back to (col, i)."""
+    cw, ch = CELL_W, CELL_H
+    cols, rows = max(12, cols), max(5, rows)
+    c = Canvas().clear("#101820")
+    c.rect(0, 0, cols * cw, ch, "#2a4a7a").text(0, 2, str(title)[:cols], "#ffffff")
+    for i, line in enumerate(list(lines)[:rows - 3]):
+        c.text(0, (1 + i) * ch + 2, str(line)[:cols], "#e0e0e0")
+    c.text(0, (rows - 2) * ch + 2, str(status)[:cols], "#9ab4d0")
+    buttons, x, y = [], 0, (rows - 1) * ch
+    for label, key in PAGE_BUTTONS:
+        text = f"[ {label} ]"
+        bw = len(text) * cw
+        c.rect(x, y, bw, ch, "#0c1c2c").text(x, y + 2, text, "#ffffff")
+        buttons.append((x, y, bw, ch, key))
+        x += bw + cw
+    return c, buttons
+
+
+def page_event(ev: dict, buttons: list) -> Optional[dict]:
+    """A pointer/button/scroll event in pixels on a drawn page -> the event a tui app expects: a left click on
+    a page button becomes that key (its release is dropped: None); any other position becomes the cell
+    (col, line) it is in."""
+    x, y = ev.get("x"), ev.get("y")
+    if type(x) is not int or type(y) is not int:
+        return ev
+    if ev.get("cmd") == "button" and ev.get("button") == "left":
+        for bx, by, bw, bh, key in buttons:
+            if bx <= x < bx + bw and by <= y < by + bh:
+                return {"cmd": "key", "key": key} if ev.get("pressed") is True else None
+    return {**ev, "x": x // CELL_W, "y": y // CELL_H - 1}
+
+
 class App:
-    def __init__(self, sock: Optional[socket.socket] = None):
+    def __init__(self, sock: Optional[socket.socket] = None, pages: bool = False):
         if sock is None:
             sock = socket.socket(fileno=int(os.environ["KOS_CHANNEL_FD"]))
         self._sock = sock
@@ -107,6 +151,12 @@ class App:
         self._seq = 0
         self.ai_error = ""              # why the last ask was refused
         self.vault_error = ""           # why the last vault call was refused, for the app to show
+        # pages=True: a text-page app that may be opened graphically. When the OS says graphical, the app is
+        # still told tui (mode, and width/height in character cells) and its screens are drawn as pages.
+        self.pages = bool(pages)
+        self._drawn_pages = False       # the OS asked for graphical and this app draws pages
+        self._page_buttons: list = []
+        self._page_size = (80, 24)      # the drawing area in cells
 
     def send(self, obj: dict) -> None:
         self._sock.sendall(json.dumps(obj, separators=(",", ":")).encode() + b"\n")
@@ -132,6 +182,17 @@ class App:
                 self.mode = ev.get("mode", self.mode)
                 self.width = ev.get("width", self.width)
                 self.height = ev.get("height", self.height)
+                if self.pages and self.mode == "graphical" and type(self.width) is int and type(self.height) is int:
+                    self._drawn_pages = True
+                    self._page_size = (max(12, self.width // CELL_W), max(5, self.height // CELL_H))
+                    # the app is a text-page app: it sees what a tui session would tell it
+                    self.mode, self.width, self.height = "tui", self._page_size[0], self._page_size[1] - 3
+                    ev = {**ev, "mode": "tui", "width": self.width, "height": self.height}
+            elif self._drawn_pages and cmd in ("pointer", "button", "scroll"):
+                ev = page_event(ev, self._page_buttons)
+                if ev is None:
+                    continue                    # the release of a page button: nothing for the app
+                cmd = ev.get("cmd")
             elif cmd == "device" and ev.get("state") == "attached":
                 self.devices.add(ev.get("device", ""))
             elif cmd == "extensions":
@@ -271,6 +332,10 @@ class App:
 
     # --- commands the app can issue -------------------------------------
     def screen(self, title: str, lines: list[str], status: str = "") -> None:
+        if self._drawn_pages:
+            canvas, self._page_buttons = page_canvas(*self._page_size, title, lines, status)
+            self.present(canvas)
+            return
         self.send({"cmd": "screen", "title": title, "lines": lines, "status": status})
 
     def present(self, canvas: Canvas) -> None:

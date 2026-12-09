@@ -342,6 +342,7 @@ _MODE_WORDS: dict[str, str] = {
     "圖形": "graphical", "グラフィカル": "graphical",
     "text": "text", "texto": "text", "texte": "text", "текст": "text", "文本": "text",
     "文字": "text", "テキスト": "text",
+    "chars": "chars", "characters": "chars", "caracteres": "chars", "caractères": "chars",
     "cmd": "cmd", "raw": "cmd",
 }
 

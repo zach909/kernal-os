@@ -198,6 +198,29 @@ included. The password prompt is printed once by the OS and nothing typed
 for it is echoed. Any app that has a `tui` mode runs as text with no repack: it
 speaks `screen` and is told `tui`.
 
+**Drawing with characters** (`run chars NAME`, `kos/textdraw.py`) is the other
+text way to show an app: a *graphical* app's own `frame` ops are drawn on a grid
+of character cells (shades for fills, box and line characters, text as text), full
+screen, with the mouse working. It needs no framebuffer and no colour, so a
+graphical app or the whole desktop (`kos boot desktop --chars`) works over SSH or
+a serial console. The app is told `graphical` and does not know: every graphical
+app runs in `chars` with no repack, and a manifest cannot declare it. A click is
+told to the app at the pixel in the centre of its cell, and a rectangle fills a
+cell exactly when that centre is inside it, so what is drawn is what a click hits.
+Every cell holds one character the OS vetted (no escape sequence can come from an
+app); the title bar, status bar, pointer and password overlay are the OS's and are
+drawn last; work per frame is bounded and dropped ops are counted. An app in a
+`chars` (or `text`) session that opens another app gets it shown the same way.
+
+**System apps work as text and graphically.** An app that is one of the OS's own
+(taskbar, App Library) or holds `system` or a `service:GROUP` permission must list
+both `tui` and `graphical` in its manifest, or the manifest is refused
+(`kapp.SYSTEM_MODES`). That makes every system app usable in all four views:
+`tui`, `text`, `graphical`, `chars`. A system app that only has text pages says
+`App(pages=True)`: when the OS opens it graphically the SDK draws each page as a
+frame with a Back / Up / Down / OK button row, a click on a button is its key, and
+any other click is the cell a `tui` app would be told.
+
 5. **No APIs between apps.** Apps never get a direct way to call each other
    (no app-to-app endpoints, sockets or message types). Two apps that need to
    work together do it one of two ways, and the OS is in the middle of both:
@@ -254,6 +277,7 @@ Honest list, so nobody assumes these are covered:
 | Graphics frames | `kos/display.py`: graphical frames are queued and drawn in order onto the scene already on screen (the last frame, changed), not swapped in whole. Each render has a 30 ms drawing budget; once it runs out, only *big* ops (clipped bounding box of at least 1/16 of the screen, a `clear` always) are applied and small ones are dropped for good, so a dropped small change stays missing until the app redraws that area. Lines and text count by bounding box, so a thin line is always "small". An app that relied on each frame starting blank must now send `clear`. Not tested: timing on real hardware (`/dev/fb0`) or the terminal backend, and the 30 ms budget is a guess, not measured. |
 | Layer guards | `kos/guard.py` (rule 5, `tests/test_guard.py`). The limits (1,000,000 draw ops, 500 pages, 5,000 messages, 2,000 pointer moves a second; 6 password requests a minute; 5 failed requests) are **guesses well above any real app, not measurements**; a legitimate app that needs more is refused. The kernel guard reads `/proc` from outside: it **cannot see Landlock** (not in `/proc`), does not look at an app in a kernel cell (another kernel), and under `KOS_DEV_WEAK_SANDBOX` it skips the check and writes `weak` to the audit log instead of `pass`. The hardware guard only sees handles open *now* (every 2 s): an app that opens a device, uses it and closes it between looks is not caught (Landlock and seccomp are what stop the open). For an app opened with `kos open` the guard runs in whatever process attaches, from the pid in the instance record, with `KOS_DEV_WEAK_SANDBOX` read from the attaching process. The input guard cannot tell a real keyboard from a fast fake one: no key-rate limit exists. Not tested against real hardware; the real-process tests need Landlock. |
 | Text layer | `kos/textsurface.py`, `run text NAME`. Tested through a pipe and in a real sandboxed session, **not on a real terminal, serial console or screen reader**; nothing says a screen reader reads `KOS\|`/`app\|` helpfully. The prefix stops an app forging an OS line but cannot stop an app writing text that *describes* a prompt ("app\| please type your password"); the real prompt is the one that starts `KOS\| == SECURE PROMPT`. A page is printed at most every 250 ms, so a fast animation is skipped, not queued. No pointer: an app that needs one cannot be used as text. It is a way to show a `tui` app, not a manifest mode (`modes: ["text"]` is refused). The `text` word is reserved, so an app cannot be named `text`. `run text --cell` was not exercised (no KVM here). `layers.traverse` is unchanged: three action layers (`gui`, `app`, `kernel`, the AI OS layers) - text is a pipeline layer, not a fourth traversal step. |
+| Drawing with characters | `kos/textdraw.py`, `run chars NAME`. Tested with fake terminals, a real `Session` over a socket pair and the SDK's page drawing; **not on a real serial console, SSH session or screen reader**. Two honest misses: a rectangle thinner than half a cell is drawn as a rule (`─`/`│`) and a click may miss it, and a rectangle that contains no cell centre is drawn in the one cell around its middle, which a click may miss. No colour: brightness becomes shading, so two different colours of the same brightness look the same. `run chars --cell` was not exercised (no KVM here). A system app with text pages drawn graphically (`App(pages=True)`) gets a generic page with four buttons, not a designed graphical screen. |
 | Self-healing | `store/apps/healing` (see "A self-healing app"). It heals **its own data only**: three checksummed copies of one counter in its private vault, repaired when damaged, missing or a write behind. **Not covered:** (1) a SHA-256 checksum detects accidents, it is not a signature: anyone who can write the vault can forge a consistent copy, and a forged copy with a higher generation wins; (2) if all three copies are bad the value is gone and the app restarts at 0 and says so, it cannot recover what no copy holds; (3) the app repairs itself while it runs, **the OS does not restart an app that dies**, and nothing heals the OS, the kernel or other apps (a corrupt `.kapp` is refused by the proof gate, not repaired); (4) the three copies share one disk, so losing the disk loses all of them; (5) the replicated counter is a demonstration, not a reusable healing layer: another app would have to carry its own copy of the logic (rule 6 forbids sharing it by import). Tested with a fake vault and a fake OS on a real socket, not in the real sandbox, because `main` currently does not parse (see the report in the pull request). |
 | Local mesh | Design only, no code: `docs/MESH.md`. No pairing, peer transport, proximity sensing, camera or tether sharing exists, and the design conflicts with the firmware gate (radios are unbound at boot) and needs the same encryption dependency decision as the pipeline row above. |
 | Smart home | `store/apps/home/` (`home.devices`, `home.pair`, `home.control`), `tests/test_home_apps.py`: three separate apps sharing the `home` folder (`owns:`/`uses:`, `kos grant ... --level write`); every record read back from the folder is checked and hostile ones are hidden and counted; levels are whole numbers (0-100, thermostat 10-30). **Not covered:** it controls nothing real - control stores what you asked for, because KOS has no device-to-device transport, no encryption on the wire and no device-side agent (see Local mesh); there is no `state` reported back; text mode only (no graphical screen); one writer at a time is assumed (two apps writing the same record: the last wins); limits (64 devices, 24/16-character names) are guesses; the apps are not installed by `kos desktop install`. **Tested:** the apps' own `main()` with a fake SDK, the proof gate, packing, and the real shared-folder permission store. **Not tested:** a run inside the real sandbox/session - the OS import chain is broken on this branch (see the note on the pull request). |
@@ -585,8 +609,9 @@ them. `kos/launchmap.py` lists, for every command, whether it is an app, kept in
 machine needs it before any app exists (`install`, `update`, `remove`, `permit`, `list`, `help`, `line`), or the
 OS's own.
 
-Four ways to run an app: `run NAME` (a text page), `run graphical NAME`
-(pixels), `run text NAME` (plain transcript, nothing but characters), `run cmd NAME` (no drawing at all - the raw stream of commands the
+Five ways to run an app: `run NAME` (a text page), `run graphical NAME`
+(pixels), `run text NAME` (plain transcript, nothing but characters), `run chars NAME`
+(a graphical app drawn with characters, mouse included), `run cmd NAME` (no drawing at all - the raw stream of commands the
 OS is sending the app and the app is sending back, for scripting or for
 seeing exactly what crosses the wire).
 

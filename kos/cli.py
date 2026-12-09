@@ -12,9 +12,10 @@
     run NAME                        run the app as a text (TUI) page
     run text NAME                   run it as plain text only: no colours, no cursor, no screen
     run graphical NAME              run the app's graphical version
+    run chars NAME                  run the graphical version drawn with characters (no framebuffer, mouse works)
     run cmd NAME                    run it with no drawing: raw command stream
-    run [graphical|text|cmd] NAME --cell C   run it inside kernel cell C
-    kos open [graphical|text|cmd] NAME   open an app in the background, return immediately
+    run [graphical|text|chars|cmd] NAME --cell C   run it inside kernel cell C
+    kos open [graphical|text|chars|cmd] NAME   open an app in the background, return immediately
     kos go kos://NAME[/path][?q]    open an address, like a browser's address bar (run/open take them too)
     kos extend NAME                 switch an extension or mod on for the app it extends (password)
     kos extend --revoke NAME / --list
@@ -27,7 +28,7 @@
     kos control ID mouse move X Y / click BUTTON X Y / scroll DY X Y
     kos control ID keyboard KEY [KEY...]   drive a booted device with a command
     kos desktop install             pack, scan, install + permit the taskbar, App Library, mouse, keyboard, display, wallpaper
-    kos boot desktop [--graphical]  the desktop screen + App Library + search; right mouse = App Library, Windows key = search
+    kos boot desktop [--graphical|--chars]  the desktop screen + App Library + search; right mouse = App Library, Windows key = search
     kos ls PATH / kos cat PATH      browse/view real dirs and zips - never extracted
     kos explore [PATH]              interactive cd/ls/cat, straight into zip files
     kos activity                    one feed: open apps + recent password decisions
@@ -291,9 +292,9 @@ def cmd_list(args, paths: Paths) -> int:
 def _parse_run_target(words: list[str]) -> tuple[str, str]:
     if len(words) == 1:
         return "tui", words[0]
-    if len(words) == 2 and words[0] in ("graphical", "text", "cmd"):
+    if len(words) == 2 and words[0] in ("graphical", "text", "chars", "cmd"):
         return words[0], words[1]
-    raise KAppError("usage: run [graphical|text|cmd] APP")
+    raise KAppError("usage: run [graphical|text|chars|cmd] APP")
 
 
 def _address_and_mode(explicit: str | None, text: str):
@@ -508,7 +509,9 @@ def cmd_boot(args, paths: Paths) -> int:
     from .desktop import Desktop, DesktopError
     from .registry import Registry
 
-    mode = "graphical" if args.graphical else "tui"
+    if getattr(args, "graphical", False) and getattr(args, "chars", False):
+        raise KAppError("choose --graphical or --chars, not both")
+    mode = "graphical" if args.graphical else ("chars" if getattr(args, "chars", False) else "tui")
     _authorize_or_redeem(paths, args, "device.desktop", "").close()
     installed = {a.name for a in AppStore(paths).installed()}
     # The home screen is the desktop (wallpaper, icons, bar) when it is installed, else the plain taskbar.
@@ -679,6 +682,7 @@ def _build_surface(mode, name, term):
     from .cmdsurface import CmdSurface
     from .devices import EvdevDevices, TerminalDevices
     from .display import FbdevBackend, GraphicalSurface, TerminalBackend
+    from .textdraw import TextDrawSurface
     from .textsurface import TextSurface
     from .tui import TUISurface
 
@@ -691,6 +695,8 @@ def _build_surface(mode, name, term):
         return TUISurface(1, cols, rows, name), TerminalDevices(term, cell_to_pixels=False)
     if mode == "text":
         return TextSurface(1, cols, rows, name), TerminalDevices(term, cell_to_pixels=False)
+    if mode == "chars":
+        return TextDrawSurface(1, cols, rows, name), TerminalDevices(term, cell_to_pixels=False)
     if use_fb:
         backend = FbdevBackend(tty_fd=0)
         return (GraphicalSurface(backend, status_in_frame=True),
@@ -1681,11 +1687,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("remove", help="remove an app")
     s.add_argument("name")
     sub.add_parser("list", help="list installed apps")
-    s = sub.add_parser("run", help="run an app: run [graphical|text|cmd] NAME")
+    s = sub.add_parser("run", help="run an app: run [graphical|text|chars|cmd] NAME")
     s.add_argument("target", nargs="+")
     s.add_argument("--cell", help="run inside this kernel cell")
-    s = sub.add_parser("open", help="open an app in the background: open [graphical|text|cmd] NAME")
-    s.add_argument("mode", nargs="?", choices=["graphical", "text", "cmd"], default=None)
+    s = sub.add_parser("open", help="open an app in the background: open [graphical|text|chars|cmd] NAME")
+    s.add_argument("mode", nargs="?", choices=["graphical", "text", "chars", "cmd"], default=None)
     s.add_argument("name")
     s = sub.add_parser("go", help="open an address, like a browser's address bar: go kos://NAME[/path][?query]")
     s.add_argument("address")
@@ -1713,6 +1719,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("what", choices=["desktop"])
     s.add_argument("--token", help="redeem an autonomy grant instead of asking for the password")
     s.add_argument("--graphical", action="store_true", help="draw the desktop graphically")
+    s.add_argument("--chars", action="store_true", help="draw the graphical desktop with characters (no framebuffer)")
     s = sub.add_parser("desktop", help="set up the desktop apps")
     s.add_argument("desktop_cmd", choices=["install"])
     s.add_argument("--from", dest="src", help="directory holding taskbar/ and app-library/")

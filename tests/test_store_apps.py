@@ -82,7 +82,7 @@ def run(i, keys, **kw):
     mod = load(i)
     app = Fake(**kw)
     app.events_ = list(keys) + ["escape"]
-    mod.App = lambda: app
+    mod.App = lambda **kw: app
     mod.main()
     return app, mod
 

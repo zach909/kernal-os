@@ -95,7 +95,7 @@ def ask(app, state):
 
 
 def main():
-    app = App()
+    app = App(pages=True)
     state = {"got": None, "top": 0,
              "msg": ["Press Enter to ask the OS what compute hardware it knows. It asks for your password in its own prompt."]}
     for ev in app.events():

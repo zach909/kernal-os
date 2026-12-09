@@ -66,7 +66,7 @@ class FakeApp:
 
 def run(prog, **kw):
     mod, app = load(prog), FakeApp(**kw)
-    mod.App = lambda: app
+    mod.App = lambda **kw: app
     mod.main()
     return app
 

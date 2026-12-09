@@ -4,7 +4,8 @@
   "runtime": "python",
   "entry": "app:main",
   "modes": [
-    "tui"
+    "tui",
+    "graphical"
   ],
   "permissions": [
     "service:sync"
