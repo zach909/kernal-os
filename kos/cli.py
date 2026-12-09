@@ -38,6 +38,7 @@
     kos scan watch DIR...           scan every file written here until Ctrl-C (password to start)
     kos update all --from DIR       update every installed app that's newer in DIR, scanned first
     kos optimize                    recompress apps, prune dead state, reclaim disk space
+    kos debian check|upgrade|confirm|undo|status   upgrade this Debian machine to KOS in place
     kos mv SRC DST                  move a file: separate passwords for move, optimize, scan
     kos cell start NAME --kernel K --initrd I [--cpus 2,3] [--memory 256]
     kos cell list | kos cell stop NAME
@@ -1855,6 +1856,8 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("app")
     s = sub.add_parser("folders", help="the standard data folders (create makes them; password)")
     s.add_argument("folders_cmd", nargs="?", choices=["list", "create"], default="list")
+    from .debupgrade import add_parser as _debian_parser
+    _debian_parser(sub)
     s = sub.add_parser("convert", help="convert a Debian .deb package into a .kapp (static programs only)")
     s.add_argument("file", help="the .deb to convert")
     s.add_argument("-o", "--output", required=True, help="the .kapp to create (must not exist)")
@@ -1961,6 +1964,11 @@ def _launcher(command: str):
     return go
 
 
+def _cmd_debian(args, paths: Paths) -> int:
+    from .debupgrade import cmd_debian
+    return cmd_debian(args, paths)
+
+
 # Commands that are apps now (kos/launchmap.py) only open the app; `skills` and `scan` keep their own
 # function because `skills --out` and `scan watch` are guarded writes / a watcher the OS itself runs.
 COMMANDS = {
@@ -1971,7 +1979,7 @@ COMMANDS = {
     "admin": cmd_admin, "adminslot": cmd_adminslot, "autonomy": cmd_autonomy, "mv": cmd_mv,
     "write": cmd_write, "desktop": cmd_desktop, "backup": cmd_backup, "folders": cmd_folders,
     "aios": cmd_aios, "usb": cmd_usb, "help": cmd_help, "ai": cmd_ai, "hardware": cmd_hardware, "chip": cmd_chip,
-    "runtimes": cmd_runtimes, "scan": cmd_scan, "skills": cmd_skills,
+    "runtimes": cmd_runtimes, "scan": cmd_scan, "skills": cmd_skills, "debian": _cmd_debian,
     # the commands that are apps now: the command line only opens the app (kos/launchmap.py)
     **{c: _launcher(c) for c in APP_FOR_COMMAND if c not in ("scan", "skills")}}
 

@@ -63,6 +63,7 @@ STILL_THE_OS = {
     "mv": "a move is a guarded change to the owner's files, with its own optimize and scan",
     "write": "the guarded write needs the exclusive administrator keyboard",
     "usb": "writes a boot image to a disk",
+    "debian": "runs on Debian before KOS exists: installs KOS beside it and edits the firmware boot entries",
     "aios": "the AI OS engine layers",
     "do": "interprets one line and runs it",
     "exec": "runs code as a sandboxed one-shot app",
