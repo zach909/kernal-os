@@ -207,8 +207,9 @@ SPECS: dict[str, Spec] = _specs(
          "pack folders, apps and permissions into one encrypted bundle"),
     Spec("migrate.import", {"bundle": path(), "dest": path(), "target": one_of(*TARGETS, default="kos")},
          "unpack a bundle; verified completely first, never overwrites"),
-    Spec("agent.run", {"task": text(4000), "workspace": path(), "steps": num(1, 20, 8)},
-         "run a local AI agent in one folder; every tool use asks your password"),
+    Spec("agent.run", {"task": text(4000), "workspace": path(), "steps": num(1, 40, 12)},
+         "run a local AI agent in one folder with its tools (files, search, edit, code, web, plan, memory, system); "
+         "every tool use asks your password"),
     # senses: what the OS reads for an app that maps the world (kos/camera.py, kos/sensors.py); one password per call
     Spec("camera.list", {}, "the cameras plugged in (names only)"),
     Spec("camera.capture", {"cams": words(required=True), "width": num(32, 320, 128), "height": num(24, 240, 96),

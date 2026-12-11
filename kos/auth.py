@@ -140,6 +140,11 @@ ACTIONS: dict[str, str] = {
     "migrate.import": "unpack a migration bundle onto this computer",
     "agent.run": "run a local AI agent",
     "agent.tool": "let a local AI agent use a tool",
+    # the assistant's own model on this computer (kos/localmodel.py)
+    "model.fetch": "download the assistant's model",
+    "model.start": "start the assistant's model on this computer",
+    "model.stop": "stop the assistant's model",
+    "model.remove": "delete the assistant's model",
     # senses and the zip runner (kos/camera.py, kos/sensors.py, kos/filewalk.py, kos/ziprun.py)
     "camera.list": "look at which cameras are plugged in",
     "camera.capture": "take pictures with a camera",

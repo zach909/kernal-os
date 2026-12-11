@@ -737,8 +737,10 @@ def _migrate_import(ctx: Ctx, bundle: str, dest: str, target: str) -> dict:
 def _agent_run(ctx: Ctx, task: str, workspace: str, steps: int) -> dict:
     from . import agentrun
     ep = agentrun.local_endpoint(ctx.paths)
+    from . import agenttools
     res = agentrun.run_agent(ctx.paths, ctx.authority, task, Path(workspace), agentrun.http_model(ctx.paths, ep),
-                             max_steps=steps)
+                             max_steps=steps,
+                             tools_factory=lambda grant: agenttools.harness(ctx.paths, ctx.authority, Path(workspace), grant))
     return {"stopped": res.stopped, "final": res.final,
             "steps": [{"n": s.n, "kind": s.kind, "tool": s.tool, "detail": s.detail[:200]} for s in res.steps]}
 
