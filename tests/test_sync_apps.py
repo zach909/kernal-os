@@ -220,7 +220,7 @@ class TestFormsSendExactlyWhatTheOsTakes(unittest.TestCase):
         reply = {"ok": True, "detail": "", "data": {"stopped": "final", "final": "the note says milk",
                                                     "steps": [{"n": 1, "kind": "tool", "tool": "read_file", "detail": "read notes.txt"}]}}
         f = run("agent/run", typed("summarise notes", "/home/me/ws", "") + [ESC], {"agent.run": reply})
-        self.assertEqual(f.calls, [("agent.run", {"task": "summarise notes", "workspace": "/home/me/ws", "steps": 8})])
+        self.assertEqual(f.calls, [("agent.run", {"task": "summarise notes", "workspace": "/home/me/ws", "steps": 12})])
         self.assertIn("the note says milk", f.last)
         self.assertIn("read_file", f.last)
 

@@ -39,6 +39,7 @@
     kos update all --from DIR       update every installed app that's newer in DIR, scanned first
     kos optimize                    recompress apps, prune dead state, reclaim disk space
     kos debian check|upgrade|confirm|undo|status   upgrade this Debian machine to KOS in place
+    kos model fetch|start|stop|status   the assistant's own model on this computer (offered by kos setup)
     kos mv SRC DST                  move a file: separate passwords for move, optimize, scan
     kos cell start NAME --kernel K --initrd I [--cpus 2,3] [--memory 256]
     kos cell list | kos cell stop NAME
@@ -163,6 +164,13 @@ def cmd_setup(args, paths: Paths) -> int:
                   "You will type it to boot, to log in, to run apps and to boot devices.")
     store.create(_new_password(prompter), params=_kdf(args)).wipe()
     print("Password set. Nothing on this system will run without it.")
+    # The install's last step: the assistant's own model (kos/localmodel.py). Offline skips it with one line;
+    # nothing here can make setup fail, because the password is already set.
+    from . import localmodel
+    try:
+        localmodel.offer_at_setup(paths, Authority(paths, prompter), getattr(args, "model", "ask") or "ask")
+    except (AuthorizationDenied, AuthError) as e:
+        print(f"Assistant model: not downloaded ({e}). Later: kos model fetch")
     return 0
 
 
@@ -1674,8 +1682,10 @@ def cmd_help(args, paths: Paths) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kos", description="KOS security layer")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("setup", help="choose your password")
+    s = sub.add_parser("setup", help="choose your password, then download the assistant's model")
     s.add_argument("--fast-kdf", action="store_true", help=argparse.SUPPRESS)
+    s.add_argument("--model", default="ask", choices=("ask", "auto", "none", "tiny", "small", "standard", "large"),
+                   help="the assistant's local model: ask (default), auto (no question), none, or a size")
     s = sub.add_parser("passwd", help="change your password")
     s.add_argument("--fast-kdf", action="store_true", help=argparse.SUPPRESS)
     s = sub.add_parser("pack", help="build a .kapp from a directory; a group of apps: -o FOLDER gets one .kapp per app")
@@ -1858,6 +1868,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("folders_cmd", nargs="?", choices=["list", "create"], default="list")
     from .debupgrade import add_parser as _debian_parser
     _debian_parser(sub)
+    from .localmodel import add_parser as _model_parser
+    _model_parser(sub)
     s = sub.add_parser("convert", help="convert a Debian .deb package into a .kapp (static programs only)")
     s.add_argument("file", help="the .deb to convert")
     s.add_argument("-o", "--output", required=True, help="the .kapp to create (must not exist)")
@@ -1964,6 +1976,11 @@ def _launcher(command: str):
     return go
 
 
+def _cmd_model(args, paths: Paths) -> int:
+    from .localmodel import cmd_model
+    return cmd_model(args, paths)
+
+
 def _cmd_debian(args, paths: Paths) -> int:
     from .debupgrade import cmd_debian
     return cmd_debian(args, paths)
@@ -1980,6 +1997,7 @@ COMMANDS = {
     "write": cmd_write, "desktop": cmd_desktop, "backup": cmd_backup, "folders": cmd_folders,
     "aios": cmd_aios, "usb": cmd_usb, "help": cmd_help, "ai": cmd_ai, "hardware": cmd_hardware, "chip": cmd_chip,
     "runtimes": cmd_runtimes, "scan": cmd_scan, "skills": cmd_skills, "debian": _cmd_debian,
+    "model": _cmd_model,
     # the commands that are apps now: the command line only opens the app (kos/launchmap.py)
     **{c: _launcher(c) for c in APP_FOR_COMMAND if c not in ("scan", "skills")}}
 

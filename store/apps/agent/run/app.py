@@ -10,7 +10,7 @@ TITLE = 'Run a local AI agent'
 SERVICE = 'agent.run'
 STATUS = "Enter next   Backspace erase   Esc leaves"
 # (argument, what to ask, kind, default). kinds: text | int | yes | list (separated by commas)
-FIELDS = [["task", "what should it do: ", "text", ""], ["workspace", "the one folder it may work in (full path): ", "text", ""], ["steps", "most steps (1 to 20): ", "int", "8"]]
+FIELDS = [["task", "what should it do: ", "text", ""], ["workspace", "the one folder it may work in (full path): ", "text", ""], ["steps", "most steps (1 to 40): ", "int", "12"]]
 
 
 def wrap(text, width):
