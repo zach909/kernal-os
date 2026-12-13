@@ -8,7 +8,8 @@
     "graphical"
   ],
   "permissions": [
+    "storage",
     "service:aiaudit"
   ],
-  "description": "AI Audit - everything the assistant did, why, and which permission allowed it; one key undoes an action or a whole run."
+  "description": "AI Audit - Everything the assistant did, why, and which permission allowed it; u undoes an action, U a whole run. Replaces nothing: new with `kos aiaudit`."
 }
