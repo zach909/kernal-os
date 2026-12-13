@@ -81,6 +81,8 @@ class Tool:
     every: bool = False                              # asks on every call although it writes nothing (the web)
     asks_itself: bool = False                        # the OS function it calls asks its own password (code.run, ...)
     free: bool = False                               # touches nothing outside the run (the plan): no password
+    touches: Optional[Callable[[dict], list]] = None # the files a call may change: copied first, so it can be undone
+    action: str = "agent.tool"                       # the OS action that allows it (the AI journal shows it)
 
     def check(self, raw) -> dict:
         if not isinstance(raw, dict):
@@ -156,7 +158,8 @@ def workspace_tools(root: Path) -> dict[str, Tool]:
         "write_file": Tool("write_file", "Create a NEW file (never overwrites). args: path, text.",
                            {"path": Arg("path", None, True), "text": Arg("text", None, True, maxlen=MAX_WRITE)},
                            write_file, True,
-                           lambda a: f"CREATE {a.get('path')} ({len(str(a.get('text', '')).encode('utf-8'))} bytes)"),
+                           lambda a: f"CREATE {a.get('path')} ({len(str(a.get('text', '')).encode('utf-8'))} bytes)",
+                           touches=lambda a: [safe(a["path"])]),
     }
 
 
@@ -222,6 +225,7 @@ class Step:
 
 @dataclass
 class Result:
+    run: str = ""              # the AI journal's id for this run (kos/aijournal.py)
     final: str = ""
     stopped: str = ""          # final | max-steps | budget | denied | bad-reply | model-error
     steps: list[Step] = field(default_factory=list)
@@ -278,9 +282,13 @@ def parse_reply(text: str) -> dict:
         raise AgentError("reply was not one JSON object")
     if set(d) == {"final"} and isinstance(d["final"], str):
         return d
-    if set(d) <= {"tool", "args"} and isinstance(d.get("tool"), str) and isinstance(d.get("args", {}), dict):
-        return {"tool": d["tool"], "args": d.get("args", {})}
-    raise AgentError('reply must be {"tool": NAME, "args": {...}} or {"final": TEXT}')
+    if (set(d) <= {"tool", "args", "why"} and isinstance(d.get("tool"), str) and isinstance(d.get("args", {}), dict)
+            and isinstance(d.get("why", ""), str)):
+        out = {"tool": d["tool"], "args": d.get("args", {})}
+        if d.get("why"):
+            out["why"] = d["why"][:300]      # the model's reason: shown in the AI journal, never used to decide
+        return out
+    raise AgentError('reply must be {"tool": NAME, "args": {...}, "why": REASON} or {"final": TEXT}')
 
 
 def system_prompt(tools: dict[str, Tool], marker: str) -> str:
@@ -295,7 +303,7 @@ def system_prompt(tools: dict[str, Tool], marker: str) -> str:
     return (
         "You are the assistant built into KOS, a careful agent working inside one folder on the user's own computer. "
         "You can only act by replying with EXACTLY ONE JSON object and nothing else.\n"
-        'To use a tool: {"tool": "NAME", "args": {...}}\n'
+        'To use a tool: {"tool": "NAME", "args": {...}, "why": "one short reason, shown to the user"}\n'
         'When you are done: {"final": "your answer for the user"}\n'
         f"Tools:\n{listing}\n{habits}"
         "The user is asked for their password before each tool use and may say no; if they do, the run ends. "
@@ -320,7 +328,12 @@ def run_agent(paths: Paths, authority: Authority, task: str, workspace: Path, mo
     if workspace.is_symlink() or not workspace.is_dir():
         raise AgentError(f"{workspace} must be an existing folder (not a symlink)")
     log = AuditLog(paths)
+    from . import aijournal
     with authority.authorize("agent.run", str(workspace)) as grant:
+        try:
+            journal: Optional[aijournal.Journal] = aijournal.Journal.open(paths, grant)
+        except aijournal.JournalError:
+            journal = None              # no journal, no undo: every tool that changes a file is refused below
         if tools_factory is not None:
             tools = tools_factory(grant)
     tools = tools if tools is not None else workspace_tools(workspace)
@@ -328,8 +341,10 @@ def run_agent(paths: Paths, authority: Authority, task: str, workspace: Path, mo
     system = system_prompt(tools, marker)
     messages: list[dict] = [{"role": "user", "content": task}]
     used = len(system) + len(task)
-    res, asked, bad = Result(), set(), 0
+    res, asked, bad = Result(run=aijournal.new_run_id()), set(), 0
     log.record("agent.run", f"{workspace} task of {len(task)} characters", "started")
+    jot = _Jot(journal, res.run)
+    jot.call("run_started", res.run, task, str(workspace))
     try:
         for n in range(1, max_steps + 1):
             if used > MAX_TOTAL:
@@ -357,7 +372,7 @@ def run_agent(paths: Paths, authority: Authority, task: str, workspace: Path, mo
                 res.final, res.stopped = act["final"][:MAX_FINAL], "final"
                 res.steps.append(Step(n, "final"))
                 break
-            out = _use_tool(authority, log, tools, act, asked, res, n, marker)
+            out = _use_tool(authority, log, tools, act, asked, res, n, marker, jot)
             if out is None:                                           # the owner said no: the run ends here
                 res.stopped = "denied"
                 break
@@ -367,48 +382,97 @@ def run_agent(paths: Paths, authority: Authority, task: str, workspace: Path, mo
             res.stopped = "max-steps"
     finally:
         log.record("agent.run", str(workspace), res.stopped or "stopped")
+        jot.call("run_ended", res.run, res.stopped or "stopped", res.final)
+        if journal is not None:
+            journal.close()
         close = getattr(tools, "close", None)
         if callable(close):
             close()
     return res
 
 
+class _Jot:
+    """Writes to the AI journal without ever letting a journal problem crash the run (a broken journal is logged in
+    the authorization log and the run carries on without file-changing tools)."""
+
+    def __init__(self, journal, run: str):
+        self.journal, self.run = journal, run
+
+    def call(self, method: str, *args, **kw):
+        if self.journal is None:
+            return None
+        from .aijournal import JournalError
+        try:
+            return getattr(self.journal, method)(*args, **kw)
+        except (JournalError, OSError):
+            AuditLog(self.journal.paths).record("ai.journal", self.run, "failed")
+            self.journal = None
+            return None
+
+
 def _use_tool(authority: Authority, log: AuditLog, tools: dict, act: dict, asked: set, res: Result, n: int,
-              marker: str) -> Optional[str]:
-    """One tool call. Returns the text to hand back to the model, or ``None`` if the owner refused."""
+              marker: str, jot: Optional[_Jot] = None) -> Optional[str]:
+    """One tool call. Returns the text to hand back to the model, or ``None`` if the owner refused. Every call, in any
+    outcome, goes in the AI journal; a call that changes files has their before-state copied first."""
+    jot = jot or _Jot(None, "")
+
     def fence(text: str) -> str:
         text = text.replace(marker, "")[:MAX_TOOL_OUTPUT]
         return f"<<RESULT-{marker}>>\n{text}\n<<END-{marker}>>"
 
-    name = act["tool"]
+    name, why = act["tool"], act.get("why", "")
     tool = tools.get(name)
     if tool is None:
         res.steps.append(Step(n, "refused", name, "no such tool"))
+        jot.call("tool_used", jot.run, name, f"use a tool called {name[:40]!r}", why, "agent.tool", "none", "refused",
+                 [], "there is no such tool")
         return fence(f"error: there is no tool {name!r}. Tools: {', '.join(tools)}")
     try:
         args = tool.check(act["args"])
     except SpecError as e:
         res.steps.append(Step(n, "refused", name, str(e)))
+        jot.call("tool_used", jot.run, name, name, why, tool.action, "none", "refused", [], f"bad arguments: {e}")
         return fence(f"error: bad arguments: {e}")
     what = tool.describe(args)
-    if tool.free or tool.asks_itself:
-        pass                       # the plan touches nothing; code.run, system.read ... ask in their own OS prompt
+    changes_file = tool.write or tool.touches is not None
+    if changes_file and jot.journal is None:
+        res.steps.append(Step(n, "refused", name, "no undo log"))
+        log.record("agent.tool", f"{name}: {what}", "failed")
+        return fence("error: the AI journal (the undo log) is not available, so nothing that changes a file may run")
+    if tool.free:
+        rule = "none"
+    elif tool.asks_itself:
+        rule = "own"               # code.run, system.read ... ask in their own OS prompt
     elif tool.write or tool.every or name not in asked:               # a write asks every time; a read once per run
+        rule = "every" if (tool.write or tool.every) else "once"
         try:
             authority.authorize("agent.tool", f"{name}: {what}").close()
         except AuthorizationDenied as e:
             res.steps.append(Step(n, "refused", name, f"the owner said no ({e})"))
+            jot.call("tool_used", jot.run, name, what, why, "agent.tool", rule, "denied", [], str(e))
             return None
         asked.add(name)
+    else:
+        rule = "once"
+    before = []
+    if tool.touches is not None and jot.journal is not None:
+        try:
+            before = jot.journal.capture([Path(p) for p in tool.touches(args)])
+        except (AgentError, SyncError, portable.PathRefused, OSError, ValueError) as e:
+            res.steps.append(Step(n, "refused", name, str(e)[:200]))
+            return fence(f"error: {str(e)[:300]}")
     try:
         out = tool.run(args)
         res.steps.append(Step(n, "tool", name, what))
         log.record("agent.tool", f"{name}: {what}", "done")
+        jot.call("tool_used", jot.run, name, what, why, tool.action, rule, "done", before)
         return fence(out)
     except AuthorizationDenied as e:                                  # a no in the tool's own OS prompt
         res.steps.append(Step(n, "refused", name, f"the owner said no ({e})"))
+        jot.call("tool_used", jot.run, name, what, why, tool.action, rule, "denied", before, str(e))
         return None
     except (AuthError, AgentError, SyncError, portable.PathRefused, OSError, ValueError) as e:
         res.steps.append(Step(n, "refused", name, str(e)[:200]))
         log.record("agent.tool", f"{name}: {what}", "failed")
+        jot.call("tool_used", jot.run, name, what, why, tool.action, rule, "failed", before, str(e))
         return fence(f"error: {str(e)[:300]}")

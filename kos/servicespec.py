@@ -233,6 +233,19 @@ SPECS: dict[str, Spec] = _specs(
          "let the OS do that by itself for some hours: the password is typed once, here"),
     Spec("norestart.stop", {}, "stop the automatic swapping and wipe its keys"),
     # code as a command
+    # system-wide search and memory, on this computer only (kos/recall.py)
+    Spec("search.query", {"text": text(200), "n": num(1, 50, 20)},
+         "find files in the searched folders, the assistant's notes and what it did (local only)"),
+    Spec("search.status", {}, "which folders are searched, how many files, when the index was built"),
+    Spec("search.add", {"path": path()}, "search a folder from now on (and index it now)"),
+    Spec("search.refresh", {}, "bring the index up to date with every searched folder"),
+    Spec("search.forget", {"path": path()}, "stop searching a folder and drop it from the index"),
+    # the AI journal: what the assistant did, why, what allowed it, and undo (kos/aijournal.py)
+    Spec("aiaudit.list", {"n": num(1, 500, 100)}, "the assistant's recent actions, newest first"),
+    Spec("aiaudit.show", {"id": num(1, 1 << 40, required=True)},
+         "one action: what it did, which permission allowed it, its reason, and whether it can be undone"),
+    Spec("aiaudit.undo", {"id": num(1, 1 << 40, required=True), "run": flag(False)},
+         "put back what one action changed (run: every undoable action of its run, newest first)"),
     Spec("code.run", {"code": text(20_000), "lang": name(default="python", required=False)},
          "run one line of code as a sandboxed one-shot app"),
 )

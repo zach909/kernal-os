@@ -175,6 +175,10 @@ def file_tools(root: Path) -> dict[str, Tool]:
                         return "\n".join(out + [f"... stopped at {MAX_MATCHES} matches"])
         return "\n".join(out) or f"no matches in {files} files"
 
+    def _target(rel: str) -> Path:
+        portable.safe_relative(rel)
+        return ap._target(rel)
+
     def edit_file(a: dict) -> str:
         rel, old, new = a["path"], a["old"], a["new"]
         if not old:
@@ -215,7 +219,8 @@ def file_tools(root: Path) -> dict[str, Tool]:
                            "new": Arg("text", None, True, maxlen=MAX_EDIT), "all": Arg("bool", False, False)},
                           edit_file, True,
                           lambda a: (f"EDIT {a.get('path')}: replace {len(str(a.get('old', '')))} characters with "
-                                     f"{len(str(a.get('new', '')))}" + (" everywhere" if a.get("all") else ""))),
+                                     f"{len(str(a.get('new', '')))}" + (" everywhere" if a.get("all") else "")),
+                          touches=lambda a: [_target(a["path"])]),
     }
 
 
@@ -475,7 +480,8 @@ def memory_tools(mem: Memory) -> dict[str, Tool]:
     return {
         "remember": Tool("remember", "Keep a short note for future runs (a preference, a fact about this computer). "
                          "args: note.", {"note": Arg("text", None, True, maxlen=MAX_NOTE)}, remember, True,
-                         lambda a: f"SAVE a {len(str(a.get('note', '')))}-character note to the agent's memory"),
+                         lambda a: f"SAVE a {len(str(a.get('note', '')))}-character note to the agent's memory",
+                         touches=lambda a: [mem.file]),
         "recall": Tool("recall", 'Read notes kept by earlier runs. args: query (words to look for; "" for all).',
                        {"query": Arg("text", "", False, maxlen=200)}, recall, False, lambda a: "read the agent's memory"),
     }

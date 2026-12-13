@@ -140,6 +140,10 @@ ACTIONS: dict[str, str] = {
     "migrate.import": "unpack a migration bundle onto this computer",
     "agent.run": "run a local AI agent",
     "agent.tool": "let a local AI agent use a tool",
+    "ai.audit": "read what the AI assistant did and why",
+    "ai.undo": "undo something the AI assistant did",
+    "search.read": "search your files, the assistant's notes and what it did",
+    "search.index": "choose which folders search reads, and index them",
     # the assistant's own model on this computer (kos/localmodel.py)
     "model.fetch": "download the assistant's model",
     "model.start": "start the assistant's model on this computer",
