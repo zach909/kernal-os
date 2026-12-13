@@ -16,7 +16,8 @@ Envelope
   purpose). Changing the password (or the chip, kos/chipcmd.py) re-wraps only the DEK, through ``rekey``;
   the data files stay as they are.
 
-What is sealed with it today: the Credential Manager's store (kos/credentials.py) and the AI key (kos/ai.py). README rule 8 and the gaps
+What is sealed with it today: the Credential Manager's store (kos/credentials.py), the AI key (kos/ai.py),
+whole-system snapshots (kos/snapshot.py) and saved routines (kos/routine.py). README rule 8 and the gaps
 table say what is still in clear.
 
 Blob: ``b"KOS\\x01"`` (magic + version) | 12-byte random nonce (``os.urandom``) | AES-GCM ciphertext+tag.
@@ -121,6 +122,13 @@ def seal(dek, purpose: str, plaintext: bytes) -> bytes:
 def open_(dek, purpose: str, blob: bytes) -> bytes:
     p = _purpose(purpose)
     return _open(_subkey(dek, p), p, blob)
+
+
+def purpose_key(dek, purpose: str) -> bytes:
+    """The DEK's subkey for one purpose (HKDF-SHA256, the same derivation ``seal`` uses), for a store that
+    needs a keyed hash next to its sealed blobs - e.g. kos/snapshot.py names each chunk by HMAC under it,
+    so identical content is stored once without the name giving the content's plain SHA-256 away."""
+    return _subkey(dek, _purpose(purpose))
 
 
 # ---------------------------------------------------------------- the keyring ----
@@ -251,8 +259,13 @@ def commit_keyring(paths: Paths, blob: Optional[bytes]) -> None:
 
 
 def _has_sealed_data(paths: Paths) -> bool:
-    if paths.credentials_file.exists():
+    if paths.credentials_file.exists() or paths.routines_file.exists():
         return True
+    try:
+        if any(paths.snapshots.glob("*.snap")):
+            return True
+    except OSError:
+        pass
     try:
         return b'"key_enc"' in (paths.state / "ai.json").read_bytes()
     except OSError:

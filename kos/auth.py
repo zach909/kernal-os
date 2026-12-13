@@ -121,6 +121,15 @@ ACTIONS: dict[str, str] = {
     "chip.enroll": "tie this computer's password to its security chip (TPM)",
     "chip.remove": "stop using the security chip (TPM) with the password",
     "chip.recover": "recover the password's security chip secret with the recovery key",
+    # whole-system snapshots (kos/snapshot.py) and routines (kos/routine.py)
+    "snapshot.create": "take a snapshot of the whole system",
+    "snapshot.list": "list the system snapshots",
+    "snapshot.restore": "roll the whole system back to a snapshot",
+    "snapshot.remove": "delete a system snapshot",
+    "routine.add": "save a routine",
+    "routine.list": "list your routines",
+    "routine.run": "open your routines to run one (each step still asks for its own password)",
+    "routine.remove": "delete a routine",
     "overlay.order": "set the load order of mod file layers",
     "overlay.view": "look at the merged mod file layers",
     "compute.list": "look at the compute devices",
@@ -632,7 +641,7 @@ class Authority:
     # Actions only the owner's own password can authorize, even if an admin
     # slot exists - an admin cannot use their own password to erase the
     # record of their own elevation, or to remove the owner's password.
-    OWNER_ONLY = frozenset({"admin.remove", "auth.change"})
+    OWNER_ONLY = frozenset({"admin.remove", "auth.change", "snapshot.restore"})
 
     def authorize(self, action: str, target: str = "", *, shown: str = "") -> Grant:
         """``shown`` is extra text for the prompt ONLY (for example which credential): it is never written to
