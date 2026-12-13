@@ -9,7 +9,8 @@
   ],
   "permissions": [
     "system",
-    "uses:wallpaper"
+    "uses:wallpaper",
+    "service:search"
   ],
-  "description": "The popup the Windows key opens: type a few letters, pick an app, press enter. Escape goes back. Searches installed app names only."
+  "description": "The popup the Windows key opens: apps, every kos command with its tier (a command palette), and a search of your chosen folders, the assistant's notes and what it did - on this computer only."
 }

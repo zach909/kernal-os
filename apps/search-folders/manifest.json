@@ -1,0 +1,14 @@
+{
+  "name": "search-folders",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "service:search"
+  ],
+  "description": "Search Folders - choose which folders the Search popup and the assistant may search on this computer, and bring the index up to date."
+}

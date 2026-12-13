@@ -1,0 +1,14 @@
+{
+  "name": "ai-audit",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "service:aiaudit"
+  ],
+  "description": "AI Audit - everything the assistant did, why, and which permission allowed it; one key undoes an action or a whole run."
+}
