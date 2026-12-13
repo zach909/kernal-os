@@ -154,6 +154,16 @@ class TestServices(Base):
         kinds = {r["kind"] for r in out["results"]}
         self.assertEqual(kinds, {"file", "ai"})
 
+    def test_the_assistant_searches_through_the_same_door(self):
+        from kos import agenttools
+        HANDLERS["search.add"](self.ctx(), path=str(self.home / "work"))
+        auth = self.d.authority(PW)
+        tool = agenttools.system_tools(self.d.paths, auth)["search_computer"]
+        self.assertTrue(tool.asks_itself)
+        out = tool.run(tool.check({"query": "household"}))
+        self.assertIn("budget-2026.txt", out)
+        self.assertEqual(self.d.audit(1)[0]["action"], "search.read")
+
 
 if __name__ == "__main__":
     unittest.main()

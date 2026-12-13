@@ -23,6 +23,7 @@ system_info        memory, load, battery, network, settings                the O
 list_apps          the installed apps                                      the OS's own ``app.list``
 security_check     everything KOS can verify about itself                  the OS's own ``security.check``
 audit_log          the newest lines of the authorization log               the OS's own ``audit.read``
+search_computer    the owner's chosen folders, notes, past actions (local)  the OS's own ``search.read``
 clock              the time                                                the OS's own ``clock.read``
 =================  ======================================================  =====================================
 
@@ -520,6 +521,11 @@ def system_tools(paths: Paths, authority: Authority) -> dict[str, Tool]:
         "audit_log": Tool("audit_log", "The newest lines of the authorization log. args: n (1 to 500, default 50).",
                           {"n": Arg("int", 50, False, lo=1, hi=500)}, call("audit.tail"), False,
                           lambda a: f"read {a.get('n')} log lines", asks_itself=True),
+        "search_computer": Tool("search_computer", "Search the user's chosen folders, your notes and what you did before "
+                                "(on this computer only). args: query (words), n (1 to 50, default 10).",
+                                {"query": Arg("text", None, True, maxlen=200), "n": Arg("int", 10, False, lo=1, hi=50)},
+                                lambda a: call("search.query")({"text": a["query"], "n": a["n"]}), False,
+                                lambda a: f"search for {str(a.get('query', ''))[:60]!r}", asks_itself=True),
         "clock": Tool("clock", "The current time in seconds since 1970 (UTC). args: none.", {}, call("clock.now"), False,
                       lambda a: "read the clock", asks_itself=True),
     }

@@ -31,6 +31,8 @@ APP_FOR_COMMAND = {
     "skills": "skill-maker",        # the preview; `skills --out DIR` writes files and stays in the OS
     "grant": "permissions",
     "spaces": "permissions",
+    "aiaudit": "ai-audit",
+    "searchfolders": "search-folders",
 }
 
 BOOTSTRAP = {

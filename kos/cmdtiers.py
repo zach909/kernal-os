@@ -34,7 +34,7 @@ TIER = {
     "folders": CHANGE, "go": CHANGE, "grant": CHANGE, "hardware": CHANGE, "install": CHANGE, "model": CHANGE,
     "mv": CHANGE, "open": CHANGE, "optimize": CHANGE, "overlay": CHANGE, "pack": CHANGE, "permit": CHANGE,
     "run": CHANGE, "runtimes": CHANGE, "scan": CHANGE, "settle": CHANGE, "update": CHANGE, "write": CHANGE,
-    "autonomy": CHANGE,
+    "autonomy": CHANGE, "searchfolders": CHANGE, "aiaudit": CHANGE,
     "debian": LASTING, "passwd": LASTING, "remove": LASTING, "setup": LASTING, "usb": LASTING, "chip": LASTING,
     "admin": ADMIN, "adminslot": ADMIN,
 }
