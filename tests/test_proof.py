@@ -57,6 +57,61 @@ class TestNoDecimals(unittest.TestCase):
             self.assertTrue(v(code), code)
 
 
+class TestVerifier2Holes(unittest.TestCase):
+    """Ways past verifier 1 that verifier 2 refuses. Each was a real miss before (2026-12-12)."""
+
+    HOLES = {
+        "import alias": "import math as m\nx = m.sqrt(4)",
+        "time alias": "import time as t\nx = t.time()",
+        "from-import alias": "from math import sqrt as s\nx = s(4)",
+        "__builtins__": "e = __builtins__['ev' + 'al']",
+        "dunder truediv": "x = (1).__truediv__(2)",
+        "operator.truediv": "import operator\nx = operator.truediv(1, 2)",
+        "operator alias": "import operator as o\nx = o.truediv(1, 2)",
+        "__class__": "c = ().__class__",
+        "module __dict__": "import json\nd = json.__dict__",
+        "__getattribute__": "x = object.__getattribute__(1, 'real')",
+        "getattr literal dunder": "g = getattr(len, '__self__')",
+        "sys.modules": "import sys\ne = sys.modules['builtins']",
+        "sys alias modules": "import sys as q\ne = q.modules",
+        "getattr sys.modules": "import sys\ne = getattr(sys, 'modules')",
+        "os.system": "import os\nos.system('x')",
+        "os.execv": "import os\nos.execv('/bin/sh', ['sh'])",
+        "os.posix_spawn": "from os import posix_spawn",
+        "types.FunctionType": "import types\nf = types.FunctionType",
+        "frame": "import sys\nf = sys._getframe()",
+        "tb_frame": "try:\n    pass\nexcept Exception as e:\n    f = e.__traceback__",
+        "gi_frame": "def g():\n    yield 1\nf = g().gi_frame",
+        "negative power": "x = 2 ** -1",
+        "float stat time": "import os\nt = os.stat('.').st_mtime",
+        "format reads attribute": "s = '{0.__globals__}'",
+        "format_map": "s = 'x'.format_map({})",
+        "timeit runs text": "import timeit",
+        "gc reaches objects": "import gc",
+        "inspect reaches frames": "import inspect",
+        "star import of math": "from math import *",
+    }
+
+    def test_each_hole_is_refused(self):
+        for what, code in self.HOLES.items():
+            with self.subTest(what):
+                self.assertTrue(v(code), what)
+
+    def test_ordinary_code_that_looks_close_is_still_clean(self):
+        ok = ("import math, os, json\nclass A:\n    def __init__(self, **kw):\n        self.__dict__.update(kw)\n"
+              "    def __truediv__(self, o):\n        return self\n    div = __truediv__\n"
+              "    __radd__ = None\nn = math.isqrt(9)\ne = os.environ.get('X')\n"
+              "t = os.stat('.').st_mtime_ns\nx = 2 ** 3\ny = getattr(A, 'div')\n"
+              "s = '{0} {name}'.format(1, name=2)\nz = super\n")
+        self.assertEqual(v(ok), [])
+
+    def test_self_dict_is_refused_once_self_is_rebound(self):
+        self.assertTrue(v("import json\ndef f():\n    self = json\n    return self.__dict__"))
+
+    def test_the_verifier_number_moved_so_old_proofs_stop_being_valid(self):
+        self.assertGreaterEqual(proof.VERIFIER, 2)
+
+
 class TestProofGate(Env):
     def packed(self, name, code="def main():\n    pass\n", **kw):
         d = tree(Path(self.tmp.name) / f"src-{name}", code, **kw)

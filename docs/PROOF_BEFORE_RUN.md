@@ -1,0 +1,217 @@
+# Proof before run: how KOS runs only code whose proof checks, and how small the trusted core can get
+
+Status: design, plus the first hardening step (built in the same change; see "Done in this change").
+Written 2026-12-12 for the owner's request: "the OS only runs code whose proof checks" and "make the
+trusted core very secure".
+
+## The short answer first
+
+A proof cannot make an operating system unhackable. A proof shows that code meets a *specification*,
+on a *model* of the hardware, assuming the *checker, compiler, firmware and bootloader* are right, and
+assuming the people holding the keys are honest. Every one of those is a place real attacks happen:
+a wrong or missing line in the spec, Rowhammer and speculative execution under the model, a bug in the
+checker, a stolen signing key, a phished password. seL4, the best-proved kernel there is, says exactly
+this about itself.
+
+What a proof *can* do is make one small part of the system boringly reliable, so that everything else
+can be treated as hostile and fenced in. So the plan is:
+
+1. **Keep the trusted core tiny**: the code that, if it is wrong, nothing else can save you. Everything
+   outside it is assumed hostile and contained.
+2. **Check before every run**: nothing executes unless the OS re-derived its proof (or its pinned hash,
+   for the few native binaries) from the exact bytes it is about to run, at that moment.
+3. **Run exactly what was checked**: no gap between "checked" and "started" (sealed memory files, the
+   descriptor that was hashed is the one executed).
+4. **Assume the check will be beaten anyway**: a second layer inside the process (the runtime guard)
+   and a third outside it (sandbox + KOS kernel module) each stop what the one before missed.
+5. **Prove the parts that are maths** (parsers, counters, sizes, the record layer) and **test-to-break
+   the parts that are not**, and say which is which. Never call a rule check a formal proof.
+
+My opinion, plainly: putting formal proofs on *apps* is the wrong place to spend effort. Apps are many,
+change often, and are contained by the sandbox. Put the real proofs on the few hundred lines everything
+depends on (the core monitor below) and keep apps on a strict, simple, fast checker plus containment.
+
+## The trust chain, link by link
+
+```
+ firmware / Secure Boot (UEFI keys)            trusted, not KOS's code; not proved
+   -> signed pre-boot image                    kernel + initramfs + CORE.sha256 (+ interpreter pin)
+     -> KOS kernel (Linux + security/kos LSM)  confines apps: network, devices, ptrace; 96 QEMU checks
+       -> kos-boot (C, libc only)              hashes core + interpreter, refuses on any difference
+         -> Python core (kos/)                 password, seals, proof gate, protocol, sandbox launch
+           -> proof gate (kos/proof.py)        recomputes every app's proof at install and every launch
+             -> sealed memfd (kos/loader.py)   the checked bytes, frozen by the kernel, are what runs
+               -> runtime guard (_BOOTSTRAP)   audit hook, installed before any app code is imported
+                 -> sandbox                    Landlock + seccomp + namespaces + no_new_privs + LSM
+                   -> the app                  hostile by assumption
+```
+
+The **trusted computing base (TCB)** is everything above "the app" that runs with more power than the
+app. Today that is far too big: the Linux kernel (millions of lines, not KOS's), the Python interpreter
+and its standard library, the `cryptography` package, and about 21,000 lines of `kos/`. The roadmap is
+about shrinking it.
+
+## What "proof" means in KOS, honestly, per kind of code
+
+| Kind of code | What must check before it runs | Where it is checked | What it proves | What it does not |
+|---|---|---|---|---|
+| App (Python `.kapp`) | `proof.json` that the OS re-derives from the zip's own bytes (verifier 2) | install, every launch, `kos zip run` | none of the forbidden constructs; it compiles; bound to the exact bytes | that the app is correct, safe or honest. The sandbox still contains it |
+| App native binary | nothing can check it | refused outright | - | - |
+| System native binary (`kos-boot`, future monitor) | SHA-256 pinned in the signed image | pre-boot image signature, then `kos-boot` | it is the binary that was built and signed | that the binary is bug-free (that is what the core-monitor proofs are for) |
+| The Python core | SHA-256 of every file under `kos/` and `bin/` in `CORE.sha256` | `kos-boot` | exactly the reviewed files | the stdlib and site-packages it imports (gap, P1 below) |
+| The interpreter | SHA-256 pinned as `@interpreter` | `kos-boot`, which then starts that very descriptor | exactly the binary that was sealed | its shared libraries (gap) |
+| Maths-shaped claims | Z3 (`kos/proofs.py`) | test suite (`tests/test_proofs.py`) with negative controls | the model's property (no nonce reuse, no replay, sizes fit) | that the code matches the model; that is tested, not proved |
+
+### The rules a proof checker must follow (all apply to `kos/proof.py` today)
+
+* **The proof is never trusted, it is recomputed.** `proof.json` only names what was checked; a change
+  shows up as a mismatch. There is no "signed by a trusted developer, skip the check".
+* **Bound to the exact bytes and to the checker's version.** `VERIFIER` is in every proof; raising it
+  makes every old proof invalid, so a stricter checker cannot be dodged by an old proof.
+* **Small, deterministic, no network, no clock, no randomness.** Same bytes, same answer, everywhere.
+* **Refuse what it cannot see.** Compiled code, `.pyc`, native runtimes: refused, not "trusted".
+* **One way in.** `proof.require` is the only door; there is no flag that skips it. `pack(prove=False)`
+  exists only to build apps the OS must refuse, in tests.
+* **Allow-lists beat deny-lists.** Verifier 2 moved dunder attributes to an allow-list; the next step
+  (P2) moves imports and builtins to allow-lists too.
+
+## Verify-before-exec, end to end (what happens when you open an app)
+
+1. `kos run NAME` -> `Authority.authorize("app.run", NAME)` asks for the password in the OS's prompt.
+2. `AppStore.load_verified` reads the `.kapp`, checks the HMAC seal (password-derived key) **before**
+   the zip parser sees it, so a tampered file never reaches the parser.
+3. `proof.require(app)` re-derives the proof from those bytes. Any rule broken, any mismatch: refused.
+4. `loader.plan` copies the same bytes into a `memfd` and seals it (no write, grow, shrink, re-seal).
+   It fails closed if the kernel did not actually seal it.
+5. The interpreter starts isolated (`-I -S -B`), runs `_BOOTSTRAP`, which installs the runtime guard
+   **before** it imports a single line of the app, and computes the hashes of the app's own files.
+6. The sandbox applies (Landlock, seccomp, namespaces, KOS LSM). The app talks only through the
+   command protocol on one socket; every message is validated as hostile.
+
+### The runtime guard (new in this change)
+
+A static check cannot see code that is assembled at run time (`getattr(f, "__glo" + "bals__")`). So
+every app process installs a PEP 578 audit hook first. Once installed it cannot be removed, and a
+second hook cannot be added. It refuses, whenever the caller is app code (its own files, or code it
+made at run time):
+
+* compiling any text that is not one of the app's own proven files, byte for byte (it hashes the
+  source the compiler is handed and compares with the proven files in the sealed zip);
+* running code objects directly (`exec`), unmarshalling code, making code or function objects by hand;
+* reading frames and code objects (`__code__`, `gi_frame`, `tb_frame`, `sys._getframe`), tracing;
+* importing the modules the proof gate bans (ctypes, pickle, marshal, subprocess, importlib, ...);
+
+and, whoever asks, starting another program (`os.system`, `exec*`, `posix_spawn`, `fork`, subprocess),
+any `ctypes` call, and adding another audit hook. The standard library and the OS's own `kos` package
+may still compile what they generate (dataclasses, namedtuple), and an app may import its own modules
+and the standard library. `tests/test_runtime_guard.py` runs 17 attacks in real isolated interpreters,
+each written to get past the static check, plus a negative control that shows the same attack works
+without the hook.
+
+**Honest limit:** PEP 578 itself says an audit hook is not a sandbox. A determined app that reaches the
+import machinery through a run-time `getattr` can still run bytecode it built, inside the sandbox.
+What it still cannot do is start a program, call native code or add a hook. The sandbox is the
+boundary; the proof and the guard make it much harder to get to the boundary at all.
+
+## The trusted core: what changed now, and the plan to make it small
+
+### Done in this change
+
+| Hardening | Before | Now | Test |
+|---|---|---|---|
+| Proof checker holes | 15 of 16 tried bypasses got through verifier 1 (aliases, `__builtins__`, `(1).__truediv__(2)`, `sys.modules['builtins'].eval`, `os.system`, `types.FunctionType`, frames, ...) | verifier 2 refuses 29 known ways past it; every old proof is invalid | `tests/test_proof.py` `TestVerifier2Holes` (with "looks close but is fine" controls) |
+| Code made at run time | nothing stopped it once past the static check | runtime guard in every app process | `tests/test_runtime_guard.py` |
+| Third-party code in `kos-boot` | linked OpenSSL's libcrypto for SHA-256 | links only the C library; SHA-256 written from FIPS 180-4 | NIST vectors (incl. 1,000,000 x "a") and every length 0..1,100 against hashlib, through the real binary; `readelf` shows only `libc` |
+| The interpreter | not hashed; `execve` by path | pinned by SHA-256 in the manifest (mandatory), started with `fexecve` on the hashed descriptor, `argv[0]` absolute | refused: no pin, two pins, a one-byte-different copy |
+| Who may change the core | anyone with write access to a core file between seal and boot | root, manifest, every core folder and file, and the interpreter must be owned by root or the booting user and not group/world-writable | refused for each of 4 targets x 2 bits |
+| The suite's exact-number engine | called `x.__truediv__(y)` | calls `x.div(y)` (same function), so the dunder allow-list holds for all 264 generated apps | regenerated with `python3 suite/split.py write`; all 576 app folders pass verifier 2 |
+
+### Still open in the core, by risk (my ranking)
+
+1. **The privileged autonomy grant puts the seal key on disk.** `kos autonomy grant-privileged` captures
+   the real seal-derivation key in a grant file. Until it expires, that file is close to a bearer copy
+   of install-and-run authority. It needs the admin password to mint, and that is good, but it is the
+   biggest standing hole in the TCB. Fix: bind it to a TPM policy or drop the tier. Owner's call (the owner chose
+   to keep autonomy tokens on 2026-12-09); flagged, not changed here.
+2. **The core imports unhashed code**: the standard library and `cryptography` from site-packages.
+   `kos-boot` hashes `kos/` and the interpreter, not what the interpreter loads. Fix: P1.
+3. **Hash-then-open gap for core files.** `kos-boot` hashes a file, Python opens it later by path. The
+   owner and permission checks narrow this to "root or the booting user changed it", but do not close
+   it. Fix: P1.
+4. **The core is 21,000 lines of Python.** Too large to review, impossible to prove. Fix: P3.
+5. **A typed code line runs without `proof.require`.** `kos/coderun.py` builds a one-shot app from a line
+   the owner typed and ran with the password, so decimals and anything else the proof refuses still run
+   there. It does get the runtime guard and the sandbox (the line is now imported as a module of the
+   app, not `exec`'d, so the guard can tell it is the app's own sealed code). Putting it through the
+   proof gate too would be stricter and would change what a line may contain: owner's call.
+6. **The pipeline is still plain text** (command channel, broker socket, cell vsock). `kos/silent.py` is
+   built and tested but not wired, because wiring the broker makes `attach` ask for the password. Owner's
+   call; listed in the README gaps table already.
+
+### Roadmap
+
+**P1 - One sealed core image (closes 2 and 3).** Build the core, the parts of the standard library it
+uses, and `cryptography` into one zip at image-build time. `kos-boot` reads it once into a sealed
+memfd, hashes *that*, and starts Python with `-I -S` importing only from `/proc/self/fd/N`, exactly as
+apps already run. Then nothing the core imports is read from disk after the check. Cost: a build step
+and a pinned list of stdlib modules. No new dependency.
+
+**P2 - Kernel-enforced exec allow-list.** Extend the KOS LSM (`kernel/patches/0001-kos-lsm.patch`):
+`bprm_check_security` and `mmap_file`/`file_mprotect` (for `PROT_EXEC`) refuse any file whose hash is
+not in an allow-list loaded once from the signed image (the same idea as Linux IPE and IMA appraisal).
+Set `vm.memfd_noexec=2` for confined apps so a sealed memfd can be *read* by the interpreter but never
+executed as a program. Then even a fully compromised Python core cannot start an unlisted binary.
+Tested in the existing QEMU harness (`kernel/test/run.sh`). Also: move the proof checker's import list
+and builtins to allow-lists (verifier 3).
+
+**P3 - A small native core monitor.** Move the enforcement that must never be wrong out of Python into
+one small native program (target: under 3,000 lines): the password check and key derivation, the seal
+check, the proof gate's hash binding, the memfd sealing and the sandbox launch, and command-message
+validation. Python keeps everything else and becomes untrusted. The monitor uses the language's standard
+library only, no packages. **Language is the owner's choice** (asked separately): Rust with only `std`
+(memory safety by construction, needs the Rust toolchain at build time) or C with only libc (no new
+toolchain, like `kos-boot`, but memory safety rests on review and tests).
+
+**P4 - Proofs on the monitor.** The monitor is small enough for real proofs: its message parser and
+state machine modelled and proved in Z3 (as `kos/proofs.py` does for the record layer today), with
+differential tests that run the model and the binary on the same random inputs. Full seL4-style
+refinement down to the machine code is years of specialist work and is **not** promised.
+
+## The assistant: acting on its own without a blanket "just do it" mode
+
+The owner asked for the assistant to be more convenient by doing routine things by itself. The design
+keeps every KOS rule (the password, no app-to-app APIs, one exact action per grant) and adds tiers.
+
+| Tier | What | How it is allowed | Undo |
+|---|---|---|---|
+| 0 Look | read files it was given, search, plan, draft text in its own space | always, no prompt (agentrun `free` tools) | nothing to undo |
+| 1 Routine, reversible | open files, create drafts, rename and move inside a granted folder, organise, tag | **automatic under a narrow grant**: one action kind, one folder or app, an expiry (default 1 hour, at most 1 day), a use count, revocable any time (`kos autonomy revoke`). Minted once with the password. A normal autonomy grant, which can never derive key material | every action written to the AI journal first, with its before-bytes; undo reverses it |
+| 2 Destructive or outward | delete, overwrite without a kept version, anything over the network, send anything outside the machine, change a permission or the firewall | **asks every time** in the OS's own prompt, with the password | deletes go to a trash space first; network sends cannot be undone, which is why they are tier 2 |
+| 3 Never automatic | install, update or run an app, admin actions, keys and passwords, payments | the owner does it; no grant can cover it | - |
+
+Rules that keep this from becoming "just do it":
+
+* **No wildcard grants.** A grant names one action and one target, as every KOS grant does. "Everything
+  for an hour" is refused by the grant format, not by good intentions.
+* **Tier is decided by the OS, not the assistant.** Each tool declares its tier in `agentrun.Tool`
+  (`free` / `write` / `every` / `asks_itself` already exist); a tool with no tier is tier 2. The model's
+  text can never lower a tier.
+* **One undo log, not two.** The "Add system search and AI audit view" work builds `kos/aijournal.py`
+  (on top of #87): every agent run and tool call journalled with the permission that allowed it, the
+  before-bytes sealed (`crypto` purpose `ai-before`), undo only when the file is still what the agent
+  left, whole runs undone newest first, the store sealed and hash-chained with its head in the audit
+  log. The tiers here plug into that journal's `permission` field (tier name plus the grant id) rather
+  than adding a second log.
+* **A grant ends early** when the assistant hits a refusal, when the owner locks the screen, or after
+  N refused attempts (the `failed-requests` guard).
+
+This is design only in this change: the agent tool harness is in an open pull request (#87), and the
+tiers should land on top of it rather than collide with it.
+
+## What I did not do, and why
+
+* No new dependency. `kos-boot` lost one (OpenSSL).
+* No rewrite of the core in another language: that is P3 and needs the owner's choice of language.
+* No change to the privileged autonomy tier: the owner decided to keep it; the risk is written above.
+* Not tested on real hardware or in the signed UEFI image; only in temporary folders on a Linux
+  container with Python 3.13.

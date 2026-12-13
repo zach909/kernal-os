@@ -39,10 +39,91 @@ F_GET_SEALS = getattr(fcntl, "F_GET_SEALS", 1024 + 10)
 F_SEAL_SEAL, F_SEAL_SHRINK, F_SEAL_GROW, F_SEAL_WRITE = 0x1, 0x2, 0x4, 0x8
 ALL_SEALS = F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE
 
+# The first code every Python app process runs. Before it imports one line of the app it installs
+# a runtime guard (a PEP 578 audit hook, which cannot be removed once added) as a second layer behind
+# the proof gate (kos/proof.py): what the static check cannot see, the guard refuses when it happens.
+# It refuses, for code that comes from the app (its own files or code it made at run time):
+#   * making or running code from text (eval/exec/compile of anything but a module being imported),
+#   * starting another program (os.system, os.exec*, os.posix_spawn, os.fork, subprocess),
+#   * native code and the interpreter's insides (ctypes, code/function objects made by hand, frames,
+#     sys.settrace/setprofile, another audit hook, importing the modules the proof gate bans),
+# and refuses starting programs, ctypes and new hooks whoever asks. The standard library and the OS's
+# own `kos` package may still compile what they generate (dataclasses, namedtuple).
+# Honest limit: an audit hook is not a sandbox (PEP 578 says so). The sandbox (Landlock, seccomp,
+# namespaces, the KOS kernel module) is the boundary; this guard and the proof make it harder to reach.
 _BOOTSTRAP = r"""
-import sys, importlib
+import sys, os, importlib, zipfile, hashlib
 kapp, entry, sdk = sys.argv[1], sys.argv[2], sys.argv[3]
 del sys.argv[1:4]
+_proven = set()
+with zipfile.ZipFile(kapp) as _z:
+    for _n in _z.namelist():
+        if _n.endswith(".py"):
+            _b = _z.read(_n)
+            _proven.add(hashlib.sha256(_b).digest())
+            _proven.add(hashlib.sha256(_b.replace(b"\r\n", b"\n").replace(b"\r", b"\n")).digest())
+del _z, _n, _b
+_trusted_dirs = (os.path.dirname(os.__file__) + os.sep, os.path.join(sdk, "kos") + os.sep)
+_always = frozenset({"os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
+                     "subprocess.Popen", "ctypes.dlopen", "ctypes.dlsym", "ctypes.cdata",
+                     "ctypes.call_function", "ctypes.addressof", "sys.addaudithook",
+                     "cpython.remote_debugger_script", "sys.remote_exec"})
+_from_app = frozenset({"compile", "exec", "code.__new__", "function.__new__", "object.__getattr__",
+                       "sys._getframe", "sys._getframemodulename", "sys.settrace", "sys.setprofile",
+                       "sys._current_frames", "pickle.find_class", "marshal.loads", "marshal.load",
+                       "import"})
+_banned_imports = frozenset({"ctypes", "_ctypes", "pickle", "_pickle", "marshal", "subprocess",
+                             "_posixsubprocess", "multiprocessing", "importlib", "zipimport", "gc",
+                             "inspect", "code", "codeop", "runpy", "pty", "pdb", "bdb", "timeit", "trace",
+                             "builtins", "_thread", "_interpreters", "_xxsubinterpreters"})
+_getframe, _realpath, _sha = sys._getframe, os.path.realpath, hashlib.sha256
+_busy = [False]
+
+def _who():
+    # (first caller outside the import machinery is the OS or the standard library,
+    #  the import machinery is on the way there)
+    f, machinery = _getframe(3), False
+    while f is not None:
+        name = f.f_code.co_filename
+        if name.startswith("<frozen "):
+            machinery = True
+        else:
+            return name.startswith(_trusted_dirs), machinery
+        f = f.f_back
+    return True, machinery
+
+def _allowed(event, args):
+    if event == "import" and str(args[0]).split(".")[0] not in _banned_imports:
+        return True
+    trusted, machinery = _who()
+    if trusted:
+        return True
+    if event == "compile":
+        # Code from text: only the app's own proven files, or a real standard-library file.
+        src = args[0]
+        if isinstance(src, str):
+            src = src.encode("utf-8", "surrogateescape")
+        if isinstance(src, (bytes, bytearray)) and _sha(bytes(src)).digest() in _proven:
+            return True
+        return machinery and isinstance(args[1], str) and _realpath(args[1]).startswith(_trusted_dirs)
+    if event in ("exec", "marshal.loads", "marshal.load"):
+        return machinery          # an import the app asked for; running text it made is refused
+    return False
+
+def _guard(event, args):
+    if event in _always:
+        raise PermissionError("kos: refused " + event)
+    if event not in _from_app or _busy[0]:
+        return
+    _busy[0] = True
+    try:
+        ok = _allowed(event, args)
+    finally:
+        _busy[0] = False
+    if not ok:
+        raise PermissionError("kos: refused " + event)
+
+sys.addaudithook(_guard)
 sys.path[:0] = [sdk, kapp]
 mod, _, fn = entry.partition(":")
 sys.exit(getattr(importlib.import_module(mod), fn or "main")())
