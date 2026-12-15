@@ -168,9 +168,9 @@ and builtins to allow-lists (verifier 3).
 one small native program (target: under 3,000 lines): the password check and key derivation, the seal
 check, the proof gate's hash binding, the memfd sealing and the sandbox launch, and command-message
 validation. Python keeps everything else and becomes untrusted. The monitor uses the language's standard
-library only, no packages. **Language is the owner's choice** (asked separately): Rust with only `std`
-(memory safety by construction, needs the Rust toolchain at build time) or C with only libc (no new
-toolchain, like `kos-boot`, but memory safety rests on review and tests).
+library only, no packages. **Language: Rust with only `std`, no crates** (the owner's choice, 2026-12-15):
+memory safety by construction; the Rust toolchain is needed at build time only, and the built monitor
+is pinned by hash in the signed image like `kos-boot`.
 
 **P4 - Proofs on the monitor.** The monitor is small enough for real proofs: its message parser and
 state machine modelled and proved in Z3 (as `kos/proofs.py` does for the record layer today), with
