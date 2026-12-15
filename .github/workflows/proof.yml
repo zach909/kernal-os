@@ -26,6 +26,12 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Prove the whole OS
         run: python -m kos.coreproof check
+      - name: "kos-boot pins the interpreter and refuses one others can write: make the runner's safe"
+        run: |
+          py="$(realpath "$(command -v python)")"
+          stat -L -c '%U %a %n' "$py"
+          sudo chown root:root "$py" && sudo chmod 0755 "$py"
+          stat -L -c '%U %a %n' "$py"
       - name: Build kos-boot (libc only) and run the proof tests
         run: |
           make -C store/core/boot OUT=/tmp/kos-boot
