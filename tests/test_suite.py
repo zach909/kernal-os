@@ -653,9 +653,7 @@ class TestRealProcess(unittest.TestCase):
     """A packed .kapp, started the way the loader starts apps (isolated interpreter, imported
     from the zip), talking over a real socket to the real vault handler."""
 
-    BOOT = ("import sys, importlib\nkapp, entry, sdk = sys.argv[1], sys.argv[2], sys.argv[3]\n"
-            "sys.path[:0] = [sdk, kapp]\nmod, _, fn = entry.partition(':')\n"
-            "sys.exit(getattr(importlib.import_module(mod), fn or 'main')())\n")
+    from kos.loader import _BOOTSTRAP as BOOT        # the real first code, runtime guard included
 
     def test_document_editor_saves_to_the_vault_from_a_real_process(self):
         import subprocess

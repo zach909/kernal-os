@@ -171,7 +171,7 @@ def _parse_image(raw: object, directory: Path, seen: set) -> Image:
         raise BundleError(f"image {iid}: with no pci id, match must give board_vendor and board_name")
     if kind == "spi-flash" and not ("board_vendor" in m and "board_name" in m):
         raise BundleError(f"image {iid}: a system-flash image must give board_vendor and board_name")
-    path = directory / fname
+    path = directory.joinpath(fname)
     st = _regular(path, f"image file {fname}")
     if st.st_size != size:
         raise BundleError(f"image {iid}: file is {st.st_size} bytes, the manifest says {size}")
@@ -197,11 +197,11 @@ def load_bundle(directory: Path, pubkey_path: Path) -> Bundle:
     """Verify the signature first, then trust nothing else in the manifest until it is checked."""
     directory = Path(directory)
     pub = load_pubkey(pubkey_path)          # no key installed -> nothing can ever be flashed
-    st = _regular(directory / MANIFEST, "manifest.json")
+    st = _regular(directory.joinpath(MANIFEST), "manifest.json")
     if st.st_size > MAX_MANIFEST:
         raise BundleError("manifest is too large")
-    _regular(directory / SIGNATURE, "manifest.sig")
-    data, sig = (directory / MANIFEST).read_bytes(), (directory / SIGNATURE).read_bytes()
+    _regular(directory.joinpath(SIGNATURE), "manifest.sig")
+    data, sig = (directory.joinpath(MANIFEST)).read_bytes(), (directory.joinpath(SIGNATURE)).read_bytes()
     try:
         if len(sig) != 64:
             raise InvalidSignature
@@ -229,7 +229,7 @@ def keygen(out: Path) -> tuple[Path, Path]:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     key = Ed25519PrivateKey.generate()
-    priv, pub = out / "firmware-sign.key", out / PUBKEY
+    priv, pub = out.joinpath("firmware-sign.key"), out.joinpath(PUBKEY)
     for p in (priv, pub):
         if p.exists():
             raise FlashError(f"{p} exists; refusing to overwrite a key")
@@ -243,17 +243,17 @@ def keygen(out: Path) -> tuple[Path, Path]:
 def sign_bundle(directory: Path, private_key: Path) -> Bundle:
     """Fill in each image's sha256 and size from its file, write manifest.json and sign it."""
     directory = Path(directory)
-    raw = json.loads((directory / MANIFEST).read_text(), parse_float=_no_float, parse_constant=_no_float)
+    raw = json.loads((directory.joinpath(MANIFEST)).read_text(), parse_float=_no_float, parse_constant=_no_float)
     for img in raw.get("images", []):
-        p = directory / str(img.get("file", ""))
+        p = directory.joinpath(str(img.get("file", "")))
         if FILE_RE.match(str(img.get("file", ""))):
             _regular(p, f"image file {img['file']}")
             img["sha256"], img["size"] = sha256_file(p)
     data = json.dumps(raw, indent=2, sort_keys=True).encode() + b"\n"
-    (directory / MANIFEST).write_bytes(data)
+    (directory.joinpath(MANIFEST)).write_bytes(data)
     key = Ed25519PrivateKey.from_private_bytes(Path(private_key).read_bytes())
-    (directory / SIGNATURE).write_bytes(key.sign(data))
-    pub = directory / ".verify.pub"
+    (directory.joinpath(SIGNATURE)).write_bytes(key.sign(data))
+    pub = directory.joinpath(".verify.pub")
     pub.write_bytes(key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
     try:
         return load_bundle(directory, pub)
@@ -275,7 +275,7 @@ def read_dmi(root: Path) -> dict:
     out = {}
     for k in DMI_KEYS:
         try:
-            out[k] = _clean((Path(root) / "sys/class/dmi/id" / k).read_text().strip(), 64)
+            out[k] = _clean((Path(root).joinpath("sys/class/dmi/id", k)).read_text().strip(), 64)
         except OSError:
             out[k] = ""
     return out
@@ -308,7 +308,7 @@ def image_refusal(img: Image, chip: Chip, dmi: dict) -> Optional[str]:
 
 def on_mains(root: Path) -> Optional[str]:
     """A refusal if the machine runs from its battery. A write cut short by a flat battery bricks it."""
-    base = Path(root) / "sys/class/power_supply"
+    base = Path(root).joinpath("sys/class/power_supply")
     try:
         supplies = sorted(base.iterdir())
     except OSError:
@@ -316,8 +316,8 @@ def on_mains(root: Path) -> Optional[str]:
     mains = battery = False
     for s in supplies:
         try:
-            kind = (s / "type").read_text().strip().lower()
-            if kind == "mains" and (s / "online").read_text().strip() == "1":
+            kind = (s.joinpath("type")).read_text().strip().lower()
+            if kind == "mains" and (s.joinpath("online")).read_text().strip() == "1":
                 mains = True
             if kind == "battery":
                 battery = True
@@ -498,7 +498,8 @@ def _read_twice(w: Writer, chip: Chip, dest: Path) -> str:
 def flash(paths: Paths, bundle: Bundle, authority, *, apply: bool = False,
           typed: Optional[Callable[[str], str]] = None, writers: Optional[dict] = None,
           only: Optional[set] = None, root: Optional[Path] = None,
-          chip_list: Optional[list] = None, now: Callable[[], float] = time.time) -> list[Result]:
+          chip_list: Optional[list] = None,
+          now: Callable[[], int] = lambda: time.time_ns() // 1_000_000_000) -> list[Result]:
     """Walk the plan. Without ``apply`` nothing is read from or written to a chip."""
     root = Path(root) if root is not None else paths.root
     writers = writers if writers is not None else default_writers()
@@ -528,11 +529,11 @@ def _flash_one(paths: Paths, authority, it: PlanItem, w: Writer, typed, now) -> 
     try:
         grant.check(ACTION, it.target)
         key = grant.key(AUDIT_KEY_LABEL)
-        keep = paths.state / "firmware-backup"
+        keep = paths.state.joinpath("firmware-backup")
         keep.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(keep, 0o700)
         stamp = f"{int(now())}-{it.image.id}"
-        backup, staged = keep / f"{stamp}.backup", keep / f"{stamp}.image"
+        backup, staged = keep.joinpath(f"{stamp}.backup"), keep.joinpath(f"{stamp}.image")
         try:
             _stage(it.image.path, staged, it.image.sha256)
             old = _read_twice(w, it.chip, backup)
@@ -545,7 +546,7 @@ def _flash_one(paths: Paths, authority, it: PlanItem, w: Writer, typed, now) -> 
         authority.audit.record(ACTION, it.target, "flash-started", key=key)
         try:
             w.write(it.chip, staged)
-            after = keep / f"{stamp}.after"
+            after = keep.joinpath(f"{stamp}.after")
             _read_into(w, it.chip, after)
             ok = sha256_file(after)[0] == it.image.sha256
             after.unlink()
@@ -563,7 +564,7 @@ def _flash_one(paths: Paths, authority, it: PlanItem, w: Writer, typed, now) -> 
         # the write failed or did not verify: put the old firmware back and check that too
         try:
             w.write(it.chip, backup)
-            back = keep / f"{stamp}.restored"
+            back = keep.joinpath(f"{stamp}.restored")
             _read_into(w, it.chip, back)
             restored = sha256_file(back)[0] == old
             back.unlink()
@@ -609,13 +610,13 @@ def main(argv: Optional[list] = None, paths: Optional[Paths] = None) -> int:
     try:
         if a.cmd == "keygen":
             priv, pub = keygen(Path(a.out))
-            print(f"private key {priv} (keep it off this machine)\npublic key  {pub} -> install as {paths.etc / PUBKEY}")
+            print(f"private key {priv} (keep it off this machine)\npublic key  {pub} -> install as {paths.etc.joinpath(PUBKEY)}")
             return 0
         if a.cmd == "sign":
             b = sign_bundle(Path(a.bundle), Path(a.key))
             print(f"signed {b.name}: {len(b.images)} image(s)")
             return 0
-        bundle = load_bundle(Path(a.bundle), paths.etc / PUBKEY)
+        bundle = load_bundle(Path(a.bundle), paths.etc.joinpath(PUBKEY))
         print(f"bundle {bundle.name!r}: signature and hashes verified, {len(bundle.images)} image(s)")
         apply = a.cmd == "flash" and a.apply
         if a.cmd == "plan" or not apply:

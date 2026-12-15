@@ -1,0 +1,37 @@
+# The system proof, on every push and pull request: an EARLY WARNING, not a trust anchor.
+#
+# Every app must pass the app proof, and every file of the OS's own code must pass the core rules
+# (kos/coreproof.py). Nothing a device runs is let through because this passed: the device proves
+# apps at install and every launch, and kos-boot proves the core on the device at every boot.
+name: proof
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the OS's one library (cryptography)
+        run: python -m pip install -r requirements.txt
+      - name: Prove the whole OS
+        run: python -m kos.coreproof check
+      - name: "kos-boot pins the interpreter and refuses one others can write: make the runner's safe"
+        run: |
+          py="$(realpath "$(command -v python)")"
+          stat -L -c '%U %a %n' "$py"
+          sudo chown root:root "$py" && sudo chmod 0755 "$py"
+          stat -L -c '%U %a %n' "$py"
+      - name: Build kos-boot (libc only) and run the proof tests
+        run: |
+          make -C store/core/boot OUT=/tmp/kos-boot
+          python -m unittest tests.test_proof.TestNoDecimals tests.test_proof.TestVerifier2Holes \
+            tests.test_runtime_guard tests.test_coreproof tests.test_core_boot

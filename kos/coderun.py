@@ -76,11 +76,12 @@ def main():
     app = App()
     for ev in app.events():          # wait for the OS's hello, then run exactly once
         break
-    code = app.resource("line.py").decode()
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         try:
-            exec(compile(code, "<line>", "exec"), {"__name__": "__main__"})
+            # The line is a module of this app, imported, not exec'd: the runtime guard
+            # (loader._BOOTSTRAP) lets an app compile only the files sealed in its own zip.
+            import line  # noqa: F401
         except BaseException:
             traceback.print_exc()
     app.log(buf.getvalue()[-3000:])

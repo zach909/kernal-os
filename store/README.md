@@ -7,7 +7,8 @@ store/
   apps/      top-level apps: one folder per app (manifest.json + its own code). Python, sandboxed,
              proof-checked at install and every launch (rule 1). Moved here from the old top-level apps/.
   core/      bottom-level system pieces, built to native binaries. One folder per piece.
-    boot/    kos-boot (C): verifies every file under kos/ and bin/ against a sealed manifest, then starts the core.
+    boot/    kos-boot (C, libc only): verifies every file under kos/ and bin/ and the pinned interpreter against a
+             sealed manifest, then starts that very interpreter (fexecve).
 ```
 
 Only the **system** is a binary. User apps (calendar, notes, ...) stay ordinary apps; the OS refuses compiled code
@@ -16,14 +17,15 @@ as an app on purpose (a binary cannot be proof-checked).
 ## Build and use the boot binary
 
 ```
-make -C store/core/boot                       # build/kos-boot (-Wall -Wextra -Werror -pedantic, PIE, RELRO)
-make -C store/core/boot seal OUT=/path/img    # write CORE.sha256 for the core as it is now
+make -C store/core/boot                       # build/kos-boot (-Wall -Wextra -Werror -pedantic, PIE, RELRO; no OpenSSL)
+make -C store/core/boot seal OUT=/path/img PYTHON=/abs/python3   # CORE.sha256 for the core + interpreter pin
 kos-boot --root DIR --manifest CORE.sha256 --python /abs/python3 -- ARGS...
 kos-boot --root DIR --manifest CORE.sha256 --check          # verify only; says why it would refuse
 ```
 
 It refuses with one message (`kos-boot: refusing to start`, exit 1) for every cause: a changed or missing file, a file
-not in the manifest, a link or special file, or a bad manifest. It starts the core as `python -I -B bin/kos ARGS`
+not in the manifest, a link or special file, a bad manifest, an interpreter that is not the pinned one, or a core
+file, folder, root, manifest or interpreter owned by someone else or writable by group or others. It starts the core as `python -I -B bin/kos ARGS`
 with an allow-listed environment (`PYTHON*`, `LD_*` and the like are dropped). Tests: `tests/test_core_boot.py`.
 
 ## What is not done (said plainly)
@@ -40,5 +42,5 @@ with an allow-listed environment (`PYTHON*`, `LD_*` and the like are dropped). T
   self-contained.
 - **The seal is only as good as where the manifest lives.** It must sit in the signed pre-boot image, not beside the
   files. A file can still change between `kos-boot` hashing it and Python opening it (no fd passing yet), and the
-  interpreter and its libraries are not hashed.
+  interpreter's standard library and shared libraries are not hashed (the interpreter binary itself is).
 - **Not tested** on real hardware or in the signed UEFI image; only with temporary directories on this machine.
