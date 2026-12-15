@@ -3,6 +3,9 @@
 Run on every push by ``.github/workflows/proof.yml``, and by ``make -C store/core/boot seal``:
 
     python3 -m kos.coreproof check              # prove everything; exit 1 with every finding
+    python3 -m kos.coreproof check --core [--root DIR]
+                                                # prove the sealed core (kos/, bin/) only: what kos-boot
+                                                # runs on the device itself before it starts the core
     python3 -m kos.coreproof seal OUT [--python /abs/python3]
                                                 # prove, then write OUT/CORE.sha256 + OUT/CORE.proof.json
                                                 # (no --python: core only; kos-boot refuses it until the
@@ -22,15 +25,14 @@ What is proved, and how strictly, depends on what the code is:
     3. ``eval``/``exec``/``compile`` and the power modules (``subprocess``, ``ctypes``, ``importlib``,
        ``runpy``, ``code``, ``codeop``) only in the files listed in ``CAPABILITIES`` below, each with
        the reason it needs that power. A new use fails until someone adds a line here, in review;
-    4. no new decimal: the count per file may not rise above ``tests/nodecimal_baseline.json``.
+    4. no new decimal: the count per file may not rise above ``kos/nodecimal_baseline.json``.
 
-The core is then *allowed to run without the app proof at boot* because of this check: the seal
-(``CORE.sha256``) is written only after everything passed, on GitHub, at the pushed commit, and the
-workflow attests the sealed files (GitHub artifact attestation, Sigstore). Whoever builds the boot
-image verifies that attestation (``gh attestation verify``) before putting the manifest in the signed
-image, and ``kos-boot`` refuses a core that differs from it by one byte. What this proves is the
-rules above at that commit. It does not prove the core is correct, and it trusts GitHub, its
-runners and the attestation keys (``docs/PROOF_BEFORE_RUN.md``).
+Nothing is trusted because it was checked somewhere else. The GitHub workflow runs this check as an
+early warning only. On the device, apps are proved at install and at every launch (``kos/proof.py``),
+and ``kos-boot`` runs ``check --core`` on the device over the exact core it is about to start, at every
+boot, after the hashes match: a core that does not pass does not start, whoever sealed it. What still
+has to be trusted is said plainly in ``docs/PROOF_BEFORE_RUN.md``: this checker itself, the
+interpreter that runs it, ``kos-boot``, and the CPU and firmware under all of them.
 
 Uses whole numbers only, by the rules it checks.
 """
@@ -172,7 +174,7 @@ def check(root: Path = ROOT, *, every_capability_file: bool = True) -> dict:
     for f in folders:
         findings += app_findings(f)
     core = _files(root, CORE_DIRS)
-    baseline = json.loads(root.joinpath("tests", "nodecimal_baseline.json").read_text())
+    baseline = json.loads(root.joinpath("kos", "nodecimal_baseline.json").read_text())
     for p in core:
         rel = str(p.relative_to(root))
         data = p.read_bytes()
@@ -181,7 +183,7 @@ def check(root: Path = ROOT, *, every_capability_file: bool = True) -> dict:
         if not found and rel.startswith("kos/"):
             n = proof.decimal_uses(data)
             if n > baseline.get(rel, 0):
-                findings.append(f"{rel}: {n} decimal uses, allowed {baseline.get(rel, 0)} (tests/nodecimal_baseline.json)")
+                findings.append(f"{rel}: {n} decimal uses, allowed {baseline.get(rel, 0)} (kos/nodecimal_baseline.json)")
     for rel in CAPABILITIES if every_capability_file else ():
         if not root.joinpath(rel).exists():
             findings.append(f"{rel}: listed in CAPABILITIES but missing (remove the line)")
@@ -215,8 +217,32 @@ def seal(out: Path, python: str = "", root: Path = ROOT, *, every_capability_fil
     return record
 
 
+def check_core(root: Path = ROOT) -> dict:
+    """The core rules and the decimals baseline over what kos-boot seals (``kos/``, ``bin/``) and
+    nothing else: the part of the system proof the device can and does re-run on itself at boot."""
+    findings = []
+    core = _files(root, SEALED_DIRS)
+    baseline = json.loads(root.joinpath("kos", "nodecimal_baseline.json").read_text())
+    for p in core:
+        rel = str(p.relative_to(root))
+        data = p.read_bytes()
+        found = core_findings(data, rel)
+        findings += found
+        if not found and rel.startswith("kos/") and proof.decimal_uses(data) > baseline.get(rel, 0):
+            findings.append(f"{rel}: more decimal uses than kos/nodecimal_baseline.json allows")
+    return {"findings": findings, "apps": 0, "core_files": len(core)}
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:2] == ["check", "--core"]:
+        root = Path(argv[3]) if argv[2:3] == ["--root"] and len(argv) == 4 else ROOT
+        r = check_core(root)
+        for f in r["findings"]:
+            print(f)
+        print(f"{'FAILED' if r['findings'] else 'proved'}: core, {r['core_files']} files, "
+              f"{len(r['findings'])} findings")
+        return 1 if r["findings"] else 0
     if argv[:1] == ["check"]:
         r = check()
         for f in r["findings"]:

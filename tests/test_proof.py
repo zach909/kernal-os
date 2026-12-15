@@ -231,7 +231,7 @@ class TestTheOsRatchet(unittest.TestCase):
     That is a known gap. It may only shrink: no file may gain a use, and no clean file may start."""
 
     def test_no_file_gains_a_decimal(self):
-        baseline = json.loads((ROOT / "tests" / "nodecimal_baseline.json").read_text())
+        baseline = json.loads((ROOT / "kos" / "nodecimal_baseline.json").read_text())
         grew = []
         for p in sorted((ROOT / "kos").rglob("*.py")):
             rel = p.relative_to(ROOT).as_posix()

@@ -9,6 +9,10 @@
  * from 0 to 1,100 bytes (tests/test_core_boot.py). A hash of public files needs no secret and no
  * constant-time code, which is why writing it here is safe where writing a cipher would not be.
  *
+ * No trusted proof (2026-12-15): the core is not let through because it was checked elsewhere (on
+ * GitHub or by whoever built the image). After the hashes match, kos-boot runs the proof checker on
+ * this device over the core it is about to start, and refuses if it fails (prove_core below).
+ *
  * Hardening (2026-12-12): the interpreter is pinned by hash (manifest line "<sha256>  @interpreter")
  * and started with fexecve() on the very descriptor that was hashed, so the program that runs is the
  * program that was checked; every core file, core folder, the root, the manifest and the interpreter
@@ -33,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <stdint.h>
@@ -342,6 +347,42 @@ static void walk(const char *rel, int depth)
     closedir(d);
 }
 
+/* The device proves its own core. Nothing is let through because it was checked somewhere else:
+ * after every hash matched, the pinned interpreter runs the proof checker (kos/coreproof.py, itself
+ * one of the hashed files) over the core, here, at every boot, and the core starts only if it passes. */
+static const char PROVE[] =
+    "import sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from kos import coreproof\n"
+    "sys.exit(coreproof.main(['check', '--core', '--root', sys.argv[1]]))\n";
+
+static void prove_core(int pyfd, const char *python, const char *root, char **envp)
+{
+    char *pargs[7];
+    int status;
+    pid_t pid = fork();
+    if (pid < 0)
+        refuse("cannot start the proof checker");
+    if (pid == 0) {
+        if (!check_mode) {
+            int nul = open("/dev/null", O_RDWR | O_CLOEXEC);
+            if (nul < 0 || dup2(nul, 1) < 0 || dup2(nul, 2) < 0)
+                _exit(126);
+        }
+        pargs[0] = (char *)python;
+        pargs[1] = "-I";
+        pargs[2] = "-B";
+        pargs[3] = "-c";
+        pargs[4] = (char *)PROVE;
+        pargs[5] = (char *)root;
+        pargs[6] = NULL;
+        fexecve(pyfd, pargs, envp);
+        _exit(127);
+    }
+    if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        refuse("the core does not pass its own proof on this device");
+}
+
 static int keep_env(const char *kv)
 {
     static const char *const ok[] = {"PATH=", "HOME=", "TERM=", "LANG=", "LC_ALL=", "USER=", "KOS_", NULL};
@@ -410,15 +451,17 @@ int main(int argc, char **argv)
     if (find_entry("bin/kos") < 0)
         refuse("bin/kos is not in the manifest");
 
-    if (check_mode) {
-        printf("kos-boot: core verified (%d files)\n", nents);
-        return 0;
-    }
-
     for (i = 0; environ && environ[i] && ne < MAX_ENV; i++)
         if (keep_env(environ[i]))
             envp[ne++] = environ[i];
     envp[ne] = NULL;
+
+    prove_core(pyfd, python, root, envp);
+
+    if (check_mode) {
+        printf("kos-boot: core verified (%d files) and proved on this device\n", nents);
+        return 0;
+    }
 
     if (snprintf(script, sizeof script, "%s/bin/kos", root) >= (int)sizeof script)
         refuse("the root path is too long");
