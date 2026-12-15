@@ -48,7 +48,6 @@
  "kos/office/ui.py": 3,
  "kos/optimize.py": 1,
  "kos/overlay.py": 4,
- "kos/paths.py": 13,
  "kos/permissions.py": 2,
  "kos/permit.py": 3,
  "kos/protocol.py": 1,
@@ -61,6 +60,5 @@
  "kos/system.py": 9,
  "kos/usb.py": 4,
  "kos/vault.py": 1,
- "kos/vfs.py": 2,
- "kos/watch.py": 2
+ "kos/vfs.py": 2
 }

@@ -75,6 +75,38 @@ about shrinking it.
 * **Allow-lists beat deny-lists.** Verifier 2 moved dunder attributes to an allow-list; the next step
   (P2) moves imports and builtins to allow-lists too.
 
+## The whole OS passes a proof, and the core is pre-checked on push (2026-12-15)
+
+The owner asked that every part of the OS pass a proof, and that the core be allowed to pass at boot
+because it was already proof-checked when it was pushed to GitHub. That is `kos/coreproof.py` plus
+`.github/workflows/proof.yml`:
+
+* **Every app** (576 folders under `apps/`, `store/apps/`, `examples/`) passes the full app proof,
+  the same one the OS recomputes at every launch.
+* **Every file of the OS's own code** (`kos/`, `bin/`, `suite/`, `clients/`, `packaging/`) passes
+  the **core rules**. The core cannot meet the app rules (it is what starts programs and builds the
+  sandbox), so its rules are: it compiles; never `os.system`, `os.popen`, `shell=`, `pickle`,
+  `marshal`, `shelve` or `__import__` of a built name; `eval`/`exec`/`compile` and the power modules
+  (`subprocess`, `ctypes`, `importlib`, ...) only in the 24 files listed in `CAPABILITIES`, each with
+  its reason, so a new use fails until it is added in review; no new decimal beyond the baseline.
+  Getting there meant converting 35 path joins written with `/` (counted as decimals) in `paths.py`,
+  `fwflash.py` and `crypto.py`, which also fixes the decimals-ratchet test that failed on main.
+* **On every push and pull request** the workflow runs the proof and the proof tests. **On a push
+  to main**, only if all of it passed, it seals the core (`CORE.sha256`, every file under `kos/` and
+  `bin/`, plus `CORE.proof.json`: rule versions, counts, the commit) and has GitHub **attest** those
+  two files (artifact attestation, signed through Sigstore with the workflow's identity).
+* **At image build**, `store/core/boot/fetch-seal.sh RUN_ID OUT /image/python3` downloads the seal,
+  refuses it unless `gh attestation verify` says this repository's proof workflow made exactly those
+  bytes, then adds the pin for the image's own interpreter. That manifest goes in the signed image,
+  and `kos-boot` refuses a core that differs from it by one byte, at every boot.
+
+So at boot nothing is re-proved: the core passes because the proof already ran on GitHub at that
+commit, and the hashes tie the running bytes to that run. The trust this adds: GitHub's runners,
+the workflow file itself, and the Sigstore keys. A person who can push to `main` can change the
+rules in `kos/coreproof.py` in the same push, so the rules are only as strong as review of that file.
+Not tested here: the workflow itself (it first runs when this is pushed) and `fetch-seal.sh` (it
+needs a sealed run on main to exist). `image/mkimage.sh` does not use `kos-boot` yet.
+
 ## Verify-before-exec, end to end (what happens when you open an app)
 
 1. `kos run NAME` -> `Authority.authorize("app.run", NAME)` asks for the password in the OS's prompt.
@@ -139,12 +171,17 @@ boundary; the proof and the guard make it much harder to get to the boundary at 
    owner and permission checks narrow this to "root or the booting user changed it", but do not close
    it. Fix: P1.
 4. **The core is 21,000 lines of Python.** Too large to review, impossible to prove. Fix: P3.
-5. **A typed code line runs without `proof.require`.** `kos/coderun.py` builds a one-shot app from a line
+5. **The runtime guard trusts all of `kos/`, including `kos/office/`.** The ~150 suite apps that still
+   run code from the shared `kos/office/` package inside the app process are treated as OS code by
+   the guard, so `kos/office/extras.py`'s script runner can `exec` a script there (it is listed in
+   `CAPABILITIES`, and the sandbox still contains it). Fix: finish moving those apps into their own
+   folders, then trust only `kos/sdk.py` and what it imports.
+6. **A typed code line runs without `proof.require`.** `kos/coderun.py` builds a one-shot app from a line
    the owner typed and ran with the password, so decimals and anything else the proof refuses still run
    there. It does get the runtime guard and the sandbox (the line is now imported as a module of the
    app, not `exec`'d, so the guard can tell it is the app's own sealed code). Putting it through the
    proof gate too would be stricter and would change what a line may contain: owner's call.
-6. **The pipeline is still plain text** (command channel, broker socket, cell vsock). `kos/silent.py` is
+7. **The pipeline is still plain text** (command channel, broker socket, cell vsock). `kos/silent.py` is
    built and tested but not wired, because wiring the broker makes `attach` ask for the password. Owner's
    call; listed in the README gaps table already.
 

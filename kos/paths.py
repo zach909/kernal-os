@@ -23,41 +23,41 @@ class Paths:
 
     @property
     def etc(self) -> Path:
-        return self.root / "etc" / "kos"
+        return self.root.joinpath("etc", "kos")
 
     @property
     def state(self) -> Path:
-        return self.root / "var" / "lib" / "kos"
+        return self.root.joinpath("var", "lib", "kos")
 
     @property
     def apps(self) -> Path:
-        return self.state / "apps"
+        return self.state.joinpath("apps")
 
     @property
     def logs(self) -> Path:
-        return self.state / "log"
+        return self.state.joinpath("log")
 
     @property
     def cells(self) -> Path:
-        return self.state / "cells"
+        return self.state.joinpath("cells")
 
     @property
     def backup(self) -> Path:
-        return self.state / "backup"
+        return self.state.joinpath("backup")
 
     @property
     def keyring_file(self) -> Path:
         """The data key, sealed under a key from the password (kos/crypto.py)."""
-        return self.state / "keyring.bin"
+        return self.state.joinpath("keyring.bin")
 
     @property
     def credentials_file(self) -> Path:
         """The Credential Manager's store, sealed (kos/credentials.py)."""
-        return self.state / "credentials.bin"
+        return self.state.joinpath("credentials.bin")
 
     @property
     def auth_file(self) -> Path:
-        return self.etc / "auth.json"
+        return self.etc.joinpath("auth.json")
 
     @property
     def runtime(self) -> Path:
@@ -70,7 +70,7 @@ class Paths:
 
     def ensure(self) -> None:
         for d in (self.etc, self.state, self.apps, self.logs, self.cells, self.runtime, self.state.joinpath("appdata"),
-                  self.state / "spaces", self.state / "permissions"):
+                  self.state.joinpath("spaces"), self.state.joinpath("permissions")):
             d.mkdir(parents=True, exist_ok=True)
             os.chmod(d, 0o700)
 

@@ -1,0 +1,60 @@
+# The system proof, on every push and pull request.
+#
+# Every app must pass the app proof, and every file of the OS's own code must pass the core rules
+# (kos/coreproof.py). On a push to main, and only if everything passed, the core is sealed
+# (CORE.sha256 = what kos-boot checks at every boot, plus CORE.proof.json) and GitHub attests the
+# sealed files: that attestation is the "pre-checked when pushed" record. Whoever builds a boot image
+# verifies it first (store/core/boot/fetch-seal.sh) and puts that manifest in the signed image.
+name: proof
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the OS's one library (cryptography)
+        run: python -m pip install -r requirements.txt
+      - name: Prove the whole OS
+        run: python -m kos.coreproof check
+      - name: Build kos-boot (libc only) and run the proof tests
+        run: |
+          make -C store/core/boot OUT=/tmp/kos-boot
+          python -m unittest tests.test_proof.TestNoDecimals tests.test_proof.TestVerifier2Holes \
+            tests.test_runtime_guard tests.test_coreproof tests.test_core_boot
+
+  seal:
+    needs: prove
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements.txt
+      - name: Prove again, then seal the core (no interpreter pin: the image builder adds its own)
+        run: python -m kos.coreproof seal sealed
+      - name: Attest the sealed files (GitHub artifact attestation)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            sealed/CORE.sha256
+            sealed/CORE.proof.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kos-core-seal
+          path: sealed/

@@ -105,7 +105,7 @@ def read_file(source: LevelSource, name: str, max_cells: int = MAX_CELLS) -> byt
     return read_levels(levels, max_cells)
 
 
-def levels_from_hardware(readings: Iterable[float]) -> Iterator[Fraction]:
+def levels_from_hardware(readings: Iterable) -> Iterator[Fraction]:
     """Fill readings a device returned as floats -> exact fractions (nan and inf refused)."""
     for reading in readings:
         yield exact.from_hardware(reading)
