@@ -147,6 +147,14 @@ class TestSeal(unittest.TestCase):
 
 
 class TestWorkflow(unittest.TestCase):
+    def test_the_workflow_file_is_valid_yaml(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("needs PyYAML")
+        wf = yaml.safe_load((ROOT / ".github" / "workflows" / "proof.yml").read_text())
+        self.assertEqual(set(wf["jobs"]), {"prove", "seal"})
+
     def test_push_runs_the_proof_and_only_a_passing_main_push_is_sealed_and_attested(self):
         wf = (ROOT / ".github" / "workflows" / "proof.yml").read_text()
         self.assertIn("python -m kos.coreproof check", wf)
