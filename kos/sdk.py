@@ -356,8 +356,12 @@ class App:
     def request_apps(self) -> None:
         self.send({"cmd": "request", "action": "apps"})
 
-    def request_open(self, app: str, mode: str = "tui") -> None:
-        self.send({"cmd": "request", "action": "open", "app": app, "mode": mode})
+    def request_open(self, app: str, mode: str = "tui", command: str = "") -> None:
+        """Ask the OS to open ``app``. ``command``: the ``kos`` command this runs (the palette); the OS checks it."""
+        msg = {"cmd": "request", "action": "open", "app": app, "mode": mode}
+        if command:
+            msg["command"] = command
+        self.send(msg)
 
     def request_address(self, address: str, mode: str = "tui") -> None:
         """Ask the OS to open ``kos://NAME[/path][?query]`` (like clicking a link)."""

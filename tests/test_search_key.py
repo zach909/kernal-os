@@ -289,10 +289,12 @@ class TestDesktopApp(unittest.TestCase):
 
 class TestPacking(unittest.TestCase):
     def test_both_pack_through_the_proof_gate_and_ask_for_system_and_the_wallpaper_only(self):
+        # search also asks for the search service (files, notes, the assistant's history), password at each use
+        want = {"desktop": ["system", "uses:wallpaper"], "search": ["service:search", "system", "uses:wallpaper"]}
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("desktop", "search"):
                 m = pack(ROOT / "apps" / name, Path(tmp) / f"{name}.kapp")
-                self.assertEqual(sorted(m.permissions), ["system", "uses:wallpaper"])
+                self.assertEqual(sorted(m.permissions), want[name])
 
 
 if __name__ == "__main__":
