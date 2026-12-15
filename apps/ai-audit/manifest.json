@@ -1,0 +1,15 @@
+{
+  "name": "ai-audit",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:aiaudit"
+  ],
+  "description": "AI Audit - Everything the assistant did, why, and which permission allowed it; u undoes an action, U a whole run. Replaces nothing: new with `kos aiaudit`."
+}

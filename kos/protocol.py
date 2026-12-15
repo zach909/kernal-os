@@ -49,6 +49,8 @@ app -> OS
     {"cmd": "request", "action": "apps"}                       list installed + open apps
     {"cmd": "request", "action": "open", "app": NAME, "mode": "tui"|"text"|"graphical"|"chars"|"cmd"}
     {"cmd": "request", "action": "open", "address": "kos://NAME[/path][?query]", "mode": ...}
+    (either form may add "command": NAME - the `kos` command the palette is running; the OS checks that the command
+     opens exactly this app and logs it by name with its tier)
                                          the same, as an address (see address.py); the app is told the path
     {"cmd": "request", "action": "status", "topic": "mouse"|"keyboard"|"display"}
                                          ask the OS how that part of THIS session stands (booted or not,
@@ -195,7 +197,13 @@ def _request(msg: dict) -> dict:
             raise ProtocolError("request.app must be an app name")
         if mode not in REQUEST_MODES:
             raise ProtocolError("request.mode must be tui, text, graphical, chars or cmd")
-        return {"cmd": "request", "action": "open", "app": app, "mode": mode, "address": launch}
+        out = {"cmd": "request", "action": "open", "app": app, "mode": mode, "address": launch}
+        if "command" in msg:            # the command palette: which `kos` command this open runs (kos/cmdtiers.py)
+            command = msg["command"]
+            if not isinstance(command, str) or not _APP_NAME_RE.match(command):
+                raise ProtocolError("request.command must be a command name")
+            out["command"] = command
+        return out
     if action in ("focus", "close"):
         ident = msg.get("id")
         if not isinstance(ident, str) or not _INSTANCE_RE.match(ident):

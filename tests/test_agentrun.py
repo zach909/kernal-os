@@ -78,9 +78,20 @@ class TestParsing(unittest.TestCase):
     def test_everything_else_is_refused(self):
         for bad in ("", "I will now read the file", '{"final": 5}', '{"final": "x", "tool": "y"}', '{"tool": 5}',
                     '{"tool": "a", "args": []}', '{"tool": "a", "sudo": true}', "[1]", '{"final": "x"} {"final": "y"}',
-                    '{"final": "x"} and then some prose', '{"tool": "a", "args": {"n": 1.5}}', '{"final": NaN}'):
+                    '{"tool": "a", "args": {"n": 1.5}}', '{"final": NaN}',
+                    'Sure! {"tool": "a"} then {"tool": "b"}', 'ok {"final": "x"', '<think>{"final": "x"}'):
             with self.assertRaises(agentrun.AgentError, msg=bad):
                 agentrun.parse_reply(bad)
+
+    def test_one_object_in_a_sentence_or_after_thinking_is_taken(self):
+        # small local models add a sentence around the object, or a <think> block first; exactly one object is still
+        # the rule (two objects above stay refused), and the password, not the parser, is the real guard
+        for text, want in (('{"final": "x"} and then some prose', {"final": "x"}),
+                           ('I will read it now: {"tool": "read_file", "args": {"path": "a {b}.txt"}}',
+                            {"tool": "read_file", "args": {"path": "a {b}.txt"}}),
+                           ('<think>the user wants x</think>\n{"final": "x"}', {"final": "x"}),
+                           ('<think>{"tool": "write_file"}</think>{"final": "y"}', {"final": "y"})):
+            self.assertEqual(agentrun.parse_reply(text), want, text)
 
 
 class TestTheLoop(Base):

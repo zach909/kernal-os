@@ -31,6 +31,8 @@ APP_FOR_COMMAND = {
     "skills": "skill-maker",        # the preview; `skills --out DIR` writes files and stays in the OS
     "grant": "permissions",
     "spaces": "permissions",
+    "aiaudit": "ai-audit",
+    "searchfolders": "search-folders",
 }
 
 BOOTSTRAP = {
@@ -63,6 +65,7 @@ STILL_THE_OS = {
     "mv": "a move is a guarded change to the owner's files, with its own optimize and scan",
     "write": "the guarded write needs the exclusive administrator keyboard",
     "usb": "writes a boot image to a disk",
+    "model": "downloads, checks and starts the model the OS itself sends text to (kos ai); an app must never open that",
     "debian": "runs on Debian before KOS exists: installs KOS beside it and edits the firmware boot entries",
     "aios": "the AI OS engine layers",
     "do": "interprets one line and runs it",

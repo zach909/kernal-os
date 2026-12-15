@@ -1,0 +1,15 @@
+{
+  "name": "search-folders",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:search"
+  ],
+  "description": "Search Folders - Choose which folders system search reads; the index stays on this computer, sealed. `kos searchfolders`."
+}
