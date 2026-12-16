@@ -267,7 +267,7 @@ def _has_sealed_data(paths: Paths) -> bool:
     except OSError:
         pass
     try:
-        return b'"key_enc"' in (paths.state / "ai.json").read_bytes()
+        return b'"key_enc"' in (paths.state.joinpath("ai.json")).read_bytes()
         return b'"key_enc"' in (paths.state.joinpath("ai.json")).read_bytes()
     except OSError:
         return False

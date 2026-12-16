@@ -70,6 +70,7 @@ CAPABILITIES = {
     "kos/usb.py": ({"subprocess"}, "writes a boot stick with the system's own tools"),
     "kos/broker.py": ({"subprocess"}, "starts the session process for kos open"),
     "kos/session.py": ({"subprocess"}, "starts the app process for a session"),
+    "kos/localmodel.py": ({"subprocess"}, "starts the local model server (llama-server) on loopback"),
     "kos/secret.py": ({"ctypes"}, "mlock and zeroing of key memory"),
     "kos/watch.py": ({"ctypes"}, "fanotify/inotify system calls"),
     "kos/sandbox.py": ({"ctypes"}, "Landlock and seccomp system calls"),
