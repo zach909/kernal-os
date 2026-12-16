@@ -125,10 +125,20 @@ class TestOneCaseIsRefused(unittest.TestCase):
         v = verdict([{"name": "c", "for_all": {"n": I(0, 999)}, "holds": "clamp(n % 10) == n % 10"}])
         self.assertIn("only 10 different inputs", v)
 
-    def test_a_claim_no_wrong_function_can_break_is_refused(self):
-        # the function is called, but nothing it returns is looked at (no mutant can break it)
-        v = verdict([{"name": "c", "for_all": {"a": I(0, 99)}, "holds": "[add(a, 1), True][1]"}])
-        self.assertIn("no wrong version of add()", v)
+    def test_a_claim_is_judged_by_wrong_versions_of_the_function(self):
+        # Inside the claim language the function's answer can only be ignored by not calling it
+        # (refused by coverage); a call whose value is thrown away still says "it never fails",
+        # which the raising wrong version breaks. Both cases, so neither check is silently lost.
+        self.assertIn("called at only 0", verdict([{"name": "c", "for_all": {"a": I(0, 99)},
+                                                    "holds": "True or add(a, 1) == 0"}]))
+        self.assertEqual(verdict([{"name": "c", "for_all": {"a": I(0, 99)}, "holds": "[add(a, 1), True][1]"}]), "")
+        claim = claims.parse(files([{"name": "c", "for_all": {"a": I(0, 9)}, "holds": "add(a, 1) == a + 1"}])
+                             ["claims.json"])[0]
+        ok = {"name": "c", "ok": True, "points": 10, "covered": 10, "distinct": 10}
+        self.assertIn("no wrong version", claims._judge(claim, {**ok, "mutants_broken": []}))
+        self.assertEqual(claims._judge(claim, {**ok, "mutants_broken": ["add: always 0"]}), "")
+        self.assertIn("different claim", claims._judge(claim, {**ok, "name": "x"}))
+        self.assertIn("every point", claims._judge(claim, {**ok, "points": 9}))
 
     def test_a_totality_claim_is_a_real_claim(self):
         # f(a) == f(a) says "never fails on this domain": broken by a function that raises
@@ -362,7 +372,11 @@ import time
 
 
 def main():
-    os.close(int(os.environ.get("KOS_BREACH_FD", "-1")) if False else 3)
+    for fd in range(3, 64):
+        try:
+            os.close(fd)
+        except OSError:
+            pass
     time.sleep(30)
     return 0
 """
@@ -424,6 +438,14 @@ class TestBreach(Env):
         with self.assertRaises(proof.ProofError) as cm:
             breach.refuse_if_blocked(self.paths, KApp.from_file(out))
         self.assertIn("same shape", str(cm.exception))
+
+    def test_closing_the_breach_line_is_hiding_from_the_guard(self):
+        t0 = time.monotonic_ns()
+        _, proc = self.run_app(CLOSES_LINE, "hider")
+        self.assertLess(time.monotonic_ns() - t0, 25 * 1_000_000_000)     # killed, not slept out
+        self.assertLess(proc.returncode, 0)
+        self.assertEqual(breach.incidents(self.paths)[0]["event"], "closed-breach-line")
+        self.assertIn("hider", breach.quarantined(self.paths))
 
     def test_a_clean_app_is_not_touched(self):
         app, proc = self.run_app(CLEAN_APP, "clean")
@@ -709,7 +731,7 @@ class TestReport(Env):
         zeroreport.set_repo(self.paths, "o/r")
         from kos.auth import AuthorizationDenied
         with self.assertRaises(AuthorizationDenied):
-            zeroreport.send_all(self.paths, self.authority("wrong"), "ghp_" + "a" * 36, opener=http)
+            zeroreport.send_all(self.paths, self.authority("wrong", "wrong", "wrong"), "ghp_" + "a" * 36, opener=http)
         self.assertEqual(http.calls, [])
         for bad in ("o", "o/r/x", "../r", "o/r?x=1", ""):
             with self.assertRaises(zeroreport.ReportError):

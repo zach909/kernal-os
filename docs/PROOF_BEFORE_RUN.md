@@ -107,6 +107,62 @@ rules in `kos/coreproof.py` in the same push, so the rules are only as strong as
 Not tested here: the workflow itself (it first runs when this is pushed) and `fetch-seal.sh` (it
 needs a sealed run on main to exist). `image/mkimage.sh` does not use `kos-boot` yet.
 
+## Claims: a proof must hold for the whole app, not one example (verifier 3, 2026-12-15)
+
+The owner asked that a proof which is only true for one case, but not for the app, must not let the
+app run. The rule proof above is already general (it reads every line of the code), so the new part is
+about what an app proves about its own *behaviour*: `claims.json` (`kos/claims.py`).
+
+A claim is "for every value of these variables in these domains, this expression is true". It is
+checked at pack, install and every launch, at **every point of its domain**, inside the app's own
+sandboxed process (`kos/probe.py`, started by `loader.probe` exactly like the app: sealed memfd, the
+runtime guard, Landlock). A domain too big to visit is refused; it is never sampled, because a sample
+is not a proof. Then the claim is refused if it is narrow in any of these ways, each with a test:
+
+| Narrowing trick | Example | Why refused |
+|---|---|---|
+| no variable, or an unused one | `square(3) == 9` | one case |
+| a fixed example | `square(3) == 9 and n == n` | the function never sees a variable |
+| one-point domain | `n` in `[5, 5]` | one case |
+| an implication that fires once | `n != 3 or square(n) == 9` | called at 1 of 1001 points (needs at least half) |
+| inputs collapsed | `clamp(n % 10)` over 1000 values | 10 different inputs (needs at least half the largest domain) |
+| a domain that hides the bug | `square(n) == n*n` for `n` in `[8, 100]` (bug at 7) | false just outside the range: lo-1, hi+1, far values, 2^31, 2^63 |
+| a claim nothing can break | a wrong `add` would pass too | each function must be broken by a wrong version (always 0, its first argument, raises, None, ...) |
+| a liar value | `add` returns an object whose `==` is always True | only plain values (exact type) may come back |
+
+A real condition belongs in the claim (`b == 0 or div(a, b) * b + a % b == a`), not in the domain.
+Because the app's code runs in the checker's process, the checker defends itself: it reads the job
+and a random number before any app code runs, calls private copies of its own functions and of the
+builtins (the app can reach the module and patch it; what it patches is not what runs), and its
+answer is one line with that number on a descriptor where anything else written refuses the app.
+Hanging, exiting or blocking the timer fails closed.
+
+What this is not: a theorem prover. It proves the claim over the declared finite domain (by
+exhaustion) plus the widened points; it does not prove it for every integer, and it cannot catch a
+function written to notice it is being checked.
+
+## Hunting for holes, fixing them, and the zero-day report
+
+`kos prove scan` (`kos/vulnscan.py`) reports every finding with a severity from 1 to 10: impact
+(1-6) + reach (seen running 3, triggered by a real input 2, only in the code 1), +1 when a defence
+the OS relies on was beaten, -1 when a later layer still stopped it. It runs the proof rules, static
+rules for known kinds of hole, the claims, and fuzzing of every top-level function in the sandbox.
+`kos prove fix` (`kos/prooffix.py`) keeps a fix, mechanical or from the AI, only if it compiles,
+adds no rule break, keeps every claim true and the finding is gone when checked again.
+`kos prove write` (`kos/proofwriter.py`) drafts claims from templates or the AI and keeps only what
+the claims checker accepts. Nothing the generator or the AI writes is trusted.
+
+**Breaches at run time** (`kos/breach.py`): if the runtime guard has to refuse something, the proof
+was wrong about that app. The guard writes one line on a pipe only the OS reads; the OS kills the
+app's process group, quarantines the app, learns the statement's shape (names blanked, so a renamed
+copy matches) and refuses any app holding it before it runs, scores it, and queues the report.
+Sending to GitHub (`kos/zeroreport.py`) needs the password every time (rule 3): severity 7 and up
+goes to a private security advisory with a public issue that leaves the details out, because the
+repository is public and the hole is not fixed yet.
+
+Honest limit on "zero-days": this finds unknown bugs of known kinds and catches bypasses of the
+proof when they happen. No checker can promise there are none.
+
 ## Verify-before-exec, end to end (what happens when you open an app)
 
 1. `kos run NAME` -> `Authority.authorize("app.run", NAME)` asks for the password in the OS's prompt.

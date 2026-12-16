@@ -93,7 +93,9 @@ def mark_sent(paths, fingerprint: str, url: str) -> None:
 def set_repo(paths, repo: str) -> None:
     if not REPO_RE.match(repo or ""):
         raise ReportError("the repository is OWNER/NAME")
-    _write(paths.state.joinpath("proof", "report.json"), {"repo": repo})
+    d = paths.state.joinpath("proof")
+    d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _write(d.joinpath("report.json"), {"repo": repo})
 
 
 def repo(paths) -> str:
