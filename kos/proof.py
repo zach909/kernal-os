@@ -28,10 +28,10 @@ import hashlib
 import json
 import sys
 
-from . import claims
 from .kapp import KApp, KAppError
 
 PROOF_FILE = "proof.json"
+CLAIMS_FILE = "claims.json"         # kos/claims.py: what the app proves about its own functions
 VERIFIER = 3                       # bump when the rules change: old proofs then stop being valid
 MAX_SOURCE = 4 << 20
 
@@ -336,7 +336,8 @@ def derive(app: KApp) -> tuple:
         found += violations(data, name, local)
         files[name] = hashlib.sha256(data).hexdigest()
     proof = {"format": 1, "verifier": VERIFIER, "files": files}
-    if claims.CLAIMS_FILE in app.names():
+    if CLAIMS_FILE in app.names():
+        from . import claims      # lazy: the boot-time core check (kos-boot) needs only this file
         raw = app.read(claims.CLAIMS_FILE, limit=1 << 20)
         found += claims.static_problems({**sources, claims.CLAIMS_FILE: raw})
         proof["claims"] = claims.digest(raw)
@@ -355,13 +356,15 @@ def make_proof(files: dict, runtime: str, name: str) -> bytes:
     found: list = _unchecked_code((n, d[:4]) for n, d in files.items())
     for n in sorted(sources):
         found += violations(sources[n], n, local)
-    found += claims.static_problems(files)
+    if CLAIMS_FILE in files:
+        from . import claims
+        found += claims.static_problems(files)
     if found:
         raise ProofError(f"{name}: cannot be proven, so it cannot be packed:\n  " + "\n  ".join(found))
     proof = {"format": 1, "verifier": VERIFIER,
              "files": {n: hashlib.sha256(sources[n]).hexdigest() for n in sorted(sources)}}
-    if claims.CLAIMS_FILE in files:
-        proof["claims"] = claims.digest(files[claims.CLAIMS_FILE])
+    if CLAIMS_FILE in files:
+        proof["claims"] = hashlib.sha256(files[CLAIMS_FILE]).hexdigest()
     return json.dumps(proof, sort_keys=True, indent=1).encode()
 
 
@@ -386,4 +389,6 @@ def require(app: KApp, paths=None) -> None:
         raise ProofError(f"{name}: failed verification, it does not run:\n  " + "\n  ".join(found))
     if claimed != derived:
         raise ProofError(f"{name}: the proof does not match the code in the app. It does not run")
-    claims.require(app, paths)
+    if CLAIMS_FILE in app.names():
+        from . import claims
+        claims.require(app, paths)

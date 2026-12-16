@@ -75,37 +75,79 @@ about shrinking it.
 * **Allow-lists beat deny-lists.** Verifier 2 moved dunder attributes to an allow-list; the next step
   (P2) moves imports and builtins to allow-lists too.
 
-## The whole OS passes a proof, and the core is pre-checked on push (2026-12-15)
+## The whole OS passes a proof, and the device proves it itself (2026-12-15)
 
-The owner asked that every part of the OS pass a proof, and that the core be allowed to pass at boot
-because it was already proof-checked when it was pushed to GitHub. That is `kos/coreproof.py` plus
-`.github/workflows/proof.yml`:
+The owner asked that every part of the OS pass a proof, then: "no trusted anything for proof". So
+nothing runs because it was checked *somewhere else*. Every check that lets code run happens on the
+device, at the moment it is about to run:
 
-* **Every app** (576 folders under `apps/`, `store/apps/`, `examples/`) passes the full app proof,
-  the same one the OS recomputes at every launch.
-* **Every file of the OS's own code** (`kos/`, `bin/`, `suite/`, `clients/`, `packaging/`) passes
-  the **core rules**. The core cannot meet the app rules (it is what starts programs and builds the
-  sandbox), so its rules are: it compiles; never `os.system`, `os.popen`, `shell=`, `pickle`,
-  `marshal`, `shelve` or `__import__` of a built name; `eval`/`exec`/`compile` and the power modules
-  (`subprocess`, `ctypes`, `importlib`, ...) only in the 24 files listed in `CAPABILITIES`, each with
-  its reason, so a new use fails until it is added in review; no new decimal beyond the baseline.
-  Getting there meant converting 35 path joins written with `/` (counted as decimals) in `paths.py`,
-  `fwflash.py` and `crypto.py`, which also fixes the decimals-ratchet test that failed on main.
-* **On every push and pull request** the workflow runs the proof and the proof tests. **On a push
-  to main**, only if all of it passed, it seals the core (`CORE.sha256`, every file under `kos/` and
-  `bin/`, plus `CORE.proof.json`: rule versions, counts, the commit) and has GitHub **attest** those
-  two files (artifact attestation, signed through Sigstore with the workflow's identity).
-* **At image build**, `store/core/boot/fetch-seal.sh RUN_ID OUT /image/python3` downloads the seal,
-  refuses it unless `gh attestation verify` says this repository's proof workflow made exactly those
-  bytes, then adds the pin for the image's own interpreter. That manifest goes in the signed image,
-  and `kos-boot` refuses a core that differs from it by one byte, at every boot.
+* **Apps**: the app proof (`kos/proof.py`) at install and at every launch, on the device, from the
+  app's own bytes. Unchanged.
+* **The core**: `kos-boot` first checks every hash against the sealed manifest, then **runs the proof
+  checker on the device over the exact core it is about to start** (`kos/coreproof.py check --core`,
+  started through the pinned interpreter's hashed descriptor), and refuses to start a core that fails,
+  however it was sealed. A seal is not a proof. About 1.5 seconds per boot.
+* **The rules for the core** (`kos/coreproof.py`): it compiles; never `os.system`, `os.popen`, `shell=`,
+  `pickle`, `marshal`, `shelve` or `__import__` of a built name; `eval`/`exec`/`compile` and the power
+  modules (`subprocess`, `ctypes`, `importlib`, ...) only in the 24 files listed in `CAPABILITIES`,
+  each with its reason; no new decimal beyond `kos/nodecimal_baseline.json` (moved into the core so
+  the device can check it). The core cannot meet the app rules, because it is what starts programs and
+  builds the sandbox, so its rules are weaker. That is said, not hidden.
+* **GitHub** runs the whole-tree check (all 576 apps and 179 OS files) on every push and pull request
+  (`.github/workflows/proof.yml`) as an **early warning only**. It seals nothing and attests nothing,
+  and no device accepts anything because of it. (A first version attested a seal on GitHub and let the
+  core pass because of that; it was removed the same day at the owner's word.)
 
-So at boot nothing is re-proved: the core passes because the proof already ran on GitHub at that
-commit, and the hashes tie the running bytes to that run. The trust this adds: GitHub's runners,
-the workflow file itself, and the Sigstore keys. A person who can push to `main` can change the
-rules in `kos/coreproof.py` in the same push, so the rules are only as strong as review of that file.
-Not tested here: the workflow itself (it first runs when this is pushed) and `fetch-seal.sh` (it
-needs a sealed run on main to exist). `image/mkimage.sh` does not use `kos-boot` yet.
+### What still has to be trusted, plainly
+
+"Nothing trusted" cannot be literally true for any computer, and pretending it is would be the most
+dangerous claim in this document. A proof has to be checked by *something*, and that something has to
+run on *something*. The aim is to make that something as small, as checked and as replaceable as
+possible. What KOS must trust today, smallest first:
+
+| What | Why it cannot be checked away | How it is kept small or watched |
+|---|---|---|
+| The CPU, its microcode and memory | every check runs on it; a lying CPU can make any check say yes | nothing in software fixes this. Mitigations only: microcode updates, ECC memory against Rowhammer, memory encryption (AMD SEV-SNP, Intel TDX) against other software and some physical attacks, which moves trust to the CPU vendor rather than removing it |
+| Firmware and the boot chain | it runs before KOS exists | Secure Boot with the owner's own keys (`image/mkimage.sh --sb-key`), firmware updates only through `kos/fwflash.py` with a signature check; TPM measured boot is designed but not built |
+| Devices (disks, USB, network cards, GPUs) | they can read and write memory directly (DMA) | IOMMU on and enforced (`kernel/kos.config`), every device treated as hostile input; not yet checked by a test |
+| The kernel (Linux) | it is what enforces everything below the core | see the next section: the plan is for the kernel to hold no permissions of its own |
+| `kos-boot`, the interpreter, and the proof checker | something has to check the first proof | the checker checks the core including itself, but a wrong checker can approve itself, so it must be reviewed and is pinned by hash. The plan (P3/P4) moves it into the small Rust monitor with proofs of its own |
+
+## Permissions live with the app, file and command; the kernel holds none (2026-12-15, design)
+
+The owner's words: don't trust the hardware, don't trust the kernel; each app carries, per file and
+per command, the permissions for that program; the kernel itself has no permissions.
+
+That is a **capability** system (the seL4, Capsicum and Fuchsia model): no part of the system,
+including the kernel, has *ambient* authority, meaning power it holds just by being what it is.
+Authority exists only as an unforgeable token (a capability) for one object and one right, and code
+can use only the tokens it was handed.
+
+**What it means for KOS, concretely:**
+
+1. **Each app ships a `permissions.json` in its folder**, part of what the app proof covers: for each
+   command or function of the app, the exact objects and rights it may use, e.g.
+   `{"save": [{"space": "notes", "rights": ["write"]}], "open": [{"file": "picked", "rights": ["read"]}]}`.
+   No wildcards. This replaces today's one flat `permissions` list in `manifest.json`.
+2. **The proof checks the code against it.** The app proof refuses any `request`/`service` call
+   whose name is not written out, and any call not listed under the command it is reached from.
+   (Static: reachability is approximated by the function the call is in.)
+3. **The app process starts with nothing**: no files, no network, no devices (Landlock deny-all,
+   empty namespaces, seccomp), which KOS already mostly does.
+4. **For each command, the monitor hands over only the capabilities that command lists, as file
+   descriptors** (an open file, a socket the firewall allowed), and takes them back when the command
+   ends. A descriptor is a kernel-enforced capability: the app can use it and nothing else.
+5. **The kernel holds no policy.** The KOS security module stops deciding anything from its own
+   rule tables: it only refuses everything that is not one of the descriptors the monitor passed.
+   Policy lives in the app's permission file, checked by the proof and by the owner's password.
+
+**The honest limit:** on Linux, the kernel always has every permission in practice: it is millions of
+lines of code running with full hardware access, and a bug in it is game over, whatever the policy
+says. "The kernel has no permissions" is only fully true with a kernel built that way: **seL4** is a
+formally verified capability microkernel in which the kernel holds no policy and all authority is
+capabilities. The long road (P5, not started): seL4 at the bottom, the Rust monitor as its first
+process, and Linux demoted to a guest VM that runs drivers and is trusted with nothing (devices behind
+the IOMMU). Steps 1 to 4 above work on Linux today and do not need that change.
 
 ## Claims: a proof must hold for the whole app, not one example (verifier 3, 2026-12-15)
 
@@ -269,6 +311,11 @@ is pinned by hash in the signed image like `kos-boot`.
 state machine modelled and proved in Z3 (as `kos/proofs.py` does for the record layer today), with
 differential tests that run the model and the binary on the same random inputs. Full seL4-style
 refinement down to the machine code is years of specialist work and is **not** promised.
+
+**P5 - Capabilities all the way down.** Per-app, per-command `permissions.json` checked by the proof,
+capabilities handed over as descriptors per command, the KOS security module reduced to "refuse what
+was not handed over" (steps 1 to 4 in "Permissions live with the app"). Then, as a separate and much
+larger decision: seL4 as the kernel, Linux as an untrusted driver VM.
 
 ## The assistant: acting on its own without a blanket "just do it" mode
 

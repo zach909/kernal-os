@@ -39,6 +39,7 @@
     kos update all --from DIR       update every installed app that's newer in DIR, scanned first
     kos optimize                    recompress apps, prune dead state, reclaim disk space
     kos debian check|upgrade|confirm|undo|status   upgrade this Debian machine to KOS in place
+    kos model fetch|start|stop|status   the assistant's own model on this computer (offered by kos setup)
     kos mv SRC DST                  move a file: separate passwords for move, optimize, scan
     kos cell start NAME --kernel K --initrd I [--cpus 2,3] [--memory 256]
     kos cell list | kos cell stop NAME
@@ -58,6 +59,13 @@
     kos backup links                the linked apps and the space saved
     kos backup fetch APP            download a linked app, verify the hash, scan, install (password)
     kos backup unlink APP           forget a link
+    kos snapshot create [NAME]      record the whole OS (not /home) so it can be rolled back (password)
+    kos snapshot [list]             the system snapshots (password)
+    kos snapshot restore ID         roll the whole OS back; --dry-run shows what changes (owner's password)
+    kos snapshot remove ID          delete a snapshot
+    kos routine add NAME --step CMD chain commands into one named routine (repeat --step)
+    kos routine run NAME            run its steps in order; each asks its own command's password
+    kos routine [list] | remove NAME
     kos folders [create]            the standard data folders; create makes them (password)
     kos do WORDS...                 one line of human language, run as one command
     kos line [--explain]            the line shell: every line you type is a command
@@ -75,6 +83,8 @@ from . import loader
 from .admin import AdminError, WriteBlocked
 from .ai import AIError
 from .backup import BackupError, VaultTamperedError
+from .routine import RoutineError
+from .snapshot import SnapshotError
 from .launchmap import APP_FOR_COMMAND
 from .auth import (AuthError, Authority, AuthorizationDenied, KdfParams, PasswordStore,
                    derive_master, subkey)
@@ -163,6 +173,13 @@ def cmd_setup(args, paths: Paths) -> int:
                   "You will type it to boot, to log in, to run apps and to boot devices.")
     store.create(_new_password(prompter), params=_kdf(args)).wipe()
     print("Password set. Nothing on this system will run without it.")
+    # The install's last step: the assistant's own model (kos/localmodel.py). Offline skips it with one line;
+    # nothing here can make setup fail, because the password is already set.
+    from . import localmodel
+    try:
+        localmodel.offer_at_setup(paths, Authority(paths, prompter), getattr(args, "model", "ask") or "ask")
+    except (AuthorizationDenied, AuthError) as e:
+        print(f"Assistant model: not downloaded ({e}). Later: kos model fetch")
     return 0
 
 
@@ -1680,8 +1697,10 @@ def cmd_help(args, paths: Paths) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kos", description="KOS security layer")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("setup", help="choose your password")
+    s = sub.add_parser("setup", help="choose your password, then download the assistant's model")
     s.add_argument("--fast-kdf", action="store_true", help=argparse.SUPPRESS)
+    s.add_argument("--model", default="ask", choices=("ask", "auto", "none", "tiny", "small", "standard", "large"),
+                   help="the assistant's local model: ask (default), auto (no question), none, or a size")
     s = sub.add_parser("passwd", help="change your password")
     s.add_argument("--fast-kdf", action="store_true", help=argparse.SUPPRESS)
     s = sub.add_parser("pack", help="build a .kapp from a directory; a group of apps: -o FOLDER gets one .kapp per app")
@@ -1740,6 +1759,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("path")
     s = sub.add_parser("explore", help="interactively cd/ls/cat through real dirs and zips")
     s.add_argument("start", nargs="?", default=".")
+    sub.add_parser("aiaudit", help="what the AI assistant did, why, what allowed it; undo an action or a run")
+    sub.add_parser("searchfolders", help="choose which folders system search reads (local, sealed)")
     s = sub.add_parser("activity", help="one feed: open apps + recent password decisions")
     s.add_argument("-n", type=int, default=30)
     s = sub.add_parser("permit", help="give (or revoke) an app permission to run at all")
@@ -1866,6 +1887,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("folders_cmd", nargs="?", choices=["list", "create"], default="list")
     from .debupgrade import add_parser as _debian_parser
     _debian_parser(sub)
+    from .snapshot import add_parser as _snapshot_parser
+    _snapshot_parser(sub)
+    from .routine import add_parser as _routine_parser
+    _routine_parser(sub)
+    from .localmodel import add_parser as _model_parser
+    _model_parser(sub)
     s = sub.add_parser("convert", help="convert a Debian .deb package into a .kapp (static programs only)")
     s.add_argument("file", help="the .deb to convert")
     s.add_argument("-o", "--output", required=True, help="the .kapp to create (must not exist)")
@@ -1972,6 +1999,19 @@ def _launcher(command: str):
     return go
 
 
+def _cmd_snapshot(args, paths: Paths) -> int:
+    from .snapshot import cmd_snapshot
+    return cmd_snapshot(args, paths, _authority(paths)[0])
+
+
+def _cmd_routine(args, paths: Paths) -> int:
+    from .routine import cmd_routine
+    return cmd_routine(args, paths, _authority(paths)[0])
+def _cmd_model(args, paths: Paths) -> int:
+    from .localmodel import cmd_model
+    return cmd_model(args, paths)
+
+
 def _cmd_debian(args, paths: Paths) -> int:
     from .debupgrade import cmd_debian
     return cmd_debian(args, paths)
@@ -1989,6 +2029,8 @@ COMMANDS = {
     "aios": cmd_aios, "usb": cmd_usb, "help": cmd_help, "ai": cmd_ai, "hardware": cmd_hardware, "chip": cmd_chip,
     "prove": cmd_prove,
     "runtimes": cmd_runtimes, "scan": cmd_scan, "skills": cmd_skills, "debian": _cmd_debian,
+    "snapshot": _cmd_snapshot, "routine": _cmd_routine,
+    "model": _cmd_model,
     # the commands that are apps now: the command line only opens the app (kos/launchmap.py)
     **{c: _launcher(c) for c in APP_FOR_COMMAND if c not in ("scan", "skills")}}
 
@@ -2004,7 +2046,7 @@ def main(argv: list[str] | None = None) -> int:
     except (AuthorizationDenied, AuthError, PermitError, ProtectError, AdminError) as e:
         eprint(f"denied: {e}")
         return 2
-    except (KAppError, SandboxError, CellError, RegistryError, VFSError, WatchError, AutonomyError,
+    except (KAppError, SnapshotError, RoutineError, SandboxError, CellError, RegistryError, VFSError, WatchError, AutonomyError,
             NoTTY, BackupError, AIError, LanguageError, CryptoError, OSError) as e:
         eprint(f"error: {e}")
         return 1

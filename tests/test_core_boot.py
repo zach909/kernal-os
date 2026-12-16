@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BOOT = ROOT / "store" / "core" / "boot"
 UNIFORM = "kos-boot: refusing to start\n"
+# The proof checker kos-boot runs on the device before it starts the core, and what it imports.
+CHECKER = ("__init__.py", "coreproof.py", "proof.py", "kapp.py", "servicespec.py", "nodecimal_baseline.json")
 MARK = "CORE-STARTED"
 
 
@@ -46,6 +48,8 @@ class TestBootBinary(unittest.TestCase):
         (self.root / "kos").mkdir(parents=True)
         (self.root / "bin").mkdir()
         (self.root / "kos" / "a.py").write_text("A = 1\n")
+        for name in CHECKER:
+            shutil.copy2(ROOT / "kos" / name, self.root / "kos" / name)
         (self.root / "bin" / "kos").write_text(
             "import os, sys\nprint('%s', sys.flags.isolated, sys.argv[1:], "
             "'PYTHONPATH' in os.environ, 'LD_PRELOAD' in os.environ)\n" % MARK)
@@ -81,7 +85,8 @@ class TestBootBinary(unittest.TestCase):
     def test_check_mode_verifies_and_starts_nothing(self):
         r = self.run_boot("--check")
         self.assertEqual(r.returncode, 0)
-        self.assertEqual(r.stdout, "kos-boot: core verified (2 files)\n")       # plus the pinned interpreter
+        self.assertEqual(r.stdout.splitlines()[-1],
+                         f"kos-boot: core verified ({2 + len(CHECKER)} files) and proved on this device")
         self.assertNotIn(MARK, r.stdout)
 
     # --- refusals: one message, nothing started --------------------------------------------------
@@ -253,6 +258,28 @@ class TestBootBinary(unittest.TestCase):
                         os.chmod(target, old)
         r = self.run_boot("--check")
         self.assertEqual(r.returncode, 0, r.stderr)        # and back to normal it verifies again
+
+    # --- no trusted proof: the device proves its own core, 2026-12-15 ------------------------------
+
+    def test_a_sealed_core_that_breaks_the_core_rules_is_refused_on_the_device(self):
+        """The hashes all match (it was sealed like that), but the device's own proof fails, so it
+        does not start: a seal is not a proof."""
+        for bad in ("import os\nos.system('x')\n", "import pickle\n", "x = eval('1')\n", "def (:\n"):
+            with self.subTest(bad):
+                (self.root / "kos" / "b.py").write_text(bad)
+                self.seal()
+                self.refused(self.run_boot(), bad)
+                r = self.run_boot("--check")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("does not pass its own proof", r.stderr)
+                (self.root / "kos" / "b.py").unlink()
+        self.seal()
+        self.assertEqual(self.run_boot().returncode, 0)
+
+    def test_a_core_without_the_checker_is_refused(self):
+        (self.root / "kos" / "coreproof.py").unlink()
+        self.seal()
+        self.refused(self.run_boot())
 
     # --- the real core ---------------------------------------------------------------------------
 

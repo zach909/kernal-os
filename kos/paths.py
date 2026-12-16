@@ -46,6 +46,16 @@ class Paths:
         return self.state.joinpath("backup")
 
     @property
+    def snapshots(self) -> Path:
+        """Whole-system snapshots, sealed (kos/snapshot.py)."""
+        return self.state.joinpath("snapshots")
+
+    @property
+    def routines_file(self) -> Path:
+        """Saved routines, sealed (kos/routine.py)."""
+        return self.state.joinpath("routines.bin")
+
+    @property
     def keyring_file(self) -> Path:
         """The data key, sealed under a key from the password (kos/crypto.py)."""
         return self.state.joinpath("keyring.bin")

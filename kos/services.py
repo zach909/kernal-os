@@ -737,10 +737,111 @@ def _migrate_import(ctx: Ctx, bundle: str, dest: str, target: str) -> dict:
 def _agent_run(ctx: Ctx, task: str, workspace: str, steps: int) -> dict:
     from . import agentrun
     ep = agentrun.local_endpoint(ctx.paths)
+    from . import agenttools
     res = agentrun.run_agent(ctx.paths, ctx.authority, task, Path(workspace), agentrun.http_model(ctx.paths, ep),
-                             max_steps=steps)
+                             max_steps=steps,
+                             tools_factory=lambda grant: agenttools.harness(ctx.paths, ctx.authority, Path(workspace), grant))
     return {"stopped": res.stopped, "final": res.final,
             "steps": [{"n": s.n, "kind": s.kind, "tool": s.tool, "detail": s.detail[:200]} for s in res.steps]}
+
+
+# ---- search and memory, the AI journal ----------------------------------------------------------------------
+# The logic is in kos/recall.py and kos/aijournal.py (their own tests). Here is only the door: the password first,
+# the key opened from that same grant and wiped after, and a domain error becomes a refusal the app can show.
+
+def _recall(fn):
+    import functools
+
+    @functools.wraps(fn)
+    def run(ctx, **args):
+        from .aijournal import JournalError
+        from .recall import RecallError
+        try:
+            return fn(ctx, **args)
+        except (RecallError, JournalError) as e:
+            raise ServiceError(str(e)) from None
+    return run
+
+
+def _with_index(ctx: Ctx, action: str, target: str, fn):
+    from .recall import Index
+    with ctx.authority.authorize(action, target) as grant:
+        ix = Index.open(ctx.paths, grant)
+    try:
+        return fn(ix)
+    finally:
+        ix.close()
+
+
+@service("search.query")
+@_recall
+def _search_query(ctx: Ctx, text: str, n: int) -> dict:
+    from . import recall
+    with ctx.authority.authorize("search.read", text[:80]) as grant:
+        return recall.find(ctx.paths, grant, text, n)
+
+
+@service("search.status")
+@_recall
+def _search_status(ctx: Ctx) -> dict:
+    return _with_index(ctx, "search.read", "which folders are searched", lambda ix: ix.status())
+
+
+@service("search.add")
+@_recall
+def _search_add(ctx: Ctx, path: str) -> dict:
+    root = os.path.abspath(path)
+    return _with_index(ctx, "search.index", f"search {root} from now on", lambda ix: ix.add_root(root))
+
+
+@service("search.refresh")
+@_recall
+def _search_refresh(ctx: Ctx) -> dict:
+    return _with_index(ctx, "search.index", "every searched folder, again", lambda ix: ix.refresh())
+
+
+@service("search.forget")
+@_recall
+def _search_forget(ctx: Ctx, path: str) -> dict:
+    root = os.path.abspath(path)
+    return _with_index(ctx, "search.index", f"stop searching {root}", lambda ix: ix.forget_root(root))
+
+
+@service("aiaudit.list")
+@_recall
+def _aiaudit_list(ctx: Ctx, n: int) -> dict:
+    from . import aijournal
+    rows = aijournal.with_journal(ctx.paths, ctx.authority, "ai.audit", f"the newest {n} actions",
+                                  lambda j: j.entries())
+    return {"entries": [aijournal.summary(r) for r in reversed(rows[-n:])], "total": len(rows)}
+
+
+@service("aiaudit.show")
+@_recall
+def _aiaudit_show(ctx: Ctx, id: int) -> dict:
+    from . import aijournal
+    rows = aijournal.with_journal(ctx.paths, ctx.authority, "ai.audit", f"action #{id}", lambda j: j.entries())
+    e = next((r for r in rows if r.get("id") == id), None)
+    if e is None:
+        raise ServiceError(f"there is no action #{id}")
+    return {**aijournal.summary(e), "why": e.get("why", ""), "permission": e.get("permission") or {},
+            "changes": [{"path": c["path"], "existed": c.get("existed", True), "deleted": c.get("after") is None}
+                        for c in e.get("changes", [])],
+            "explain": aijournal.explain(e)}
+
+
+@service("aiaudit.undo")
+@_recall
+def _aiaudit_undo(ctx: Ctx, id: int, run: bool) -> dict:
+    from . import aijournal
+
+    def go(j):
+        e = next((r for r in j.entries() if r.get("id") == id), None)
+        if e is None:
+            raise aijournal.JournalError(f"there is no action #{id}")
+        return j.undo_run(e.get("run", "")) if run else j.undo(id)
+    what = f"the whole run of action #{id}" if run else f"action #{id}"
+    return aijournal.with_journal(ctx.paths, ctx.authority, "ai.undo", f"put back what {what} changed", go)
 
 
 # ---- senses, folder trees and zips ----------------------------------------------------------------------

@@ -31,6 +31,8 @@ APP_FOR_COMMAND = {
     "skills": "skill-maker",        # the preview; `skills --out DIR` writes files and stays in the OS
     "grant": "permissions",
     "spaces": "permissions",
+    "aiaudit": "ai-audit",
+    "searchfolders": "search-folders",
 }
 
 BOOTSTRAP = {
@@ -63,6 +65,7 @@ STILL_THE_OS = {
     "mv": "a move is a guarded change to the owner's files, with its own optimize and scan",
     "write": "the guarded write needs the exclusive administrator keyboard",
     "usb": "writes a boot image to a disk",
+    "model": "downloads, checks and starts the model the OS itself sends text to (kos ai); an app must never open that",
     "debian": "runs on Debian before KOS exists: installs KOS beside it and edits the firmware boot entries",
     "aios": "the AI OS engine layers",
     "do": "interprets one line and runs it",
@@ -74,6 +77,8 @@ STILL_THE_OS = {
     "overlay": "sets the load order of mod file layers, a password-guarded change to the OS's own state",
     "runtimes": "a language is a program the OS starts for you, so adding one is the OS's job",
     "prove": "the proof gate's own tools: checks claims inside the app's sandbox, quarantines after a breach",
+    "snapshot": "reads and rewrites every system tree, which no sandboxed app can do; a restore is a write (administrator keyboard, owner's password)",
+    "routine": "runs OS commands one after another, each through its own password; an app can not run commands",
     "backup": "a restore is a guarded write (administrator keyboard); the backup app covers list, add and remove",
 }
 

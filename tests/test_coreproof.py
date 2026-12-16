@@ -79,12 +79,15 @@ class TestSeal(unittest.TestCase):
         (r / "kos" / "a.py").write_text("A = 1\n")
         (r / "kos" / "data.txt").write_text("not python\n")
         (r / "bin" / "kos").write_text("print('core')\n")
-        (r / "tests" / "nodecimal_baseline.json").write_text("{}\n")
+        (r / "kos" / "nodecimal_baseline.json").write_text("{}\n")
         app = r / "apps" / "hello"
         app.mkdir(parents=True)
         (app / "manifest.json").write_text(json.dumps({"name": "hello", "version": "1", "runtime": "python",
                                                        "entry": "app"}))
         (app / "app.py").write_text("def main():\n    return 7 // 2\n")
+        for name in ("__init__.py", "coreproof.py", "proof.py", "kapp.py", "servicespec.py",
+                     "nodecimal_baseline.json"):        # the checker kos-boot runs on the device
+            shutil.copy2(ROOT / "kos" / name, r / "kos" / name)
         self.out = self.tmp / "sealed"
 
     def seal(self, python=""):
@@ -153,16 +156,13 @@ class TestWorkflow(unittest.TestCase):
         except ImportError:
             self.skipTest("needs PyYAML")
         wf = yaml.safe_load((ROOT / ".github" / "workflows" / "proof.yml").read_text())
-        self.assertEqual(set(wf["jobs"]), {"prove", "seal"})
+        self.assertEqual(set(wf["jobs"]), {"prove"})
 
-    def test_push_runs_the_proof_and_only_a_passing_main_push_is_sealed_and_attested(self):
+    def test_push_runs_the_proof_and_nothing_is_trusted_because_of_it(self):
         wf = (ROOT / ".github" / "workflows" / "proof.yml").read_text()
         self.assertIn("python -m kos.coreproof check", wf)
-        self.assertIn("needs: prove", wf)
-        self.assertIn("github.ref == 'refs/heads/main'", wf)
-        self.assertIn("actions/attest-build-provenance", wf)
-        self.assertIn("id-token: write", wf)
-
+        self.assertNotIn("attest", wf.split("\n\n", 1)[1])          # no seal or attestation to trust
+        self.assertFalse((ROOT / "store" / "core" / "boot" / "fetch-seal.sh").exists())
 
 if __name__ == "__main__":
     unittest.main()
