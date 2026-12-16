@@ -372,7 +372,7 @@ import time
 
 
 def main():
-    for fd in range(3, 64):
+    for fd in range(3, 1024):
         try:
             os.close(fd)
         except OSError:
