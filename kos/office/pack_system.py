@@ -161,6 +161,95 @@ def make_audit(host, entry=None):
                   fetch, {"v": verify}, "r read   v verify   up/down scroll   Esc quit")
 
 
+def make_ai_audit(host, entry=None):
+    """Everything the local assistant did (kos/aijournal.py): Enter shows why and what allowed it; u undoes one action,
+    U its whole run. Each is an aiaudit.* service, so each asks the password in the OS's own prompt."""
+    def row(e):
+        head = {"run": "TASK", "end": "END", "undo": "UNDO"}.get(e.get("kind"), _s(e.get("tool"), 14))
+        mark = "  [undone]" if e.get("undone") else ("  [can undo]" if e.get("reversible") else "")
+        out = "" if e.get("outcome") in ("done", "started") or e.get("kind") == "end" else f" ({_s(e.get('outcome'), 10)})"
+        return f"#{e.get('id', 0):<5} {head:<14} {_s(e.get('what'), 70)}{out}{mark}"
+
+    def fetch(h):
+        d = ask(h, "aiaudit.list", n=200)
+        rows = [e for e in d.get("entries", []) if isinstance(e, dict)]
+        return [row(e) for e in rows], rows
+
+    def why(screen):
+        e = screen.current()
+        if not e:
+            return None
+        try:
+            d = ask(screen.host, "aiaudit.show", id=e["id"])
+        except Refused as err:
+            return message("Why", [f"Refused: {err}"])
+        perm = d.get("permission") or {}
+        lines = [*map(str, d.get("explain") or []), ""]
+        if perm:
+            lines.append(f"Permission: {_s(perm.get('action'), 40)}, rule: {_s(perm.get('rule'), 10)}")
+        lines += ["", "Back in the list: u undoes this action, U its whole run (each asks your password)."]
+        return ("push", Message(f"Why: #{d.get('id', 0)}", lines))
+
+    def undo(whole):
+        def go(screen):
+            e = screen.current()
+            if not e:
+                return None
+            try:
+                d = ask(screen.host, "aiaudit.undo", id=e["id"], run=whole)
+            except Refused as err:
+                return message("Undo", [f"Not undone: {err}", "", "Nothing was changed."])
+            screen.load()
+            return message("Undo", ["Put back: " + ", ".join(f"#{i}" for i in d.get("undone", [])),
+                                    "", "The undo is in the journal too."])
+        return go
+
+    return Manager(host, "AI Audit", ["What the assistant did, newest first. Enter shows why and what allowed it.",
+                                      "r read   Enter why   u undo   U undo the whole run"],
+                   fetch, {"enter": why, "u": undo(False), "U": undo(True)},
+                   "r read   Enter why   u undo   U undo run   Esc quit",
+                   empty="(press r to read; nothing yet if the assistant has not run)")
+
+
+def make_search_folders(host, entry=None):
+    """Which folders the system search reads (kos/recall.py). Nothing is searched until a folder is added here."""
+    def fetch(h):
+        d = ask(h, "search.status")
+        roots = [str(r) for r in d.get("roots", [])]
+        return roots + [f"({d.get('files', 0)} files, {d.get('words', 0)} different words indexed)"], roots + [None]
+
+    def counts(d):
+        return [f"{d.get('added', 0)} new, {d.get('changed', 0)} changed, {d.get('removed', 0)} gone, "
+                f"{d.get('skipped', 0)} skipped (over the limit)", f"{d.get('files', 0)} files indexed"]
+
+    def add(screen):
+        def done(vals):
+            out = run_service(screen.host, "Add a folder", "search.add", {"path": vals[0]}, counts)
+            screen.load()
+            return out
+        return ask_chain("Add a folder", [("full path of the folder: ", "")], done)
+
+    def forget(screen):
+        r = screen.current()
+        if not r:
+            return None
+        out = run_service(screen.host, "Forget", "search.forget", {"path": r},
+                          lambda d: [f"{d.get('removed', 0)} files left the index"])
+        screen.load()
+        return out
+
+    def refresh(screen):
+        out = run_service(screen.host, "Update the index", "search.refresh", {}, counts)
+        screen.load()
+        return out
+
+    return Manager(host, "Search Folders", ["The folders the Search popup and the assistant may search, on this computer.",
+                                            "Hidden folders, symlinks, secret-looking files and binary content are never read.",
+                                            "r read   a add a folder   f forget it   i update the index"],
+                   fetch, {"a": add, "f": forget, "i": refresh}, "r read   a add   f forget   i update   Esc quit",
+                   empty="(press r to read; nothing is searched until you add a folder)")
+
+
 def make_activity(host, entry=None):
     def fetch(h):
         d = ask(h, "activity.feed", n=60)
@@ -815,6 +904,12 @@ ENTRIES: list = [
     app("Audit Log", make_audit, "full",
         "Reads the authorization log and checks its hash chain for tampering. Replaces `kos audit`.",
         name="audit-log", services=["audit"]),
+    app("AI Audit", make_ai_audit, "full",
+        "Everything the assistant did, why, and which permission allowed it; u undoes an action, U a whole run. "
+        "Replaces nothing: new with `kos aiaudit`.", name="ai-audit", services=["aiaudit"]),
+    app("Search Folders", make_search_folders, "full",
+        "Choose which folders system search reads; the index stays on this computer, sealed. `kos searchfolders`.",
+        name="search-folders", services=["search"]),
     app("Security Check", make_security, "full",
         "Everything KOS can verify about itself; changes nothing. Replaces `kos security`.",
         name="security-check", services=["security"]),

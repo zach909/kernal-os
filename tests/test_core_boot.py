@@ -15,15 +15,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BOOT = ROOT / "store" / "core" / "boot"
 UNIFORM = "kos-boot: refusing to start\n"
+# The proof checker kos-boot runs on the device before it starts the core, and what it imports.
+CHECKER = ("__init__.py", "coreproof.py", "proof.py", "kapp.py", "servicespec.py", "nodecimal_baseline.json")
 MARK = "CORE-STARTED"
 
 
 def can_build():
-    return bool(shutil.which("make") and shutil.which("gcc") and
-                (Path("/usr/include/openssl/evp.h").exists()))
+    return bool(shutil.which("make") and shutil.which("gcc"))
 
 
-@unittest.skipUnless(can_build(), "needs make, gcc and the OpenSSL headers to build kos-boot")
+def interp_line(python=sys.executable):
+    return f"{hashlib.sha256(Path(os.path.realpath(python)).read_bytes()).hexdigest()}  @interpreter"
+
+
+@unittest.skipUnless(can_build(), "needs make and gcc to build kos-boot")
 class TestBootBinary(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -43,6 +48,8 @@ class TestBootBinary(unittest.TestCase):
         (self.root / "kos").mkdir(parents=True)
         (self.root / "bin").mkdir()
         (self.root / "kos" / "a.py").write_text("A = 1\n")
+        for name in CHECKER:
+            shutil.copy2(ROOT / "kos" / name, self.root / "kos" / name)
         (self.root / "bin" / "kos").write_text(
             "import os, sys\nprint('%s', sys.flags.isolated, sys.argv[1:], "
             "'PYTHONPATH' in os.environ, 'LD_PRELOAD' in os.environ)\n" % MARK)
@@ -55,6 +62,7 @@ class TestBootBinary(unittest.TestCase):
             for p in sorted((self.root / d).rglob("*")):
                 if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts:
                     lines.append(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(self.root)}")
+        lines.append(interp_line())
         self.manifest.write_text("\n".join(lines) + "\n")
 
     def run_boot(self, *args, env=None):
@@ -77,7 +85,8 @@ class TestBootBinary(unittest.TestCase):
     def test_check_mode_verifies_and_starts_nothing(self):
         r = self.run_boot("--check")
         self.assertEqual(r.returncode, 0)
-        self.assertEqual(r.stdout, "kos-boot: core verified (2 files)\n")
+        self.assertEqual(r.stdout.splitlines()[-1],
+                         f"kos-boot: core verified ({2 + len(CHECKER)} files) and proved on this device")
         self.assertNotIn(MARK, r.stdout)
 
     # --- refusals: one message, nothing started --------------------------------------------------
@@ -138,6 +147,8 @@ class TestBootBinary(unittest.TestCase):
             "bin/kos missing": f"{good}  kos/a.py\n",
         }
         for why, text in bad.items():
+            if text and text.endswith("\n"):
+                text += interp_line() + "\n"
             self.manifest.write_text(text)
             self.refused(self.run_boot(), why)
 
@@ -173,15 +184,112 @@ class TestBootBinary(unittest.TestCase):
         self.assertTrue(r.stderr.startswith(UNIFORM))
         self.assertIn("does not match the manifest", r.stderr)
 
+    # --- hardening, 2026-12-12 -------------------------------------------------------------------
+
+    def test_the_binary_links_nothing_but_the_c_library(self):
+        """No OpenSSL or any other third-party library in the booting binary."""
+        if not shutil.which("readelf"):
+            self.skipTest("needs readelf")
+        out = subprocess.run(["readelf", "-d", str(self.exe)], capture_output=True, text=True).stdout
+        needed = [l.split("[")[1].rstrip("]") for l in out.splitlines() if "(NEEDED)" in l]
+        self.assertEqual([n for n in needed if not n.startswith("libc.so")], [], needed)
+
+    def test_its_sha256_matches_hashlib_on_every_length_and_the_nist_vectors(self):
+        """Its own SHA-256 is checked through the real path: a core of files of every length from 0 to
+        1,100 bytes (every padding case, several blocks) plus the FIPS 180-4 example messages, sealed
+        with Python's hashlib, must verify; one changed byte in any of them must not."""
+        nist = {"abc": b"abc", "empty": b"",
+                "448": b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                "896": b"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopq"
+                       b"klmnopqrlmnopqrsmnopqrstnopqrstu",
+                "million": b"a" * 1000000}
+        known = {"abc": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                 "empty": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                 "million": "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"}
+        for k, h in known.items():
+            self.assertEqual(hashlib.sha256(nist[k]).hexdigest(), h)      # the vectors are the real ones
+        d = self.root / "kos" / "len"
+        d.mkdir()
+        for n in range(0, 1101):
+            (d / f"f{n}").write_bytes(bytes((i * 7 + n) % 256 for i in range(n)))
+        for k, data in nist.items():
+            (d / f"nist-{k}").write_bytes(data)
+        self.seal()
+        r = self.run_boot("--check")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for victim in ("f0", "f55", "f56", "f64", "f1100", "nist-million"):
+            path = d / victim
+            data = path.read_bytes()
+            path.write_bytes(data + b"x" if not data else bytes([data[0] ^ 1]) + data[1:])
+            self.refused(self.run_boot(), victim)
+            path.write_bytes(data)
+
+    def test_a_manifest_that_does_not_pin_the_interpreter_is_refused(self):
+        text = "".join(l + "\n" for l in self.manifest.read_text().splitlines() if not l.endswith("@interpreter"))
+        self.manifest.write_text(text)
+        self.refused(self.run_boot())
+        r = self.run_boot("--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("does not pin the interpreter", r.stderr)
+
+    def test_a_different_interpreter_is_refused(self):
+        other = self.tmp / "python-copy"
+        shutil.copy2(os.path.realpath(sys.executable), other)
+        with open(other, "ab") as f:
+            f.write(b"\0")                                 # one byte more: a different program
+        r = subprocess.run([str(self.exe), "--root", str(self.root), "--manifest", str(self.manifest),
+                            "--python", str(other)], capture_output=True, text=True)
+        self.refused(r)
+
+    def test_the_interpreter_named_twice_is_refused(self):
+        self.manifest.write_text(self.manifest.read_text() + interp_line() + "\n")
+        self.refused(self.run_boot())
+
+    def test_files_others_can_write_are_refused(self):
+        cases = (self.root / "kos" / "a.py", self.root / "kos", self.root, self.manifest)
+        for target in cases:
+            for bits in (0o002, 0o020):
+                with self.subTest(target=str(target), bits=oct(bits)):
+                    old = target.stat().st_mode & 0o7777
+                    os.chmod(target, old | bits)
+                    try:
+                        self.refused(self.run_boot(), f"{target} {oct(bits)}")
+                    finally:
+                        os.chmod(target, old)
+        r = self.run_boot("--check")
+        self.assertEqual(r.returncode, 0, r.stderr)        # and back to normal it verifies again
+
+    # --- no trusted proof: the device proves its own core, 2026-12-15 ------------------------------
+
+    def test_a_sealed_core_that_breaks_the_core_rules_is_refused_on_the_device(self):
+        """The hashes all match (it was sealed like that), but the device's own proof fails, so it
+        does not start: a seal is not a proof."""
+        for bad in ("import os\nos.system('x')\n", "import pickle\n", "x = eval('1')\n", "def (:\n"):
+            with self.subTest(bad):
+                (self.root / "kos" / "b.py").write_text(bad)
+                self.seal()
+                self.refused(self.run_boot(), bad)
+                r = self.run_boot("--check")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("does not pass its own proof", r.stderr)
+                (self.root / "kos" / "b.py").unlink()
+        self.seal()
+        self.assertEqual(self.run_boot().returncode, 0)
+
+    def test_a_core_without_the_checker_is_refused(self):
+        (self.root / "kos" / "coreproof.py").unlink()
+        self.seal()
+        self.refused(self.run_boot())
+
     # --- the real core ---------------------------------------------------------------------------
 
     def test_the_real_core_seals_and_verifies(self):
         """make seal on this repo's own kos/ and bin/, then the binary accepts exactly that tree."""
-        r = subprocess.run(["make", "-C", str(BOOT), "seal", f"OUT={self.tmp / 'sealed'}", f"ROOT={ROOT}"],
-                           capture_output=True, text=True)
+        r = subprocess.run(["make", "-C", str(BOOT), "seal", f"OUT={self.tmp / 'sealed'}", f"ROOT={ROOT}",
+                            f"PYTHON={sys.executable}"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         r = subprocess.run([str(self.exe), "--root", str(ROOT), "--manifest", str(self.tmp / "sealed" / "CORE.sha256"),
-                            "--check"], capture_output=True, text=True)
+                            "--python", sys.executable, "--check"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"core verified \(\d+ files\)")
 

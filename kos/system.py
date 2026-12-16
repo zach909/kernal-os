@@ -124,6 +124,17 @@ def wait_running(registry: Registry, instance_id: str, timeout: float = 5.0) -> 
     raise KAppError(f"{instance_id} did not start in time")
 
 
+def palette_check(paths: Paths, command: str, app: str) -> None:
+    """The command palette asked to run ``kos COMMAND`` by opening ``app``: refused unless that command really is
+    that app now (kos/launchmap.py), then logged by the command's name and tier before the open asks its password."""
+    from .cmdtiers import TIER
+    from .launchmap import app_for
+    if command not in TIER or app_for(command) != app:
+        AuditLog(paths).record("command.run", f"kos {command} as {app}", "refused")
+        raise KAppError(f"`kos {command}` does not open {app}")
+    AuditLog(paths).record("command.run", f"kos {command} [{TIER[command]}] opens {app}", "asked")
+
+
 def open_background(paths: Paths, authority: Authority, name: str, mode: str = "tui", *,
                     address: str = "", spawner: Callable = spawn,
                     release: Optional[Callable[[], None]] = None, wait: float = 5.0) -> Instance:
@@ -334,6 +345,8 @@ class SystemBridge:
                        "open": list_open(self.paths)})
                 return None
             if action == "open":
+                if req.get("command"):
+                    palette_check(self.paths, req["command"], req["app"])
                 inst = open_background(self.paths, authority, req["app"], req["mode"],
                                        address=req.get("address", ""), spawner=self._spawner)
                 result(True, f"opened {inst.name}", id=inst.id)

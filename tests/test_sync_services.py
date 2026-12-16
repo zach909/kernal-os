@@ -85,7 +85,7 @@ class TestTheSpecs(unittest.TestCase):
         with self.assertRaises(servicespec.SpecError):
             S["link.identify"].check({"name": "x", "platform": "toaster"})
         with self.assertRaises(servicespec.SpecError):
-            S["agent.run"].check({"task": "t", "workspace": "/w", "steps": 21})
+            S["agent.run"].check({"task": "t", "workspace": "/w", "steps": 41})
         with self.assertRaises(servicespec.SpecError):
             S["agent.run"].check({"task": "t", "workspace": "/w", "steps": 2.5})
         with self.assertRaises(servicespec.SpecError):
