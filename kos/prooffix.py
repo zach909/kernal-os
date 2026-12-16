@@ -154,10 +154,10 @@ def mechanical(name: str, data: bytes) -> list:
         elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Div) and free(node):
             out.append(_edit(name, node, f"{_src(text, node.target)} //= {_src(text, node.value)}",
                              "'//=' keeps whole numbers", False))
-        elif isinstance(node, ast.Constant) and type(node.value) is float and free(node):
-            v = node.value
-            if v == v and v not in (float("inf"), float("-inf")) and v == int(v):
-                out.append(_edit(name, node, str(int(v)), "the same whole number, written without a point", True))
+        elif isinstance(node, ast.Constant) and type(node.value).__name__ == "float" and free(node):
+            if node.value.is_integer():       # False for nan and infinity too
+                out.append(_edit(name, node, str(int(node.value)), "the same whole number, written "
+                                 "without a point", True))
             else:
                 taken.pop()
     return out
