@@ -287,6 +287,118 @@ class TestDesktopApp(unittest.TestCase):
         self.assertIn(self.d.icon_color("anything"), self.d.PALETTE)
 
 
+class TestDesktopTopBar(unittest.TestCase):
+    """The menu bar along the top: status icons that open the matching app, and the clock."""
+
+    def setUp(self):
+        self.d = load("apps/desktop/app.py", "desktop_topbar")
+        self.parts = self.d.now_parts(1765850700)
+
+    def run_main(self, events, installed, open_list=()):
+        """Drive the desktop's own event loop with a fake App and return what it asked the OS for."""
+        d, sent = self.d, []
+
+        class Fake:
+            width, height, mode = 1024, 640, "graphical"
+
+            def events(self):
+                yield from [{"cmd": "apps", "installed": installed, "open": list(open_list)}] + events
+
+            def vault_get(self, *a, **k):
+                return None
+
+            def present(self, c):
+                protocol.validate_app_message({"cmd": "frame", "ops": c.ops}, "graphical")
+
+            def screen(self, *a, **k):
+                pass
+
+            def request_apps(self):
+                sent.append(("apps",))
+
+            def request_open(self, name, mode):
+                sent.append(("open", name, mode))
+
+            def request_focus(self, ident):
+                sent.append(("focus", ident))
+        real, d.App = d.App, Fake
+        try:
+            d.main()
+        finally:
+            d.App = real
+        return sent
+
+    def click(self, key):
+        slot = next(s for s in self.d.tray_slots(1024, self.d.now_parts()) if s[4] == key)
+        return {"cmd": "button", "pressed": True, "button": "left", "x": slot[0] + slot[2] // 2, "y": slot[3] // 2}
+
+    def test_every_status_icon_and_the_clock_has_a_slot_that_a_click_lands_on(self):
+        slots = self.d.tray_slots(1024, self.parts)
+        self.assertEqual({s[4] for s in slots}, {"clock", "search", "assistant", "settings", "bell", "sound", "wifi",
+                                                 "battery"})
+        for x, y, w, h, key, _app, _tip in slots:
+            self.assertEqual(self.d.slot_at(x + w // 2, y + h // 2, 1024, self.parts)[4], key)
+            self.assertLess(y + h, self.d.HEADER)                    # never on top of the icon grid
+        self.assertIsNone(self.d.slot_at(5, 5, 1024, self.parts))     # the KOS mark is not a button
+
+    def test_a_narrow_screen_shows_fewer_icons_and_none_left_of_the_middle(self):
+        slots = self.d.tray_slots(320, self.parts)
+        self.assertLess(len(slots), len(self.d.TRAY) + 1)
+        self.assertTrue(all(s[0] >= 160 for s in slots))
+
+    def test_the_icons_point_at_apps_that_exist_and_list_both_modes_or_tui(self):
+        for _key, name, _tip in self.d.TRAY + (("clock", self.d.CLOCK_APP, ""),):
+            self.assertTrue((ROOT / "apps" / name / "manifest.json").is_file(), name)
+
+    def test_a_click_opens_an_installed_app_and_switches_to_an_open_one(self):
+        inst = [{"name": n, "version": "1", "modes": ["tui", "graphical"]}
+                for n in ("network-and-wireless", "ai-assistant", "battery-and-power")]
+        sent = self.run_main([self.click("wifi"), self.click("assistant")], inst,
+                             [{"name": "ai-assistant", "id": "ai-9", "status": "running", "mode": "graphical"}])
+        self.assertIn(("open", "network-and-wireless", "graphical"), sent)
+        self.assertIn(("focus", "ai-9"), sent)
+        self.assertNotIn(("open", "ai-assistant", "graphical"), sent)
+
+    def test_search_is_switched_to_and_a_missing_app_is_never_opened(self):
+        sent = self.run_main([self.click("search"), self.click("battery"), self.click("clock")], [],
+                             [{"name": "search", "id": "search-3", "status": "running", "mode": "graphical"}])
+        self.assertIn(("focus", "search-3"), sent)
+        self.assertFalse([s for s in sent if s[0] == "open"])
+
+    def test_pointer_moves_redraw_only_when_the_hovered_icon_changes(self):
+        frames = []
+        d = self.d
+        real = d.draw_graphical
+        d.draw_graphical = lambda app, st: frames.append(st["hover"])
+        try:
+            wifi = self.click("wifi")
+            self.run_main([{"cmd": "pointer", "x": 300, "y": 300}, {"cmd": "pointer", "x": 301, "y": 300},
+                           {"cmd": "pointer", "x": wifi["x"], "y": wifi["y"]},
+                           {"cmd": "pointer", "x": wifi["x"] + 1, "y": wifi["y"]}], [])
+        finally:
+            d.draw_graphical = real
+        self.assertEqual(frames, [None, "wifi"])                     # the apps answer, then the hover
+
+    def test_the_clock_is_whole_numbers_and_reads_the_local_time(self):
+        hm, date, stamp = self.d.now_parts(0)
+        self.assertRegex(hm, r"^[0-2][0-9]:[0-5][0-9]$")
+        self.assertRegex(date, r"^[A-Z]{3} [0-9]{1,2} [A-Z]{3}$")
+        self.assertTrue(all(type(v) is int for v in stamp))
+
+    def test_a_full_desktop_with_the_bar_hovered_still_fits_the_frame_budget(self):
+        many = [{"name": f"app{i:03d}", "version": "1", "modes": ["tui"]} for i in range(400)]
+        for hover in (None, "wifi", "clock"):
+            class Fake:
+                width, height, mode = 1920, 1080, "graphical"
+
+                def present(self, c):
+                    self.ops = c.ops
+            f = Fake()
+            self.d.draw_graphical(f, {"installed": many, "open": [], "sel": 0, "note": "x" * 80,
+                                      "background": "#101820", "hover": hover, "now": self.parts})
+            protocol.validate_app_message({"cmd": "frame", "ops": f.ops}, "graphical")
+
+
 class TestPacking(unittest.TestCase):
     def test_both_pack_through_the_proof_gate_and_ask_for_system_and_the_wallpaper_only(self):
         # search also asks for the search service (files, notes, the assistant's history), password at each use

@@ -11,5 +11,5 @@
     "system",
     "uses:wallpaper"
   ],
-  "description": "The desktop screen: wallpaper colour, an icon per installed app, and a bottom bar with Start and what is open. The Windows key opens the search popup."
+  "description": "The desktop screen: wallpaper, a top bar of status icons and the clock (each opens its app), an icon per installed app, and a bottom bar with Start and what is open."
 }
