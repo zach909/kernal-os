@@ -43,10 +43,16 @@ _US = {
 }
 _NAMED = {1: "escape", 14: "backspace", 15: "tab", 28: "enter", 96: "enter",
           102: "home", 103: "up", 104: "pageup", 105: "left", 106: "right",
-          107: "end", 108: "down", 109: "pagedown", 111: "delete"}
+          107: "end", 108: "down", 109: "pagedown", 111: "delete",
+          59: "f1", 60: "f2", 61: "f3", 62: "f4", 63: "f5", 64: "f6", 65: "f7", 66: "f8", 67: "f9",
+          68: "f10", 87: "f11", 88: "f12", 99: "print"}
 _SHIFT = {42, 54}
 _CTRL = {29, 97}
-_META = {125, 126}        # KEY_LEFTMETA, KEY_RIGHTMETA: the Windows key
+_ALT = {56, 100}
+_META = {125, 126}        # KEY_LEFTMETA, KEY_RIGHTMETA: the Windows key (Command on a Mac keyboard, Search on a Chromebook)
+# a character key in a chord is named by the key, never by what shift makes of it (see kos/shortcuts.py)
+_CHORD_NAME = {" ": "space", ".": "period", ",": "comma", "/": "slash", "-": "minus", "=": "equal",
+               ";": "semicolon", "'": "quote", "`": "grave", "[": "lbracket", "]": "rbracket", "\\": "backslash"}
 
 
 class DeviceError(RuntimeError):
@@ -135,7 +141,9 @@ class EvdevTranslator:
         self.w, self.h = width, height
         self.x, self.y = width // 2, height // 2
         self.moved = False
-        self.shift = self.ctrl = False
+        self.shift = self.ctrl = self.alt = False
+        self.meta = False          # the Windows key is held
+        self.meta_used = False     # ... and another key was pressed with it: no search on its release
 
     def feed(self, raw: bytes) -> list[dict]:
         out: list[dict] = []
@@ -160,10 +168,20 @@ class EvdevTranslator:
                     self.shift = value != 0
                 elif code in _CTRL:
                     self.ctrl = value != 0
+                elif code in _ALT:
+                    self.alt = value != 0
                 elif code in _META:
-                    if value == 1:                      # a press, never an autorepeat or the release
-                        out.append({"type": "search"})
+                    # Alone (pressed and let go with nothing else) it is the search popup; with another key it
+                    # is the super part of a chord (super-e). Autorepeat is nothing.
+                    if value == 1:
+                        self.meta, self.meta_used = True, False
+                    elif value == 0 and self.meta:
+                        if not self.meta_used:
+                            out.append({"type": "search"})
+                        self.meta = self.meta_used = False
                 elif value in (1, 2):  # press or autorepeat
+                    if self.meta:
+                        self.meta_used = True
                     ev = self._key(code)
                     if ev:
                         out.append(ev)
@@ -173,6 +191,8 @@ class EvdevTranslator:
         return out
 
     def _key(self, code: int) -> Optional[dict]:
+        if self.alt or self.meta or (self.ctrl and self.shift):
+            return self._chord(code)
         if code in _NAMED:
             return {"type": "key", "key": _NAMED[code]}
         pair = _US.get(code)
@@ -184,6 +204,23 @@ class EvdevTranslator:
                 return {"type": "interrupt"}
             return {"type": "key", "key": "ctrl-" + ch.lower()}
         return {"type": "key", "key": ch}
+
+
+    def _chord(self, code: int) -> Optional[dict]:
+        """A key with alt or super (or ctrl and shift) held: ``ctrl-shift-escape``, ``alt-tab``, ``super-e``.
+        Modifiers in the order ctrl, alt, shift, super. Ctrl-C stays the interrupt in every form."""
+        if code in _NAMED:
+            key = _NAMED[code]
+        elif code in _US:
+            base = _US[code][0]
+            key = _CHORD_NAME.get(base, base)
+        else:
+            return None
+        if key == "c" and self.ctrl:
+            return {"type": "interrupt"}
+        mods = [m for m, on in (("ctrl", self.ctrl), ("alt", self.alt), ("shift", self.shift),
+                                ("super", self.meta)) if on]
+        return {"type": "key", "key": "-".join(mods + [key])}
 
 
 class EvdevDevices:

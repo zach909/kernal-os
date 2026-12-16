@@ -116,7 +116,7 @@ class Session:
                  boot_devices: tuple[str, ...] = BOOT_ORDER, log=None, prompter=None,
                  detach_on_interrupt: bool = False, bridge=None,
                  preboot: tuple[str, ...] = (), right_click_to: Optional[str] = None,
-                 search_to: Optional[str] = None,
+                 search_to: Optional[str] = None, shortcuts: Optional[dict] = None,
                  outcome: Optional[dict] = None, vault=None, extensions: Optional[dict] = None,
                  guard: Optional[Guard] = None, allow_network: Optional[bool] = None,
                  app_pid: Optional[int] = None, status_ok: bool = False, services=None):
@@ -141,6 +141,9 @@ class Session:
         self.services = services           # a services.ServiceHost, or None: no 'service:' permission
         self.right_click_to = right_click_to
         self.search_to = search_to         # the Windows key opens this instance (the search popup)
+        # key chord -> where the desktop goes (kos/shortcuts.py). Given by the OS's desktop, never by an app;
+        # a chord here is the OS's and the app never sees it.
+        self.shortcuts = dict(shortcuts or {})
         self.outcome = outcome
         self.switch: Optional[tuple[str, str]] = None
         self.log = log
@@ -232,6 +235,10 @@ class Session:
         if t == "key":
             if "keyboard" not in self.booted:
                 self.flash("keyboard not booted for this app")
+                return
+            move = self.shortcuts.get(ev["key"])
+            if move:
+                self._switch(move)
                 return
             self._send({"cmd": "key", "key": ev["key"]})
             return

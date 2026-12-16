@@ -59,6 +59,9 @@
     kos backup links                the linked apps and the space saved
     kos backup fetch APP            download a linked app, verify the hash, scan, install (password)
     kos backup unlink APP           forget a link
+    kos movein [OS]                 where your Windows/Debian/macOS/ChromeOS/Android/iPhone folders go in KOS
+    kos movein OS --from DIR [--copy]   look at (or copy) an old home into /home/owner (password)
+    kos shortcuts [show|list|use OS]    the keyboard shortcuts you know from another system (use: password)
     kos snapshot create [NAME]      record the whole OS (not /home) so it can be rolled back (password)
     kos snapshot [list]             the system snapshots (password)
     kos snapshot restore ID         roll the whole OS back; --dry-run shows what changes (owner's password)
@@ -85,6 +88,8 @@ from .ai import AIError
 from .backup import BackupError, VaultTamperedError
 from .routine import RoutineError
 from .snapshot import SnapshotError
+from .movein import MoveInError
+from .shortcuts import ShortcutError
 from .launchmap import APP_FOR_COMMAND
 from .auth import (AuthError, Authority, AuthorizationDenied, KdfParams, PasswordStore,
                    derive_master, subkey)
@@ -180,7 +185,28 @@ def cmd_setup(args, paths: Paths) -> int:
         localmodel.offer_at_setup(paths, Authority(paths, prompter), getattr(args, "model", "ask") or "ask")
     except (AuthorizationDenied, AuthError) as e:
         print(f"Assistant model: not downloaded ({e}). Later: kos model fetch")
+    _setup_from_os(paths, prompter, getattr(args, "from_os", "") or "")
     return 0
+
+
+def _setup_from_os(paths: Paths, prompter, name: str) -> None:
+    """Setup's last step: the shortcuts and folder map of the system the owner is coming from. Like the model,
+    nothing here can make setup fail: the password is already set."""
+    from . import movein, shortcuts
+    if not name:
+        print("Coming from Windows, macOS, Debian, ChromeOS, Android or an iPhone? "
+              "'kos shortcuts use OS' gives you its keys; 'kos movein OS' shows where its folders go.")
+        return
+    try:
+        p = shortcuts.choose(paths, Authority(paths, prompter), name)
+        print(f"Shortcuts: {p.title} (kos shortcuts show).")
+    except (shortcuts.ShortcutError, AuthorizationDenied, AuthError) as e:
+        print(f"Shortcuts: not changed ({e}). Later: kos shortcuts use OS")
+    try:
+        src = movein.source(name)
+        print(f"Your {src.title} folders: kos movein {src.name} --from FOLDER (FOLDER: {src.home}).")
+    except movein.MoveInError:
+        pass
 
 
 def cmd_passwd(args, paths: Paths) -> int:
@@ -539,6 +565,12 @@ def cmd_boot(args, paths: Paths) -> int:
     home = _ensure_open(paths, "desktop" if "desktop" in installed else "taskbar", mode)
     library = _ensure_open(paths, "app-library", mode)
     search = _ensure_open(paths, "search", mode) if "search" in installed else None
+    from . import shortcuts
+    try:
+        moves = shortcuts.desktop_moves(shortcuts.current(paths))
+    except shortcuts.ShortcutError as e:
+        eprint(f"shortcuts: {e}; using none")
+        moves = {}
 
     def attach(instance_id: str, ctx: dict) -> dict:
         from . import layers
@@ -548,11 +580,12 @@ def cmd_boot(args, paths: Paths) -> int:
         outcome: dict = {}
         _attach_session(paths, authority, inst, outcome=outcome,
                         preboot=tuple(ctx["preboot"]), right_click_to=ctx["right_click_to"],
-                        search_to=ctx.get("search_to"))
+                        search_to=ctx.get("search_to"), shortcuts=ctx.get("shortcuts") or {})
         return outcome
 
     try:
-        return Desktop(home, library, attach, search).run()
+        return Desktop(home, library, attach, search, shortcuts=moves,
+                       open_app=lambda name: _ensure_open(paths, name, mode)).run()
     except DesktopError as e:
         raise KAppError(str(e)) from None
 
@@ -1695,6 +1728,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fast-kdf", action="store_true", help=argparse.SUPPRESS)
     s.add_argument("--model", default="ask", choices=("ask", "auto", "none", "tiny", "small", "standard", "large"),
                    help="the assistant's local model: ask (default), auto (no question), none, or a size")
+    s.add_argument("--from-os", default="", metavar="OS",
+                   help="the system you are coming from (windows, debian, macos, chromeos, android, ios): "
+                        "use its keyboard shortcuts and show where its folders go")
     s = sub.add_parser("passwd", help="change your password")
     s.add_argument("--fast-kdf", action="store_true", help=argparse.SUPPRESS)
     s = sub.add_parser("pack", help="build a .kapp from a directory; a group of apps: -o FOLDER gets one .kapp per app")
@@ -1881,6 +1917,10 @@ def build_parser() -> argparse.ArgumentParser:
     _debian_parser(sub)
     from .snapshot import add_parser as _snapshot_parser
     _snapshot_parser(sub)
+    from .movein import add_parser as _movein_parser
+    _movein_parser(sub)
+    from .shortcuts import add_parser as _shortcuts_parser
+    _shortcuts_parser(sub)
     from .routine import add_parser as _routine_parser
     _routine_parser(sub)
     from .localmodel import add_parser as _model_parser
@@ -1991,6 +2031,16 @@ def _launcher(command: str):
     return go
 
 
+def _cmd_movein(args, paths: Paths) -> int:
+    from .movein import cmd_movein
+    return cmd_movein(args, paths, lambda: _authority(paths)[0])
+
+
+def _cmd_shortcuts(args, paths: Paths) -> int:
+    from .shortcuts import cmd_shortcuts
+    return cmd_shortcuts(args, paths, lambda: _authority(paths)[0])
+
+
 def _cmd_snapshot(args, paths: Paths) -> int:
     from .snapshot import cmd_snapshot
     return cmd_snapshot(args, paths, _authority(paths)[0])
@@ -2020,7 +2070,7 @@ COMMANDS = {
     "write": cmd_write, "desktop": cmd_desktop, "backup": cmd_backup, "folders": cmd_folders,
     "aios": cmd_aios, "usb": cmd_usb, "help": cmd_help, "ai": cmd_ai, "hardware": cmd_hardware, "chip": cmd_chip,
     "runtimes": cmd_runtimes, "scan": cmd_scan, "skills": cmd_skills, "debian": _cmd_debian,
-    "snapshot": _cmd_snapshot, "routine": _cmd_routine,
+    "snapshot": _cmd_snapshot, "routine": _cmd_routine, "movein": _cmd_movein, "shortcuts": _cmd_shortcuts,
     "model": _cmd_model,
     # the commands that are apps now: the command line only opens the app (kos/launchmap.py)
     **{c: _launcher(c) for c in APP_FOR_COMMAND if c not in ("scan", "skills")}}
@@ -2037,7 +2087,7 @@ def main(argv: list[str] | None = None) -> int:
     except (AuthorizationDenied, AuthError, PermitError, ProtectError, AdminError) as e:
         eprint(f"denied: {e}")
         return 2
-    except (KAppError, SnapshotError, RoutineError, SandboxError, CellError, RegistryError, VFSError, WatchError, AutonomyError,
+    except (KAppError, SnapshotError, RoutineError, MoveInError, ShortcutError, SandboxError, CellError, RegistryError, VFSError, WatchError, AutonomyError,
             NoTTY, BackupError, AIError, LanguageError, CryptoError, OSError) as e:
         eprint(f"error: {e}")
         return 1
