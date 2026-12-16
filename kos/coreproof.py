@@ -73,6 +73,8 @@ CAPABILITIES = {
     "kos/sandbox.py": ({"ctypes"}, "Landlock and seccomp system calls"),
     "kos/kernel.py": ({"ctypes"}, "prctl and the KOS kernel module"),
     "kos/sysapps.py": ({"importlib"}, "loads a kos.office pack by its fixed name"),
+    "kos/probe.py": ({"importlib"}, "imports the app's own modules, by the names its claims.json gives, "
+                                    "inside the app's sandboxed process, to check its claims"),
     "kos/office/packs.py": ({"importlib"}, "loads a kos.office pack by its fixed name"),
     "kos/office/launch.py": ({"importlib"}, "loads a kos.office pack by its fixed name"),
     "kos/office/extras.py": ({"exec", "compile"}, "runs the owner's script inside the app's sandbox"),

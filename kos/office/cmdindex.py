@@ -48,6 +48,7 @@ COMMANDS = (
     ('pack', 'build a .kapp from a directory; a group of apps: -o FOLDER gets one .kapp per app', 'kos pack [-h] -o OUTPUT dir'),
     ('passwd', 'change your password', 'kos passwd [-h]'),
     ('permit', 'give (or revoke) an app permission to run at all', 'kos permit [-h] [--revoke] [--list] [--token TOKEN] [name]'),
+    ('prove', 'write, check and fix proofs; hunt for and report holes: check | write | scan | fix | report | incidents | release', 'kos prove [-h] {check,write,scan,fix,report,incidents,release} ...'),
     ('ps', "list apps opened with 'kos open'", 'kos ps [-h]'),
     ('remove', 'remove an app', 'kos remove [-h] name'),
     ('run', 'run an app: run [graphical|text|chars|cmd] NAME', 'kos run [-h] [--cell CELL] target [target ...]'),

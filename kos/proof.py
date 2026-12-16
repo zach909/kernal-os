@@ -28,10 +28,11 @@ import hashlib
 import json
 import sys
 
+from . import claims
 from .kapp import KApp, KAppError
 
 PROOF_FILE = "proof.json"
-VERIFIER = 2                       # bump when the rules change: old proofs then stop being valid
+VERIFIER = 3                       # bump when the rules change: old proofs then stop being valid
 MAX_SOURCE = 4 << 20
 
 # Verifier 2 (2026-12-12) closed ways around verifier 1 that a test now holds shut
@@ -41,6 +42,9 @@ MAX_SOURCE = 4 << 20
 # ``operator.truediv``, ``types.FunctionType`` (code made at run time), ``os.system`` and the
 # ``exec*``/``spawn*`` family (code run with no proof behind it), ``x ** -1``, the float
 # ``st_mtime`` fields, and a format string that reaches an attribute (``"{0.__globals__}".format(f)``).
+# Verifier 3 (2026-12-15) adds claims (kos/claims.py): an app's claims.json is bound into the proof by
+# its hash and every claim must hold for every input of its domain, checked at pack, install and launch.
+# It also refuses any reach for the claims checker itself (``kos.probe``), which runs in the app's process.
 # Still not seen (README gaps table): ``json.loads`` of a number with a point, ``getattr`` with a
 # name built at run time, ``x ** n`` with n negative at run time.
 
@@ -97,6 +101,7 @@ BANNED_MEMBERS = {
                         "BuiltinFunctionType", "FrameType", "TracebackType"}),
     "string": frozenset({"Formatter"}),
     "functools": frozenset({"partialmethod"}),
+    "kos": frozenset({"probe"}),       # the claims checker runs in the app's process: hands off
 }
 DYNAMIC_ATTR = frozenset({"getattr", "setattr", "delattr", "hasattr"})
 # getattr/hasattr with a name built at run time is allowed (proxies need it): the check cannot see
@@ -289,7 +294,9 @@ def decimal_uses(source: bytes) -> int:
 def _module(node, name: str, local: frozenset, out: list, filename: str) -> None:
     top = name.split(".")[0]
     line = getattr(node, "lineno", 0)
-    if top in BANNED_MODULES:
+    if name == "kos.probe" or name.startswith("kos.probe."):
+        out.append(f"{filename}:{line}: module 'kos.probe' is not allowed (it checks the app's claims)")
+    elif top in BANNED_MODULES:
         out.append(f"{filename}:{line}: module '{top}' is not allowed")
     elif top not in STDLIB and top != TRUSTED_OS_PACKAGE and top not in local:
         out.append(f"{filename}:{line}: module '{top}' is not standard, not the OS's, and not in the app")
@@ -328,7 +335,12 @@ def derive(app: KApp) -> tuple:
         data = sources[name]
         found += violations(data, name, local)
         files[name] = hashlib.sha256(data).hexdigest()
-    return {"format": 1, "verifier": VERIFIER, "files": files}, found
+    proof = {"format": 1, "verifier": VERIFIER, "files": files}
+    if claims.CLAIMS_FILE in app.names():
+        raw = app.read(claims.CLAIMS_FILE, limit=1 << 20)
+        found += claims.static_problems({**sources, claims.CLAIMS_FILE: raw})
+        proof["claims"] = claims.digest(raw)
+    return proof, found
 
 
 def make_proof(files: dict, runtime: str, name: str) -> bytes:
@@ -343,10 +355,13 @@ def make_proof(files: dict, runtime: str, name: str) -> bytes:
     found: list = _unchecked_code((n, d[:4]) for n, d in files.items())
     for n in sorted(sources):
         found += violations(sources[n], n, local)
+    found += claims.static_problems(files)
     if found:
         raise ProofError(f"{name}: cannot be proven, so it cannot be packed:\n  " + "\n  ".join(found))
     proof = {"format": 1, "verifier": VERIFIER,
              "files": {n: hashlib.sha256(sources[n]).hexdigest() for n in sorted(sources)}}
+    if claims.CLAIMS_FILE in files:
+        proof["claims"] = claims.digest(files[claims.CLAIMS_FILE])
     return json.dumps(proof, sort_keys=True, indent=1).encode()
 
 
@@ -354,8 +369,10 @@ def _no_decimal(token: str):
     raise ValueError("decimal in proof")
 
 
-def require(app: KApp) -> None:
-    """Refuse (ProofError) unless the app carries a proof that the bytes in hand reproduce."""
+def require(app: KApp, paths=None) -> None:
+    """Refuse (ProofError) unless the app carries a proof that the bytes in hand reproduce, and
+    every claim it makes holds for every input (kos/claims.py: this runs the app's code, sandboxed,
+    so it comes last, after every static check passed)."""
     name = app.manifest.name
     if PROOF_FILE not in app.names():
         raise ProofError(f"{name}: no {PROOF_FILE}. An app that cannot show a proof does not run")
@@ -369,3 +386,4 @@ def require(app: KApp) -> None:
         raise ProofError(f"{name}: failed verification, it does not run:\n  " + "\n  ".join(found))
     if claimed != derived:
         raise ProofError(f"{name}: the proof does not match the code in the app. It does not run")
+    claims.require(app, paths)

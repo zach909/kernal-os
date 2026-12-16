@@ -73,6 +73,7 @@ STILL_THE_OS = {
     "hardware": "maps the devices the kernel can see into the permission store",
     "overlay": "sets the load order of mod file layers, a password-guarded change to the OS's own state",
     "runtimes": "a language is a program the OS starts for you, so adding one is the OS's job",
+    "prove": "the proof gate's own tools: checks claims inside the app's sandbox, quarantines after a breach",
     "backup": "a restore is a guarded write (administrator keyboard); the backup app covers list, add and remove",
 }
 

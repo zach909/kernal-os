@@ -197,7 +197,7 @@ def _default_launcher(app: KApp, cache_dir: Path, paths: Paths):
     policy.rw_dirs = [*policy.rw_dirs, str(cache_dir)]
     mine, theirs = socket.socketpair()
     proc = loader.launch(loader.plan(app, theirs.fileno(), "cmd", cache_dir), policy,
-                         paths.logs.joinpath("ziprun.log"))
+                         paths.logs.joinpath("ziprun.log"), paths=paths, app=app)
     theirs.close()
     return proc, Channel(mine)
 
@@ -206,6 +206,11 @@ def run_zip(paths: Paths, get_authority: Callable[[], Authority], path: str, sec
             out: Callable[[str], None] = print, launcher: Optional[Callable] = None) -> dict:
     """Check, ask, run. Returns ``{"status", "name", "sha256", "asked"}``; ``out`` gets each line printed."""
     p = prepare(_read_zip(Path(path)), label=os.path.basename(path)[:80])
+    from . import breach
+    try:
+        breach.refuse_if_blocked(paths, p.app)
+    except KAppError as e:
+        raise ZipRunError(str(e)) from None
     with get_authority().authorize("zip.run", describe(p)) as _grant:
         pass                                    # the password is the permission; nothing to derive
     paths.ensure()
