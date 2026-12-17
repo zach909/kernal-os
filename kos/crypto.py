@@ -259,7 +259,8 @@ def commit_keyring(paths: Paths, blob: Optional[bytes]) -> None:
 
 
 def _has_sealed_data(paths: Paths) -> bool:
-    if paths.credentials_file.exists() or paths.routines_file.exists():
+    if paths.credentials_file.exists() or paths.routines_file.exists() \
+            or paths.state.joinpath("autofill", "card.bin").exists():
         return True
     try:
         if any(paths.snapshots.glob("*.snap")):
@@ -267,7 +268,6 @@ def _has_sealed_data(paths: Paths) -> bool:
     except OSError:
         pass
     try:
-        return b'"key_enc"' in (paths.state / "ai.json").read_bytes()
         return b'"key_enc"' in (paths.state.joinpath("ai.json")).read_bytes()
     except OSError:
         return False

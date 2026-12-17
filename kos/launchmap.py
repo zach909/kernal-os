@@ -33,6 +33,7 @@ APP_FOR_COMMAND = {
     "spaces": "permissions",
     "aiaudit": "ai-audit",
     "searchfolders": "search-folders",
+    "autofill": "autofill",
 }
 
 BOOTSTRAP = {

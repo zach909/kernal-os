@@ -1,0 +1,16 @@
+{
+  "name": "autofill",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:fillcard",
+    "service:autofill"
+  ],
+  "description": "Autofill - Your autofill card: names, emails, phones, addresses and dates any app may be offered for a field, plus what apps showed you. Sealed, local. `kos autofill`."
+}

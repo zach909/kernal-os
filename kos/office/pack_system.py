@@ -250,6 +250,76 @@ def make_search_folders(host, entry=None):
                    empty="(press r to read; nothing is searched until you add a folder)")
 
 
+FILL_KINDS = ("name", "given-name", "family-name", "nickname", "email", "phone", "address", "street", "city",
+              "region", "postal-code", "country", "birthday", "date", "time", "organization", "job-title", "url",
+              "username")
+
+
+def make_autofill(host, entry=None):
+    """Your autofill card (kos/autofill.py): what the OS may suggest when any app asks for a name, email, phone,
+    address or date. Also shows what was found in apps, and lets you try a field the way an app would."""
+    def fetch(h):
+        rows = ask(h, "fillcard.list").get("entries", [])
+        lines = []
+        for r in rows:
+            src = f"found in {_s(r.get('app'), 32)}" if r.get("source") == "found" else _s(r.get("who") or "me", 40)
+            lines.append(f"{_s(r.get('kind'), 14):<14} {_s(r.get('value'), 60)}   ({src})")
+        return lines, rows
+
+    def shown(d):
+        return [f"{len(d.get('entries', []))} entries on the card now"]
+
+    def add(screen):
+        def done(vals):
+            kind, value, who = vals
+            if kind not in FILL_KINDS:
+                return message("Add", [f"Unknown kind {kind!r}.", "", "Kinds: " + ", ".join(FILL_KINDS)])
+            out = run_service(screen.host, "Add", "fillcard.add", {"kind": kind, "value": value, "who": who or "me"},
+                              shown)
+            screen.load()
+            return out
+        return ask_chain("Add to your card", [("kind (email, phone, address, name ...): ", ""), ("value: ", ""),
+                                              ("whose (Enter for you, or a person's name): ", "")], done)
+
+    def forget(screen):
+        r = screen.current()
+        if not r:
+            return None
+        args = {"kind": "found", "value": r.get("value", "")} if r.get("source") == "found" else \
+            {"kind": r.get("kind"), "value": r.get("value", ""), "who": r.get("who", "")}
+        out = run_service(screen.host, "Forget", "fillcard.forget", args,
+                          lambda d: [f"{d.get('forgotten', 0)} forgotten"])
+        screen.load()
+        return out
+
+    def forget_found(screen):
+        out = run_service(screen.host, "Forget found", "fillcard.forget", {"kind": "found"},
+                          lambda d: [f"{d.get('forgotten', 0)} things found in apps forgotten"])
+        screen.load()
+        return out
+
+    def try_field(screen):
+        def done(vals):
+            label, typed = vals
+            def show(d):
+                rows = d.get("suggestions", [])
+                head = [f"An app asking for {label!r} (a {d.get('kind')} field) would be offered:", ""]
+                return head + ([f"  {_s(r.get('value'), 80)}   ({_s(r.get('from'), 40)})" for r in rows]
+                               or ["  nothing yet: add it with a"])
+            return run_service(screen.host, "Try a field", "autofill.suggest",
+                               {"field": label, "typed": typed, "kind": None, "n": 10}, show)
+        return ask_chain("Try a field", [("the field's label, as an app shows it: ", "Email"),
+                                         ("what was typed so far (may be empty): ", "")], done)
+
+    return Manager(host, "Autofill", ["What any app may be offered when you fill in a field: your name, email, phone,",
+                                      "address, dates, people you add, and what apps showed you. On this computer, sealed.",
+                                      "Never passwords, PINs or card numbers. Every fill asks your password.",
+                                      "r read   a add   f forget it   F forget all found   t try a field"],
+                   fetch, {"a": add, "f": forget, "F": forget_found, "t": try_field},
+                   "r read   a add   f forget   F forget found   t try   Esc quit",
+                   empty="(press r to read; add your email, phone and address with a)")
+
+
 def make_activity(host, entry=None):
     def fetch(h):
         d = ask(h, "activity.feed", n=60)
@@ -910,6 +980,9 @@ ENTRIES: list = [
     app("Search Folders", make_search_folders, "full",
         "Choose which folders system search reads; the index stays on this computer, sealed. `kos searchfolders`.",
         name="search-folders", services=["search"]),
+    app("Autofill", make_autofill, "full",
+        "Your autofill card: names, emails, phones, addresses and dates any app may be offered for a field, plus "
+        "what apps showed you. Sealed, local. `kos autofill`.", name="autofill", services=["fillcard", "autofill"]),
     app("Security Check", make_security, "full",
         "Everything KOS can verify about itself; changes nothing. Replaces `kos security`.",
         name="security-check", services=["security"]),
