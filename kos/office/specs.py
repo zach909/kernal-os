@@ -7,6 +7,7 @@ import re
 import time
 from collections import defaultdict
 
+from . import chemistry
 from .records import Field, KINDS, Spec
 
 _F = re.compile(r"^([a-z][a-z0-9_]*)\s*:\s*([a-z]+)(?:\(([^)]*)\))?(\*)?(?:\s*=\s*(.*))?$")
@@ -123,7 +124,8 @@ def sla(items):
 
 S = {
  "contacts": R("contacts", "Contacts", "contact", "name*; company; role; email: email; phone: phone; stage: choice(lead|active|customer|inactive)=lead; last_contact: date; tags: tags; notes: long",
-               status="stage", done=("inactive",), list_cols=("name", "company", "email", "stage")),
+               status="stage", done=("inactive",), list_cols=("name", "company", "email", "stage"),
+               profile=chemistry.profile, profile_label="Chemistry", badge=chemistry.badge, forget=chemistry.forget),
  "workplace": R("bookings", "Workplace bookings", "booking", "resource*; kind: choice(desk|room|equipment|parking)=desk; person*; date: date*; from; to; status: choice(requested|confirmed|cancelled)=requested",
                 status="status", done=("cancelled",), report=booking_conflicts, report_label="Double-booking check", list_cols=("resource", "person", "date", "from", "status")),
  "team": R("team", "Team", "team member", "name*; role; team; manager; location; start_date: date; status: choice(active|leave|onboarding|offboarded)=active; skills: tags; notes: long",

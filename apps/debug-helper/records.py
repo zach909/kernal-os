@@ -44,6 +44,10 @@ class Spec:
     report: object = None
     report_label: str = 'Report'
     scope: str = ''
+    profile: object = None
+    profile_label: str = 'Profile'
+    badge: object = None
+    forget: object = None
 
     def field(self, key: str) -> Field:
         return next((f for f in self.fields if f.key == key))
@@ -387,6 +391,8 @@ class RecordList(Screen):
     def _deleted(self, rec):
         self.data.remove(rec)
         self.msg = 'deleted'
+        if self.spec.forget:
+            self.spec.forget(self.data, rec)
 
     def _import(self, text):
         n, errs = self.data.import_csv(text)
@@ -398,10 +404,13 @@ class Detail(Screen):
     def __init__(self, data: Data, rec: dict, parent: RecordList):
         self.data, self.rec, self.parent = (data, rec, parent)
         self.title = str(rec.get(data.spec.fields[0].key, ''))[:30]
-        self.help = 'e edit   d delete   Esc back'
+        sp = data.spec
+        self.help = 'e edit   d delete   ' + (f'c {sp.profile_label.lower()}   ' if sp.profile else '') + 'Esc back'
 
     def render(self, w, h):
         out = []
+        if self.data.spec.badge:
+            out += [l[:w] for l in self.data.spec.badge(self.data, self.rec)] + ['']
         for f in self.data.spec.fields:
             v = str(self.rec.get(f.key, '')).replace('\\n', '\n')
             lines = wrap(v, w - 24) or ['']
@@ -417,6 +426,8 @@ class Detail(Screen):
             return ('pop', None)
         if k == 'e':
             return ('replace', RecordForm(self.data, self.rec, lambda r: self.parent._saved(r)))
+        if k == 'c' and self.data.spec.profile:
+            return ('push', self.data.spec.profile(self.data, self.rec))
         if k == 'd':
             return ('push', Confirm('Delete?', lambda: (self.parent._deleted(self.rec), ('pop', None))[1]))
 
