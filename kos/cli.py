@@ -46,6 +46,7 @@
     kos doctor                      which kernel protections are available
     kos firmware                    management processors (Intel ME, AMD PSP, BMC) and whether the OS may boot
     kos chip [enroll|remove|recover]  security chip (TPM) as a second factor: status needs no password
+    kos chip allow [invite|add|remove] [NAME]  which computers' chips may open this drive (password always too)
     kos hardware scan               map every device and connection into the permission store (password)
     kos hardware [show|links] [TEXT]  list the saved devices or connections (password)
     kos audit                       show the authorization log
@@ -207,12 +208,23 @@ def cmd_chip(args, paths: Paths) -> int:
     if what == "status":
         print("\n".join(chipcmd.describe(paths)))
         return 0
+    if what == "allow" and (getattr(args, "allow_cmd", None) or "list") == "list":
+        print("\n".join(chipcmd.allow_lines(paths)))
+        return 0
     authority, prompter = _authority(paths)
     if what == "enroll":
-        return chipcmd.enroll(paths, authority, prompter, args.pcr)
+        return chipcmd.enroll(paths, authority, prompter, args.pcr, args.name or "computer 1")
     if what == "remove":
         return chipcmd.remove(paths, authority, prompter)
-    return chipcmd.recover(paths, authority, prompter, args.drop_chip)
+    if what == "allow":
+        sub_cmd, name = getattr(args, "allow_cmd", None), getattr(args, "allow_name", None) or ""
+        if sub_cmd == "invite":
+            return chipcmd.invite(paths, authority, prompter, name or args.name or "", args.hours)
+        if sub_cmd == "add":
+            return chipcmd.add(paths, authority, prompter, args.recovery, name or args.name or "", args.pcr)
+        if sub_cmd == "remove":
+            return chipcmd.allow_remove(paths, authority, prompter, name)
+    return chipcmd.recover(paths, authority, prompter, args.drop_chip, args.name or "")
 
 
 def cmd_pack(args, paths: Paths) -> int:
@@ -1838,10 +1850,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("fw_cmd", nargs="?", choices=["status", "plan"],
                    help="plan: read-only advice on what each blocking chip would need")
     s = sub.add_parser("chip", help="security chip (TPM) as a second factor next to the password: "
-                                    "status | enroll | remove | recover")
-    s.add_argument("what", nargs="?", choices=["status", "enroll", "remove", "recover"])
-    s.add_argument("--pcr", default="sha256:7", help="enroll: boot-state policy, e.g. sha256:7 or none")
+                                    "status | enroll | remove | recover | allow")
+    s.add_argument("what", nargs="?", choices=["status", "enroll", "remove", "recover", "allow"])
+    s.add_argument("allow_cmd", nargs="?", choices=["list", "invite", "add", "remove"],
+                   help="allow: list (no password) | invite NAME (on an allowed computer) | add (on the new "
+                        "computer) | remove NAME")
+    s.add_argument("allow_name", nargs="?", help="allow invite/remove: the computer's name")
+    s.add_argument("--pcr", default="sha256:7", help="enroll / allow add: boot-state policy, e.g. sha256:7 or none")
     s.add_argument("--drop-chip", action="store_true", help="recover: leave the chip instead of resealing to it")
+    s.add_argument("--name", default="", help="enroll / recover / allow: a name for this computer on the allow list")
+    s.add_argument("--hours", type=int, default=24, help="allow invite: how long the pairing code works (1-168)")
+    s.add_argument("--recovery", action="store_true", help="allow add: use the recovery key instead of a pairing code")
     s = sub.add_parser("hardware", help="map every device and connection into the permission store: scan | show | links")
     s.add_argument("hw_cmd", nargs="?", choices=["scan", "show", "links"])
     s.add_argument("match", nargs="?", help="only lines containing this text")

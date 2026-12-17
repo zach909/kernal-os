@@ -121,6 +121,9 @@ ACTIONS: dict[str, str] = {
     "chip.enroll": "tie this computer's password to its security chip (TPM)",
     "chip.remove": "stop using the security chip (TPM) with the password",
     "chip.recover": "recover the password's security chip secret with the recovery key",
+    "chip.allow.invite": "make a one-time pairing code so another computer can open this drive",
+    "chip.allow.add": "add this computer to the drive's allow list (pairing code or recovery key)",
+    "chip.allow.remove": "take a computer or pairing code off the drive's allow list",
     # whole-system snapshots (kos/snapshot.py) and routines (kos/routine.py)
     "snapshot.create": "take a snapshot of the whole system",
     "snapshot.list": "list the system snapshots",
@@ -277,6 +280,15 @@ class PasswordStore:
             return None
         from .chip import unseal_for
         return unseal_for(block)
+
+    def update_chip(self, block: dict) -> None:
+        """Replace only the chip block (the allow list), keeping the verifier. The master key does not
+        change, so nothing is re-sealed. Callers hold a password grant (kos/chipcmd.py)."""
+        if not isinstance(block, dict):
+            raise AuthError("the chip block must be a dict")
+        doc = self._load()
+        doc["chip"] = block
+        atomic_write(self.paths.auth_file, json.dumps(doc, indent=2).encode())
 
     def write(self, params: KdfParams, master: SecretBytes, throttle_base: float = 1.0,
               chip: object = _KEEP) -> None:
@@ -650,7 +662,8 @@ class Authority:
     # Actions only the owner's own password can authorize, even if an admin
     # slot exists - an admin cannot use their own password to erase the
     # record of their own elevation, or to remove the owner's password.
-    OWNER_ONLY = frozenset({"admin.remove", "auth.change", "snapshot.restore"})
+    OWNER_ONLY = frozenset({"admin.remove", "auth.change", "snapshot.restore",
+                            "chip.allow.invite", "chip.allow.remove"})
 
     def authorize(self, action: str, target: str = "", *, shown: str = "") -> Grant:
         """``shown`` is extra text for the prompt ONLY (for example which credential): it is never written to
