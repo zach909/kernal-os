@@ -571,7 +571,7 @@ class AuditLog:
             prev = h
             rep.chained += 1
             m = e.get("m")
-            if e["outcome"] in ("granted", "granted-admin") and m is None:
+            if e["outcome"] in ("granted", "granted-admin", "granted-once", "granted-once-admin") and m is None:
                 return fail(n, "a grant is missing its password anchor (removed or rewritten)")
             if m is not None:
                 rep.anchored += 1
@@ -640,6 +640,46 @@ class Authority:
         self.prompter = prompter
         self.audit = AuditLog(paths)
         self._throttle = throttle
+        # One password per command (``once``): the master key the first prompt of the command
+        # unlocked, kept in locked memory until the command ends. None outside a ``once`` block.
+        self._once: Optional[SecretBytes] = None
+        self._once_admin = False
+        self._once_depth = 0
+
+    @contextlib.contextmanager
+    def once(self):
+        """One password for one admin command. Inside this block the first ``authorize`` prompts as
+        usual; every later ``authorize`` of the same command reuses that password instead of asking
+        again. Each action still gets its own grant, bound to its own ``(action, target)``, and its
+        own audit line (``granted-once``). Leaving the block wipes the key, so the next command asks
+        again. Only short commands open this block: a long-running session (``run``, ``open``,
+        an app asking the OS) never does, so an app's requests still ask every time.
+
+        An admin-slot unlock is never reused for an owner-only action: that action asks for the
+        owner's own password, as it always has."""
+        self._once_depth += 1
+        try:
+            yield self
+        finally:
+            self._once_depth -= 1
+            if not self._once_depth:
+                self.forget()
+
+    def forget(self) -> None:
+        """Wipe the password a ``once`` block is holding. Safe to call at any time."""
+        if self._once is not None:
+            self._once.wipe()
+        self._once, self._once_admin = None, False
+
+    def _reuse(self, action: str, target: str) -> Optional[Grant]:
+        if self._once is None or not self._once_depth:
+            return None
+        if self._once_admin and action in self.OWNER_ONLY:
+            return None
+        master = SecretBytes(bytes(self._once.raw))
+        self.audit.record(action, target, "granted-once-admin" if self._once_admin else "granted-once",
+                          key=subkey(master, AUDIT_KEY_LABEL))
+        return Grant(action, target, master, via_admin=self._once_admin)
 
     @property
     def throttle(self) -> Throttle:
@@ -659,6 +699,9 @@ class Authority:
             raise AuthorizationDenied(f"unknown action {action!r}")
         if not self.store.exists():
             raise AuthError("no password has been set up (run: kos setup)")
+        reused = self._reuse(action, target)
+        if reused is not None:
+            return reused
         label = ACTIONS[action] + (f" '{target}'" if target else "")
         asked = label + (f" - {shown}" if shown else "")
         for _ in range(self.MAX_ATTEMPTS):
@@ -678,6 +721,8 @@ class Authority:
                 self.throttle.success()
                 self.audit.record(action, target, "granted-admin" if via_admin else "granted",
                                   key=subkey(master, AUDIT_KEY_LABEL))
+                if self._once_depth and self._once is None:
+                    self._once, self._once_admin = SecretBytes(bytes(master.raw)), via_admin
                 return Grant(action, target, master, via_admin=via_admin)
             self.throttle.fail()
             self.audit.record(action, target, "bad-password")

@@ -20,7 +20,14 @@ These rules govern every change to KOS. A change that breaks one is wrong.
    - In the OS: every action goes through `Authority.authorize(action, target)`
      and needs the password typed for *that* action. A new command or feature
      must add its action to `ACTIONS` in `kos/auth.py` and call `authorize`
-     before it does anything. A second kind of verification (a `requires`
+     before it does anything. **One password per admin command:** a short
+     admin command that needs several actions (`kos write`, `backup restore`,
+     `settle`, `skills --out`) asks once, inside `Authority.once()`, and every
+     later action of that same command reuses that typing. Each action still
+     gets its own grant and its own audit line (`granted-once`); the key is
+     wiped when the command ends, an admin-slot password is never reused for an
+     owner-only action, and a long-running session (an app asking the OS) never
+     opens `once`, so an app's asks still need the password every time. A second kind of verification (a `requires`
      dependency, a security scan, a signed seal) adds to the password; it never
      replaces it.
    - In the work: nothing is called done until it has been run and checked.

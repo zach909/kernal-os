@@ -34,7 +34,7 @@ MAX_ROUTINES = 30
 MAX_STEPS = 12
 PREFIX = "routine."             # vault keys: routine.1, routine.2 ...
 
-GRANTED = ("granted", "granted-admin")
+GRANTED = ("granted", "granted-admin", "granted-once", "granted-once-admin")
 # Lines that are the log talking about itself, or about Studio reading it: never part of your work.
 NOISE = ("audit.read", "audit.verify", "activity.read", "session.login", "auth.change")
 # What Studio can do for you: open an app. Everything else stays a step you do yourself.

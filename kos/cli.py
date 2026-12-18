@@ -1435,8 +1435,9 @@ def cmd_settle(args, paths: Paths) -> int:
     """Do what earlier writes still owe: the security scan and the disk optimize."""
     from .admin import settle
     authority, prompter = _authority(paths)
-    for line in settle(paths, authority):
-        print(line)
+    with authority.once():
+        for line in settle(paths, authority):
+            print(line)
     prompter.close()
     return 0
 
@@ -1455,7 +1456,9 @@ def cmd_write(args, paths: Paths) -> int:
     devices = open_admin_devices(lease)  # exclusive keyboards, or None on a WEAK lease
     try:
         prompter = AdminPrompter(devices) if devices is not None else TTYPrompter()
-        report = write_file(paths, Authority(paths, prompter), kb, args.path, data)
+        authority = Authority(paths, prompter)
+        with authority.once():           # one password for the write, its scan and its optimize
+            report = write_file(paths, authority, kb, args.path, data)
     finally:
         if devices is not None:
             devices.close()
@@ -1465,7 +1468,7 @@ def cmd_write(args, paths: Paths) -> int:
 
 def cmd_backup(args, paths: Paths) -> int:
     """Deduplicated backups. Every action asks for the password; a restore is a
-    guarded write (admin keyboard, scan, optimize) and asks again for that."""
+    guarded write (admin keyboard, scan, optimize) and asks once for the whole restore."""
     from . import backup
     from .summary import SummaryStore
     authority, prompter = _authority(paths)
@@ -1500,9 +1503,12 @@ def cmd_backup(args, paths: Paths) -> int:
         lease = kb.require_booted()              # refuse before any password prompt
         devices = open_admin_devices(lease)
         try:
-            writer = Authority(paths, AdminPrompter(devices) if devices is not None
-                               else TTYPrompter())
-            item, report = backup.restore(paths, authority, writer, kb, args.id, args.dest)
+            # One password for the whole restore, typed on the administrator keyboard: it opens
+            # the vault and does the guarded write (kos/auth.py Authority.once).
+            writer = (Authority(paths, AdminPrompter(devices)) if devices is not None
+                      else authority)
+            with writer.once():
+                item, report = backup.restore(paths, writer, writer, kb, args.id, args.dest)
         finally:
             if devices is not None:
                 devices.close()
@@ -1939,17 +1945,10 @@ def build_parser() -> argparse.ArgumentParser:
 def cmd_skills(args, paths: Paths) -> int:
     """`kos skills` is the Skill Maker app (a preview). `kos skills --out DIR` stays here: each SKILL.md is a
     guarded write (administrator keyboard, scan, optimize), and the exclusive keyboard is not something an app
-    session can hold. One password (``skill.make``) verifies every app's seal."""
+    session can hold. One password, typed on that keyboard, verifies every app's seal and does every write."""
     if not args.out:
         return _launcher("skills")(args, paths)
     from .skillmaker import collect_apps, command_inventory, make_skills
-    authority, prompter = _authority(paths)
-    helps: dict = {}
-    manifests, skipped = collect_apps(paths, authority, helps)
-    prompter.close()
-    files, refused = make_skills(command_inventory(build_parser()), manifests, helps)
-    for line in skipped + refused:
-        print(line, file=sys.stderr)
     from .admin import AdminKeyboard, AdminPrompter, open_admin_devices, write_file
     out = Path(os.path.abspath(args.out))
     if not out.is_dir() or out.is_symlink():
@@ -1958,12 +1957,20 @@ def cmd_skills(args, paths: Paths) -> int:
     lease = kb.require_booted()          # refuse before any password prompt
     devices = open_admin_devices(lease)
     try:
+        # One password for the whole command, typed on the administrator keyboard: it checks
+        # every app's seal and does every SKILL.md write (kos/auth.py Authority.once).
         wprompter = AdminPrompter(devices) if devices is not None else TTYPrompter()
         wauth = Authority(paths, wprompter)
-        for rel, text in files.items():
-            target = out / rel
-            target.parent.mkdir(exist_ok=True)   # an empty directory; the content is a guarded write
-            print(write_file(paths, wauth, kb, str(target), text.encode()).summary())
+        with wauth.once():
+            helps: dict = {}
+            manifests, skipped = collect_apps(paths, wauth, helps)
+            files, refused = make_skills(command_inventory(build_parser()), manifests, helps)
+            for line in skipped + refused:
+                print(line, file=sys.stderr)
+            for rel, text in files.items():
+                target = out / rel
+                target.parent.mkdir(exist_ok=True)   # an empty directory; the content is a guarded write
+                print(write_file(paths, wauth, kb, str(target), text.encode()).summary())
     finally:
         if devices is not None:
             devices.close()
