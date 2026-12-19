@@ -22,6 +22,7 @@ from .silent import CELL_CAP, CELL_HEAD, CELL_PLAIN, CT_LEN, EK_LEN, HS_LEN, HS_
 from .silent import TAG_LEN as SILENT_TAG
 
 _BITS64 = 64
+_MAX_LEVEL = 7          # kos/capability.MAX_LEVEL (checked equal in tests/test_capability.py)
 
 
 def _proved(claim, *assumptions) -> bool:
@@ -101,7 +102,42 @@ def silent_handshake_messages_are_one_size() -> bool:
             and HS_LEN == SALT_LEN + HS_PLAIN + SILENT_TAG)
 
 
+def _read_ok(app, obj):
+    return obj <= app                       # kos/capability.level_allows, "read"
+
+
+def _write_ok(app, obj):
+    return obj == app                       # kos/capability.level_allows, "write"
+
+
+def levels_never_flow_down(read_ok=None, write_ok=None) -> bool:
+    """Encryption levels (kos/capability.py): whatever an app reads, it can only write where every
+    reader could also have read the original. For any app ``a`` that reads an object at level ``f1``
+    and writes one at ``f2``, ``f1 <= f2``; and any app ``b`` allowed to read the written object is
+    allowed to read the original. So no chain of reads and writes moves data to a lower level.
+    Holds over every whole level from 0 to MAX_LEVEL (and in fact over all integers)."""
+    read_ok, write_ok = read_ok or _read_ok, write_ok or _write_ok
+    a, b, f1, f2 = z3.Ints("a b f1 f2")
+    in_range = z3.And(*(z3.And(v >= 0, v <= _MAX_LEVEL) for v in (a, b, f1, f2)))
+    step = z3.And(read_ok(a, f1), write_ok(a, f2))
+    return _proved(z3.And(f1 <= f2, z3.Implies(read_ok(b, f2), read_ok(b, f1))), in_range, step)
+
+
+def levels_match_the_code() -> bool:
+    """The model above is the code: every (app level, object level, right) gives the same answer."""
+    from . import capability
+    for app in range(_MAX_LEVEL + 1):
+        for obj in range(_MAX_LEVEL + 1):
+            if capability.level_allows(app, obj, "read") != (obj <= app):
+                return False
+            if capability.level_allows(app, obj, "write") != (obj == app):
+                return False
+    return True
+
+
 PROOFS: dict[str, Callable[[], bool]] = {
+    "levels_never_flow_down": levels_never_flow_down,
+    "levels_match_the_code": levels_match_the_code,
     "nonce_is_injective": nonce_is_injective,
     "header_round_trips": header_round_trips,
     "record_size_fits_header": record_size_fits_header,
