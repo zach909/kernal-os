@@ -226,6 +226,12 @@ def cmd_passwd(args, paths: Paths) -> int:
     return 0
 
 
+def cmd_prove(args, paths: Paths) -> int:
+    """`kos prove`: write, check and fix proofs; hunt for holes; report zero-days. See kos/provecmd.py."""
+    from . import provecmd
+    return provecmd.run(args, paths, lambda: _authority(paths)[0])
+
+
 def cmd_chip(args, paths: Paths) -> int:
     """`kos chip` shows the security chip (no password); enroll | remove | recover change how the
     password is protected. See kos/chip.py and kos/chipcmd.py."""
@@ -405,7 +411,7 @@ def cmd_run(args, paths: Paths) -> int:
         policy.rw_dirs = [*policy.rw_dirs, str(cache_dir)]
         sock, child = socket.socketpair()
         proc = loader.launch(loader.plan(app, child.fileno(), mode, cache_dir, addr.launch),
-                             policy, log_path)
+                             policy, log_path, paths=paths, app=app)
         child.close()
     prompter.close()
     try:
@@ -1901,6 +1907,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("allow_name", nargs="?", help="allow invite/remove: the computer's name")
     s.add_argument("--pcr", default="sha256:7", help="enroll / allow add: boot-state policy, e.g. sha256:7 or none")
     s.add_argument("--drop-chip", action="store_true", help="recover: leave the chip instead of resealing to it")
+    from . import provecmd
+    provecmd.add_parser(sub)
     s.add_argument("--name", default="", help="enroll / recover / allow: a name for this computer on the allow list")
     s.add_argument("--hours", type=int, default=24, help="allow invite: how long the pairing code works (1-168)")
     s.add_argument("--recovery", action="store_true", help="allow add: use the recovery key instead of a pairing code")
@@ -2096,6 +2104,7 @@ COMMANDS = {
     "admin": cmd_admin, "adminslot": cmd_adminslot, "autonomy": cmd_autonomy, "mv": cmd_mv,
     "write": cmd_write, "desktop": cmd_desktop, "backup": cmd_backup, "folders": cmd_folders,
     "aios": cmd_aios, "usb": cmd_usb, "help": cmd_help, "ai": cmd_ai, "hardware": cmd_hardware, "chip": cmd_chip,
+    "prove": cmd_prove,
     "runtimes": cmd_runtimes, "scan": cmd_scan, "skills": cmd_skills, "debian": _cmd_debian,
     "snapshot": _cmd_snapshot, "routine": _cmd_routine, "movein": _cmd_movein, "shortcuts": _cmd_shortcuts,
     "model": _cmd_model,

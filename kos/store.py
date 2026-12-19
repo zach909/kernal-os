@@ -24,7 +24,7 @@ from pathlib import Path
 from .auth import Authority, Grant
 from .kapp import ID_RE, MAX_ARCHIVE, KApp, KAppError, Manifest, compute_seal
 from .paths import Paths, atomic_write
-from . import proof
+from . import breach, proof
 from .scan import ScanResult, scan_bytes
 
 SEAL_KEY_LABEL = "kapp-seal"
@@ -153,7 +153,8 @@ class AppStore:
             qpath = qdir.joinpath(f"{m.name}-{int(time.time())}.kapp")
             atomic_write(qpath, app.data)
             raise VirusFoundError(m.name, result, qpath)
-        proof.require(app)       # no proof, no install - and before the password, like the scan
+        breach.refuse_if_blocked(self.paths, app)   # quarantined, or holds a bypass already caught
+        proof.require(app, self.paths)   # no proof, no install - and before the password, like the scan
         action = "app.update" if update else "app.install"
         if isinstance(grant_or_authority, Authority):
             cm = grant_or_authority.authorize(action, m.name)
@@ -205,7 +206,8 @@ class AppStore:
                 or grant.target != name:
             raise TamperedError("grant does not cover running this app")
         app = self._read_sealed(name, grant.key(SEAL_KEY_LABEL))
-        proof.require(app)       # the seal says these are the installed bytes; the proof says they may run
+        breach.refuse_if_blocked(self.paths, app)
+        proof.require(app, self.paths)   # the seal says these are the installed bytes; the proof says they may run
         return app
 
     def verified_manifest(self, name: str, grant: Grant):

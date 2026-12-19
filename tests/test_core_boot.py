@@ -281,6 +281,70 @@ class TestBootBinary(unittest.TestCase):
         self.seal()
         self.refused(self.run_boot())
 
+    # --- the boot animation (splash.c): drawn on a terminal, changes nothing it decides ----------
+
+    def run_boot_tty(self, *args, env=None):
+        """Run kos-boot with a pseudo-terminal as its console; return (exit status, everything shown)."""
+        import fcntl
+        import pty
+        import struct
+        import termios
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+        base = {**os.environ, "TERM": "linux", **(env or {})}
+        p = subprocess.Popen([str(self.exe), "--root", str(self.root), "--manifest", str(self.manifest),
+                              "--python", sys.executable, *args], stdin=slave, stdout=slave, stderr=slave,
+                             env=base, close_fds=True)
+        os.close(slave)
+        shown = b""
+        while True:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:            # EIO: every writer has closed the terminal
+                break
+            if not chunk:
+                break
+            shown += chunk
+        os.close(master)
+        return p.wait(timeout=60), shown.decode("utf-8", "replace")
+
+    def test_on_a_terminal_it_animates_the_check_then_hands_over_a_clean_screen(self):
+        code, shown = self.run_boot_tty("--", "hi")
+        self.assertEqual(code, 0, shown)
+        self.assertIn("\u2588", shown)                                  # the mark is drawn in blocks
+        self.assertIn(f"Checking the core against its seal  {3 + len(CHECKER)}/{3 + len(CHECKER)}", shown)
+        self.assertIn("Proving the core on this device", shown)
+        self.assertIn("Core proved. Starting KOS", shown)
+        handover = shown.rindex("\033[2J\033[H\033[?25h")
+        self.assertLess(handover, shown.index(MARK), "the core must start on a cleared screen")
+        self.assertIn(f"{MARK} 1 ['hi'] False False", shown)
+
+    def test_on_a_terminal_a_refusal_clears_the_animation_and_says_only_the_one_message(self):
+        for spoil in ("changed", "unproved"):
+            with self.subTest(spoil=spoil):
+                if spoil == "changed":
+                    (self.root / "kos" / "a.py").write_text("A = 2\n")
+                else:                                   # sealed, so the hashes pass, but fails the proof
+                    (self.root / "kos" / "a.py").write_text("import os\nos.system('true')\n")
+                    self.seal()
+                code, shown = self.run_boot_tty()
+                self.assertEqual(code, 1)
+                self.assertNotIn(MARK, shown)
+                self.assertNotIn("Core proved", shown)
+                after = shown[shown.rindex("\033[2J\033[H\033[?25h") + len("\033[2J\033[H\033[?25h"):]
+                self.assertEqual(after.replace("\r\n", "\n"), UNIFORM)
+
+    def test_the_animation_is_off_for_check_mode_no_splash_dumb_terminals_and_pipes(self):
+        for args, env in ((("--check",), None), (("--no-splash",), None), ((), {"TERM": "dumb"})):
+            with self.subTest(args=args, env=env):
+                code, shown = self.run_boot_tty(*args, env=env)
+                self.assertEqual(code, 0, shown)
+                self.assertNotIn("\033[", shown)
+        r = self.run_boot()                                     # not a terminal: plain as before
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stderr, "")
+        self.assertNotIn("\033", r.stdout)
+
     # --- the real core ---------------------------------------------------------------------------
 
     def test_the_real_core_seals_and_verifies(self):
