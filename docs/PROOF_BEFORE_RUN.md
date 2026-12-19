@@ -171,11 +171,25 @@ Two negative controls (allow writing down; allow reading one level up) are shown
 no wildcards, whole numbers only. The app proof refuses an invalid file (an entry above the app, a
 write below it, a wildcard) and binds its bytes into `proof.json`, so changing it breaks the proof.
 
-**Not built yet** (the next steps, in order): the OS does not hand out rings or consult the policy when
-a space or file is opened; the command protocol does not say which app command a request belongs to,
-so "per command" cannot be checked at run time; spaces and files carry no level on disk; no app ships
-a `permissions.json` yet, and none is required; levels for the owner's own files and the act of
-lowering one are not designed.
+**Wired into shared folders (2026-12-19).** A storage request now names the app command it belongs to
+(`vault.command` in the protocol; `with app.command("save"):` in the SDK). For an app that ships
+`permissions.json`, every shared-folder read and write is checked by the OS against the folder's level
+AND that command's list, on top of the old manifest-plus-grant check; no command named means refused.
+A folder takes its owner's level when the owner first creates it (recorded on the owner's entry in the
+permission store; a damaged value counts as level 7). So a level-1 app is refused a level-3 folder even
+if the owner of the device granted it read, and a level-4 app may read a level-1 folder but never write
+it. Apps with no `permissions.json` keep the old rules. Found and fixed on the way: every name the
+protocol checked with a `^...$` pattern (space, vault key, app, instance, colour) also accepted a
+trailing newline, because Python's `$` matches before one; they now use a full match.
+
+**Still not built:** the OS does not yet seal a folder's contents with the level key (`LevelRing`
+exists but the vault still writes the folder as before, so the level is enforced by the OS's check,
+not yet by the keys); private app data and the cookie/password stores are not under levels; files and
+folders outside spaces, and services, carry no level; no app ships a `permissions.json` yet and none is
+required; lowering a folder's level is not built. A command name is the app's own claim: an app can
+name any command it lists, so "per command" limits what a *correct* app does by mistake and what an
+attacker gets from one confused command, not what a fully hostile app can reach (it can name its widest
+command).
 
 **The honest limit:** on Linux, the kernel always has every permission in practice: it is millions of
 lines of code running with full hardware access, and a bug in it is game over, whatever the policy

@@ -154,3 +154,142 @@ class TestProofGateBindsThePermissionFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------- wired into shared folders ----
+import tempfile  # noqa: E402
+
+from kos.paths import Paths  # noqa: E402
+from kos.permissions import Permissions  # noqa: E402
+from kos.protocol import ProtocolError, validate_app_message  # noqa: E402
+from kos.spaces import AppStorage, StorageError  # noqa: E402
+
+
+def pol(level, commands):
+    return capability.parse(json.dumps({"format": 1, "level": level, "commands": commands}).encode())
+
+
+def entry(name, rights, level):
+    return {"kind": "space", "name": name, "rights": rights, "level": level}
+
+
+class TestSharedFoldersFollowLevelsAndCommands(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.paths = Paths(Path(self.tmp.name))
+        self.P = Permissions(self.paths)
+
+    def store(self, name, perms, policy):
+        return AppStorage(self.paths, name, perms, policy)
+
+    def test_the_owner_creates_the_folder_at_its_own_level_and_works_only_through_listed_commands(self):
+        owner = self.store("diary", ["owns:diary"], pol(3, {"write": [entry("diary", ["read", "write"], 3)],
+                                                           "view": [entry("diary", ["read"], 3)]}))
+        owner.vault("diary", "put", command="write").put("today", "secret")
+        self.assertEqual(self.P.data_level("space:diary"), 3)
+        self.assertEqual(owner.vault("diary", "get", command="view").get("today"), "secret")
+        with self.assertRaises(StorageError):
+            owner.vault("diary", "put", command="view")              # 'view' lists read only
+        with self.assertRaises(StorageError):
+            owner.vault("diary", "get", command="settings")          # not a listed command
+        with self.assertRaises(StorageError):
+            owner.vault("diary", "get")                              # no command named
+
+    def test_a_lower_app_cannot_read_up_even_when_granted(self):
+        self.store("diary", ["owns:diary"], pol(3, {"w": [entry("diary", ["write"], 3)]})) \
+            .vault("diary", "put", command="w").put("k", "v")
+        low = self.store("widget", ["uses:diary"], pol(1, {"show": [entry("diary", ["read"], 1)]}))
+        self.P.grant("widget", "space:diary", "read")                # the old grant alone would let it in
+        with self.assertRaises(StorageError) as e:
+            low.vault("diary", "get", command="show")
+        self.assertIn("level 3", str(e.exception))
+
+    def test_a_higher_app_reads_down_but_cannot_write_down(self):
+        self.store("notes", ["owns:notes"], pol(1, {"w": [entry("notes", ["write"], 1)]})) \
+            .vault("notes", "put", command="w").put("k", "low")
+        high = self.store("vault-app", ["uses:notes"], pol(4, {"read": [entry("notes", ["read"], 1)]}))
+        self.P.grant("vault-app", "space:notes", "write")
+        self.assertEqual(high.vault("notes", "get", command="read").get("k"), "low")
+        with self.assertRaises(StorageError):
+            high.vault("notes", "put", command="read")              # write down: refused whatever the grant says
+
+    def test_an_app_without_a_policy_keeps_the_old_rules(self):
+        owner = self.store("contacts-app", ["owns:contacts"], None)
+        owner.vault("contacts", "put").put("r", "ann")
+        self.assertEqual(self.P.data_level("space:contacts"), 0)
+
+    def test_a_damaged_level_is_treated_as_the_top_level(self):
+        self.store("diary", ["owns:diary"], pol(0, {"w": [entry("diary", ["write"], 0)]})) \
+            .vault("diary", "put", command="w").put("k", "v")
+        entries = json.loads(self.P.file.read_text())
+        for e in entries:
+            e["data_level"] = "0"
+        self.P.file.write_text(json.dumps(entries))
+        self.assertEqual(self.P.data_level("space:diary"), 7)
+
+
+class TestProtocolCarriesTheCommand(unittest.TestCase):
+    def test_a_plain_command_name_passes_and_hostile_ones_do_not(self):
+        base = {"cmd": "vault", "op": "get", "id": 1, "key": "k", "space": "notes"}
+        self.assertEqual(validate_app_message({**base, "command": "save"}, "tui")["command"], "save")
+        for bad in ("Save", "a b", "../x", "", "x" * 40, 7, ["save"], "save\n"):
+            with self.subTest(bad):
+                with self.assertRaises(ProtocolError):
+                    validate_app_message({**base, "command": bad}, "tui")
+        self.assertNotIn("command", validate_app_message(base, "tui"))
+
+
+class TestNamesCannotEndInANewline(unittest.TestCase):
+    """'$' in a Python regex also matches before a final newline; JSON can carry one. Found 2026-12-19."""
+
+    def test_every_name_the_protocol_takes_refuses_a_trailing_newline(self):
+        cases = [
+            {"cmd": "vault", "op": "get", "id": 1, "key": "k\n"},
+            {"cmd": "vault", "op": "get", "id": 1, "key": "k", "space": "notes\n"},
+            {"cmd": "vault", "op": "get", "id": 1, "key": "k", "command": "save\n"},
+        ]
+        for msg in cases:
+            with self.subTest(msg):
+                with self.assertRaises(ProtocolError):
+                    validate_app_message(msg, "tui")
+
+    def test_the_permission_file_and_the_storage_layer_refuse_it_too(self):
+        with self.assertRaises(CapabilityError):
+            capability.parse(with_(lambda d: d["commands"]["open"][0].update(name="picked\n")))
+        with self.assertRaises(CapabilityError):
+            capability.parse(json.dumps({"format": 1, "level": 0, "commands": {"save\n": []}}).encode())
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(StorageError):
+                AppStorage(Paths(Path(td)), "a", ["owns:notes"]).vault("notes\n", "get")
+
+
+class TestSdkNamesTheCommand(unittest.TestCase):
+    def test_requests_inside_a_command_carry_its_name_and_outside_do_not(self):
+        import socket
+        from kos.sdk import App
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        app = App(a)
+        seen = []
+        f = b.makefile("rb")
+
+        def round_trip(call):
+            import threading
+            t = threading.Thread(target=call)
+            t.start()
+            msg = json.loads(f.readline())
+            seen.append(msg)
+            b.sendall(json.dumps({"cmd": "vault", "id": msg["id"], "ok": True, "detail": "", "keys": []}).encode() + b"\n")
+            t.join(5)
+
+        with app.command("save"):
+            round_trip(lambda: app.vault_keys(space="notes"))
+            with app.command("export"):
+                round_trip(lambda: app.vault_keys(space="notes"))
+            round_trip(lambda: app.vault_keys(space="notes"))
+        round_trip(lambda: app.vault_keys(space="notes"))
+        self.assertEqual([m.get("command") for m in seen], ["save", "export", "save", None])
+        for m in seen:
+            validate_app_message(m, "tui")
