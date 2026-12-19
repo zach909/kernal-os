@@ -351,11 +351,11 @@ class TestInputGuard(Layout):
 
     def test_a_hostile_key_is_dropped_and_audited_and_the_app_lives(self):
         g = self.guard()
-        for k in ("\x1b[2J", "ab c", "", "\x00", "a" * 17, "‮", 5, None, ["a"], "UP", "up\n"):
+        for k in ("\x1b[2J", "ab c", "", "\x00", "a" * 17, "‮", 5, None, ["a"], "UP", "up\n", "ctrl-" * 4 + "abcde"):
             self.assertIsNone(self.ev(g, {"type": "key", "key": k}), repr(k))
         self.assertIsNone(self.ev(g, {"type": "key"}))
         self.assertEqual(self.audit.refused(), ["guard.input.event-shape"] * guard.MAX_AUDITED_PER_CHECK)
-        self.assertEqual(g.stats[("input", "event-shape")]["refused"], 12)    # all counted, few audited
+        self.assertEqual(g.stats[("input", "event-shape")]["refused"], 13)    # all counted, few audited
 
     def test_unknown_and_malformed_events_are_dropped(self):
         g = self.guard()

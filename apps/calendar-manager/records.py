@@ -44,6 +44,10 @@ class Spec:
     report: object = None
     report_label: str = 'Report'
     scope: str = ''
+    profile: object = None
+    profile_label: str = 'Profile'
+    badge: object = None
+    forget: object = None
 
     def field(self, key: str) -> Field:
         return next((f for f in self.fields if f.key == key))

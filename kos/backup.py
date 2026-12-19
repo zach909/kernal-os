@@ -373,7 +373,8 @@ def restore(paths: Paths, authority: Authority, writer_authority: Authority, key
             scanner: Callable[[bytes, str], ScanResult] = scan_bytes, write=None):
     """Put one item back as ``DEST_DIR/<its file name>``. It never overwrites.
     Reading the vault needs the password; writing the file is the guarded
-    write (admin keyboard, scan, optimize) and asks for the password again."""
+    write (admin keyboard, scan, optimize). ``kos backup restore`` passes one
+    Authority as both inside ``Authority.once()``, so the command asks once."""
     from .admin import write_file
     write = write or write_file
     dest = Path(os.path.realpath(dest_dir))

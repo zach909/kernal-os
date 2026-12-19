@@ -844,6 +844,128 @@ def _aiaudit_undo(ctx: Ctx, id: int, run: bool) -> dict:
     return aijournal.with_journal(ctx.paths, ctx.authority, "ai.undo", f"put back what {what} changed", go)
 
 
+# ---- autofill for every app ------------------------------------------------------------------------------
+# The logic is in kos/autofill.py (its own tests). Here is the door: a secret field, an unknown field or text with
+# nothing in it is refused BEFORE the prompt; the prompt names the kind of field (from a fixed list), never the
+# app's own label; the card is opened from the same grant and its key wiped after.
+
+def _fill(fn):
+    import functools
+
+    @functools.wraps(fn)
+    def run(ctx, **args):
+        from .autofill import AutofillError
+        try:
+            return fn(ctx, **args)
+        except AutofillError as e:
+            raise ServiceError(str(e)) from None
+    return run
+
+
+def _fill_kind(field: str, kind, typed: str = "") -> str:
+    from . import autofill
+    k = autofill.field_kind(field, kind, typed)
+    if k == autofill.SECRET:
+        raise ServiceError("autofill never fills or keeps passwords, PINs, card numbers or codes: "
+                           "the Credential Manager does")
+    return k
+
+
+def _with_card(ctx: Ctx, grant, work, create: bool = False):
+    from . import autofill
+    if not create and not autofill.card_file(ctx.paths).exists():
+        return work(None)                       # nothing kept yet: no keyring is made just to read nothing
+    card = autofill.Card.open(ctx.paths, grant, create=create)
+    try:
+        return work(card)
+    finally:
+        card.close()
+
+
+@service("autofill.suggest")
+@_fill
+def _autofill_suggest(ctx: Ctx, field: str, kind, typed: str, n: int) -> dict:
+    from . import autofill
+    k = _fill_kind(field, kind, typed)
+    if not k:
+        raise ServiceError("autofill cannot tell what this field wants: give it a kind (email, phone, address ...)")
+    with ctx.authority.authorize("autofill.fill", f"{ctx.caller}: {k}", shown=f"the {k} field in {ctx.caller}") as g:
+        rows = _with_card(ctx, g, lambda c: c.suggest(k, typed, n, autofill.now()) if c else [])
+    return {"kind": k, "suggestions": rows}
+
+
+@service("autofill.remember")
+@_fill
+def _autofill_remember(ctx: Ctx, text: str, field: str, kind) -> dict:
+    from . import autofill
+    k = _fill_kind(field, kind)
+    found = []
+    if k:                                       # the value the owner put in a field of a known kind
+        try:
+            found = [{"kind": k, "value": autofill.check_value(k, text)}]
+        except autofill.AutofillError:
+            found = []
+    if not found:
+        found = autofill.find(text)
+    if not found:
+        return {"found": [], "actions": []}     # nothing to keep: no prompt
+    now = autofill.now()
+
+    def keep(card):
+        on_card = {(r["kind"], r["value"]) for r in card.data["card"]}
+        for f in found:
+            if (f["kind"], f["value"]) in on_card:
+                card.used(f["kind"], f["value"], now)
+        card.remember([f for f in found if (f["kind"], f["value"]) not in on_card], ctx.caller, now)
+        card.save()
+    with ctx.authority.authorize("autofill.remember", ctx.caller, shown=f"{len(found)} things it is showing") as g:
+        _with_card(ctx, g, keep, create=True)
+    return {"found": found, "actions": autofill.actions_for(found)}
+
+
+@service("fillcard.list")
+@_fill
+def _fillcard_list(ctx: Ctx) -> dict:
+    with ctx.authority.authorize("autofill.read") as g:
+        rows = _with_card(ctx, g, lambda c: c.rows() if c else [])
+    return {"entries": rows}
+
+
+@service("fillcard.add")
+@_fill
+def _fillcard_add(ctx: Ctx, kind: str, value: str, who: str) -> dict:
+    from . import autofill
+    v = autofill.check_value(kind, value)                   # a bad value is refused before the prompt
+    w = autofill.clean(who or "me", autofill.MAX_WHO)
+    if autofill.is_secret(w):
+        raise ServiceError("that looks like a secret: the Credential Manager keeps those")
+
+    def add(card):
+        card.add(kind, v, w)
+        card.save()
+        return card.rows()
+    with ctx.authority.authorize("autofill.change", f"add a {kind}") as g:
+        return {"entries": _with_card(ctx, g, add, create=True)}
+
+
+@service("fillcard.forget")
+@_fill
+def _fillcard_forget(ctx: Ctx, kind: str, value: str, who: str) -> dict:
+    if kind != "found" and not value:
+        raise ServiceError("say which value to forget")
+
+    def forget(card):
+        if card is None:
+            return 0, []
+        gone = card.forget(kind, value, who)
+        card.save()
+        return gone, card.rows()
+    what = "everything found in apps" if kind == "found" and not value else f"a {kind}"
+    with ctx.authority.authorize("autofill.change", f"forget {what}") as g:
+        gone, rows = _with_card(ctx, g, forget)
+    return {"forgotten": gone, "entries": rows}
+
+
 # ---- senses, folder trees and zips ----------------------------------------------------------------------
 # The reading is in kos/camera.py, kos/sensors.py, kos/filewalk.py and kos/ziprun.py. Here is only the door:
 # the password is asked first, and a domain error becomes a refusal the app can show.

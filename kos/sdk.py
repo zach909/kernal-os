@@ -284,6 +284,26 @@ class App:
                 return {"ok": False, "detail": "quit", "data": {}}
             self._queue.append(ev)
 
+    # --- autofill (needs 'service:autofill' in the manifest; kos/autofill.py) ---------------------------
+    # Any app gets the OS's suggestions for its fields, the way a phone offers your email when you tap an
+    # email field. The OS asks the owner for the password in its own prompt; the app only sees the values.
+    def autofill(self, field: str = "", typed: str = "", kind: str = "", n: int = 5) -> list:
+        """Values that fit one field: [{"value", "kind", "from"}], best first; [] if refused (see
+        ``self.autofill_error``). ``field`` is the field's label ("Email", "Ship to"); ``kind`` names it
+        exactly when you know it (email, phone, address, given-name ... see servicespec.FILL_KINDS).
+        A password, PIN or card-number field is always refused."""
+        r = self.service("autofill.suggest", field=field[:120], typed=typed[:200], kind=kind or None, n=n)
+        self.autofill_error = "" if r.get("ok") else r.get("detail", "refused")
+        return list((r.get("data") or {}).get("suggestions", [])) if r.get("ok") else []
+
+    def notice(self, text: str, field: str = "", kind: str = "") -> list:
+        """Hand the OS text you are showing (a message, a page) or a value the owner just typed into ``field``:
+        the OS keeps its emails, phones, dates, addresses and links for other apps' suggestions and returns
+        suggested actions [{"verb", "kind", "value", "app"}] (open ``app`` with ``request_open`` if chosen)."""
+        r = self.service("autofill.remember", text=text[:20_000], field=field[:120], kind=kind or None)
+        self.autofill_error = "" if r.get("ok") else r.get("detail", "refused")
+        return list((r.get("data") or {}).get("actions", [])) if r.get("ok") else []
+
     # --- the load effect (needs 'uses:load-effect' and the owner's grant) ----
     def load_effect(self) -> dict:
         """What the owner chose in the load-effect app: {"on", "three_d", "light", "ms"}. Off if the

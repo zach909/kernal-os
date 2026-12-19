@@ -61,6 +61,7 @@ CAPABILITIES = {
     "kos/loader.py": ({"subprocess"}, "starts an app, sandboxed, from its sealed memfd"),
     "kos/coderun.py": ({"subprocess", "compile"}, "syntax-checks a typed line, then runs it as a sandboxed app"),
     "kos/cells.py": ({"subprocess"}, "starts a kernel cell (QEMU/KVM)"),
+    "kos/localmodel.py": ({"subprocess"}, "starts llama-server for the assistant's model on 127.0.0.1"),
     "kos/chip.py": ({"subprocess"}, "runs a chip tool the owner installed, with a time limit"),
     "kos/fwflash.py": ({"subprocess"}, "firmware tools, after the bundle signature check"),
     "kos/init.py": ({"subprocess", "ctypes"}, "PID 1: starts the shell; mount/reboot system calls"),

@@ -125,6 +125,9 @@ ACTIONS: dict[str, str] = {
     "chip.enroll": "tie this computer's password to its security chip (TPM)",
     "chip.remove": "stop using the security chip (TPM) with the password",
     "chip.recover": "recover the password's security chip secret with the recovery key",
+    "chip.allow.invite": "make a one-time pairing code so another computer can open this drive",
+    "chip.allow.add": "add this computer to the drive's allow list (pairing code or recovery key)",
+    "chip.allow.remove": "take a computer or pairing code off the drive's allow list",
     # whole-system snapshots (kos/snapshot.py) and routines (kos/routine.py)
     "snapshot.create": "take a snapshot of the whole system",
     "snapshot.list": "list the system snapshots",
@@ -151,12 +154,21 @@ ACTIONS: dict[str, str] = {
     "sync.apply": "change files here to match a linked device",
     "migrate.export": "pack everything you have into a migration bundle",
     "migrate.import": "unpack a migration bundle onto this computer",
+    # moving in from another system (kos/movein.py, kos/shortcuts.py)
+    "movein.look": "look at the folders on a disk or phone from another system",
+    "movein.copy": "copy your folders from another system into your home",
+    "shortcuts.profile": "choose which keyboard shortcuts the desktop answers",
     "agent.run": "run a local AI agent",
     "agent.tool": "let a local AI agent use a tool",
     "ai.audit": "read what the AI assistant did and why",
     "ai.undo": "undo something the AI assistant did",
     "search.read": "search your files, the assistant's notes and what it did",
     "search.index": "choose which folders search reads, and index them",
+    # autofill for every app (kos/autofill.py): the prompt names the kind of field, never the app's own words
+    "autofill.fill": "fill in a field in an app from your autofill card",
+    "autofill.remember": "let an app add what it shows you (emails, phones, dates) to your suggestions",
+    "autofill.read": "see everything on your autofill card",
+    "autofill.change": "change your autofill card",
     # the assistant's own model on this computer (kos/localmodel.py)
     "model.fetch": "download the assistant's model",
     "model.start": "start the assistant's model on this computer",
@@ -281,6 +293,15 @@ class PasswordStore:
             return None
         from .chip import unseal_for
         return unseal_for(block)
+
+    def update_chip(self, block: dict) -> None:
+        """Replace only the chip block (the allow list), keeping the verifier. The master key does not
+        change, so nothing is re-sealed. Callers hold a password grant (kos/chipcmd.py)."""
+        if not isinstance(block, dict):
+            raise AuthError("the chip block must be a dict")
+        doc = self._load()
+        doc["chip"] = block
+        atomic_write(self.paths.auth_file, json.dumps(doc, indent=2).encode())
 
     def write(self, params: KdfParams, master: SecretBytes, throttle_base: float = 1.0,
               chip: object = _KEEP) -> None:
@@ -575,7 +596,7 @@ class AuditLog:
             prev = h
             rep.chained += 1
             m = e.get("m")
-            if e["outcome"] in ("granted", "granted-admin") and m is None:
+            if e["outcome"] in ("granted", "granted-admin", "granted-once", "granted-once-admin") and m is None:
                 return fail(n, "a grant is missing its password anchor (removed or rewritten)")
             if m is not None:
                 rep.anchored += 1
@@ -644,6 +665,46 @@ class Authority:
         self.prompter = prompter
         self.audit = AuditLog(paths)
         self._throttle = throttle
+        # One password per command (``once``): the master key the first prompt of the command
+        # unlocked, kept in locked memory until the command ends. None outside a ``once`` block.
+        self._once: Optional[SecretBytes] = None
+        self._once_admin = False
+        self._once_depth = 0
+
+    @contextlib.contextmanager
+    def once(self):
+        """One password for one admin command. Inside this block the first ``authorize`` prompts as
+        usual; every later ``authorize`` of the same command reuses that password instead of asking
+        again. Each action still gets its own grant, bound to its own ``(action, target)``, and its
+        own audit line (``granted-once``). Leaving the block wipes the key, so the next command asks
+        again. Only short commands open this block: a long-running session (``run``, ``open``,
+        an app asking the OS) never does, so an app's requests still ask every time.
+
+        An admin-slot unlock is never reused for an owner-only action: that action asks for the
+        owner's own password, as it always has."""
+        self._once_depth += 1
+        try:
+            yield self
+        finally:
+            self._once_depth -= 1
+            if not self._once_depth:
+                self.forget()
+
+    def forget(self) -> None:
+        """Wipe the password a ``once`` block is holding. Safe to call at any time."""
+        if self._once is not None:
+            self._once.wipe()
+        self._once, self._once_admin = None, False
+
+    def _reuse(self, action: str, target: str) -> Optional[Grant]:
+        if self._once is None or not self._once_depth:
+            return None
+        if self._once_admin and action in self.OWNER_ONLY:
+            return None
+        master = SecretBytes(bytes(self._once.raw))
+        self.audit.record(action, target, "granted-once-admin" if self._once_admin else "granted-once",
+                          key=subkey(master, AUDIT_KEY_LABEL))
+        return Grant(action, target, master, via_admin=self._once_admin)
 
     @property
     def throttle(self) -> Throttle:
@@ -654,7 +715,8 @@ class Authority:
     # Actions only the owner's own password can authorize, even if an admin
     # slot exists - an admin cannot use their own password to erase the
     # record of their own elevation, or to remove the owner's password.
-    OWNER_ONLY = frozenset({"admin.remove", "auth.change", "snapshot.restore"})
+    OWNER_ONLY = frozenset({"admin.remove", "auth.change", "snapshot.restore",
+                            "chip.allow.invite", "chip.allow.remove"})
 
     def authorize(self, action: str, target: str = "", *, shown: str = "") -> Grant:
         """``shown`` is extra text for the prompt ONLY (for example which credential): it is never written to
@@ -663,6 +725,9 @@ class Authority:
             raise AuthorizationDenied(f"unknown action {action!r}")
         if not self.store.exists():
             raise AuthError("no password has been set up (run: kos setup)")
+        reused = self._reuse(action, target)
+        if reused is not None:
+            return reused
         label = ACTIONS[action] + (f" '{target}'" if target else "")
         asked = label + (f" - {shown}" if shown else "")
         for _ in range(self.MAX_ATTEMPTS):
@@ -682,6 +747,8 @@ class Authority:
                 self.throttle.success()
                 self.audit.record(action, target, "granted-admin" if via_admin else "granted",
                                   key=subkey(master, AUDIT_KEY_LABEL))
+                if self._once_depth and self._once is None:
+                    self._once, self._once_admin = SecretBytes(bytes(master.raw)), via_admin
                 return Grant(action, target, master, via_admin=via_admin)
             self.throttle.fail()
             self.audit.record(action, target, "bad-password")

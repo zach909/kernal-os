@@ -329,6 +329,221 @@ class TestHostileAuthJson(ChipEnv):
             self.authority(PW, PW, PW).authorize("app.run", "x")
 
 
+class TestAllowList(ChipEnv):
+    """Several computers' chips may open the same drive; each needs the password too."""
+
+    def board(self):
+        """Move the drive to another computer: a different chip."""
+        self.tpm = FakeTpm()
+        p = mock.patch.object(chip, "_backend", self.tpm)
+        p.start()
+        self.addCleanup(p.stop)
+        return self.tpm
+
+    def invite(self, name="laptop", hours=24):
+        a = self.authority(PW)
+        chipcmd.invite(self.paths, a, a.prompter, name, hours)
+        msg = [m for m in a.prompter.messages if "PAIRING CODE" in m][-1]
+        return [ln.strip() for ln in msg.splitlines() if ln.startswith("    ")][0]
+
+    def add(self, *answers, recovery=False, name=""):
+        a = self.authority(*answers)
+        return chipcmd.add(self.paths, a, a.prompter, recovery, name)
+
+    def test_old_single_chip_block_still_opens(self):
+        rk = self.enroll()
+        doc = json.loads(self.paths.auth_file.read_text())
+        m = doc["chip"]["machines"][0]
+        doc["chip"] = {"kind": "tpm2", "pcr": m["pcr"], "blob": m["blob"], "recovery": doc["chip"]["recovery"]}
+        self.paths.auth_file.write_text(json.dumps(doc))
+        self.authority(PW).authorize("app.run", "x").close()
+        self.assertEqual([x["name"] for x in chip.machines(doc["chip"])], ["computer 1"])
+        self.assertTrue(rk)
+
+    def test_invite_then_add_on_another_computer(self):
+        AppStore(self.paths).install(self.kapp, self.authority(PW))
+        self.enroll()
+        home = self.tpm
+        seals_before = (self.paths.apps / "hello.seal").read_text()
+        code = self.invite("laptop")
+        self.board()
+        with self.assertRaises(ChipError) as cm:            # not on the list yet: refused
+            self.authority(PW).authorize("app.run", "hello")
+        self.assertIn("allow list", str(cm.exception))
+        self.add(PW, code)
+        names = [m["name"] for m in chip.machines(PasswordStore(self.paths).chip_block())]
+        self.assertEqual(names, ["computer 1", "laptop"])
+        self.assertEqual(chip.invites(PasswordStore(self.paths).chip_block()), [])     # code used up
+        self.assertEqual((self.paths.apps / "hello.seal").read_text(), seals_before)    # nothing re-sealed
+        with self.authority(PW).authorize("app.run", "hello") as g:                     # laptop opens it
+            AppStore(self.paths).load_verified("hello", g)
+        with mock.patch.object(chip, "_backend", home):                                 # so does home
+            self.authority(PW).authorize("app.run", "hello").close()
+
+    def test_unknown_computer_is_refused_and_password_alone_never_works(self):
+        self.enroll()
+        self.invite("laptop")
+        self.board()
+        with self.assertRaises(ChipError):
+            self.authority(PW).authorize("app.run", "x")
+        doc = json.loads(self.paths.auth_file.read_text())          # deleting the list downgrades nothing
+        del doc["chip"]
+        self.paths.auth_file.write_text(json.dumps(doc))
+        with self.assertRaises(AuthorizationDenied):
+            self.authority(PW, PW, PW).authorize("app.run", "x")
+
+    def test_code_is_one_time(self):
+        self.enroll()
+        code = self.invite("laptop")
+        self.board()
+        self.add(PW, code)
+        self.board()                                         # a third computer tries the same code
+        with self.assertRaises(ChipError):
+            self.add(PW, code)
+
+    def test_code_needs_the_password(self):
+        self.enroll()
+        code = self.invite("laptop")
+        self.board()
+        before = self.paths.auth_file.read_text()
+        with self.assertRaises(ChipError):
+            self.add("wrong password!", code)
+        with self.assertRaises(ChipError):
+            self.add(PW, chip.format_recovery(chip.new_recovery_key()))
+        self.assertEqual(self.paths.auth_file.read_text(), before)
+        log = (self.paths.logs / "audit.log").read_text()
+        self.assertIn("chip.allow.add", log)
+        self.assertIn("bad-credentials", log)
+
+    def test_expired_code_refused(self):
+        self.enroll()
+        code = self.invite("laptop", hours=1)
+        self.board()
+        with mock.patch.object(chip, "now", return_value=chip.now() + 3601):
+            with self.assertRaises(ChipError):
+                self.add(PW, code)
+
+    def test_expiry_cannot_be_extended_by_a_wrong_type(self):
+        self.enroll()
+        code = self.invite("laptop")
+        doc = json.loads(self.paths.auth_file.read_text())
+        doc["chip"]["invites"][0]["expires"] = "forever"
+        self.paths.auth_file.write_text(json.dumps(doc))
+        self.board()
+        with self.assertRaises(ChipError):
+            self.add(PW, code)
+
+    def test_recovery_key_adds_a_computer_too(self):
+        rk = self.enroll()
+        self.board()
+        self.add(PW, rk, recovery=True, name="desk")
+        self.assertEqual([m["name"] for m in chip.machines(PasswordStore(self.paths).chip_block())],
+                         ["computer 1", "desk"])
+        self.authority(PW).authorize("app.run", "x").close()
+
+    def test_recovery_key_alone_is_not_enough(self):
+        rk = self.enroll()
+        self.board()
+        with self.assertRaises(ChipError):
+            self.add("", rk, recovery=True)
+
+    def test_add_on_an_already_allowed_computer_adds_nothing(self):
+        self.enroll()
+        code = self.invite("laptop")
+        self.add(PW, code)                                   # same chip as computer 1
+        block = PasswordStore(self.paths).chip_block()
+        self.assertEqual(len(chip.machines(block)), 1)
+        self.assertEqual(chip.invites(block), [])            # the code is still used up
+
+    def test_remove_a_computer(self):
+        self.enroll()
+        home = self.tpm
+        code = self.invite("laptop")
+        laptop = self.board()
+        self.add(PW, code)
+        with mock.patch.object(chip, "_backend", home):
+            a = self.authority(PW)
+            chipcmd.allow_remove(self.paths, a, a.prompter, "laptop")
+        self.assertEqual([m["name"] for m in chip.machines(PasswordStore(self.paths).chip_block())], ["computer 1"])
+        with mock.patch.object(chip, "_backend", laptop):
+            with self.assertRaises(ChipError):
+                self.authority(PW).authorize("app.run", "x")
+
+    def test_last_computer_cannot_be_removed_and_unknown_name_refused_before_password(self):
+        self.enroll()
+        for name in ("computer 1", "nobody"):
+            a = self.authority()
+            with self.assertRaises(ChipError):
+                chipcmd.allow_remove(self.paths, a, a.prompter, name)
+            self.assertEqual(a.prompter.asked, [])
+
+    def test_remove_a_pending_code(self):
+        self.enroll()
+        code = self.invite("laptop")
+        a = self.authority(PW)
+        chipcmd.allow_remove(self.paths, a, a.prompter, "laptop")
+        self.board()
+        with self.assertRaises(ChipError):
+            self.add(PW, code)
+
+    def test_invite_and_remove_are_owner_only(self):
+        from kos.auth import Authority
+        self.assertIn("chip.allow.invite", Authority.OWNER_ONLY)
+        self.assertIn("chip.allow.remove", Authority.OWNER_ONLY)
+
+    def test_names_are_checked_and_unique(self):
+        self.enroll()
+        for bad in ("", " ", "-x", "a" * 41, "bad\nname", "x;rm"):
+            a = self.authority()
+            with self.assertRaises(ChipError):
+                chipcmd.invite(self.paths, a, a.prompter, bad) if bad.strip() else chip.check_name(bad)
+        a = self.authority()
+        with self.assertRaises(ChipError):
+            chipcmd.invite(self.paths, a, a.prompter, "computer 1")
+        self.assertEqual(a.prompter.asked, [])
+
+    def test_hours_are_bounded(self):
+        self.enroll()
+        for h in (0, 169, -1):
+            a = self.authority(PW)
+            with self.assertRaises(ChipError):
+                chipcmd.invite(self.paths, a, a.prompter, "laptop", h)
+
+    def test_allow_list_needs_no_password_and_opens_no_device(self):
+        self.enroll()
+        self.invite("laptop")
+        with mock.patch.object(self.tpm, "unseal", side_effect=AssertionError("listing touched the chip")):
+            lines = chipcmd.allow_lines(self.paths)
+        text = "\n".join(lines)
+        self.assertIn("computer 1", text)
+        self.assertIn("laptop", text)
+        self.assertIn("pairing code waiting", text)
+
+    def test_pairing_code_cannot_be_used_as_recovery_key(self):
+        self.enroll()
+        code = self.invite("laptop")
+        self.board()
+        with self.assertRaises(ChipError):
+            self.add(PW, code, recovery=True)
+
+    def test_recover_adds_this_chip_and_keeps_the_others(self):
+        rk = self.enroll()
+        self.board()
+        a = self.authority(PW, rk)
+        chipcmd.recover(self.paths, a, a.prompter, name="new board")
+        self.assertEqual([m["name"] for m in chip.machines(PasswordStore(self.paths).chip_block())],
+                         ["computer 1", "new board"])
+
+    def test_hostile_machine_lists(self):
+        self.enroll()
+        for bad in ([], "x", [1], [{"name": "x"}], [{"blob": "notadict"}]):
+            doc = json.loads(self.paths.auth_file.read_text())
+            doc["chip"]["machines"] = bad
+            self.paths.auth_file.write_text(json.dumps(doc))
+            with self.assertRaises(AuthError):
+                self.authority(PW).authorize("app.run", "x")
+
+
 class TestTpm2ToolsShape(unittest.TestCase):
     """Only the shape of the calls: the real tools were never run here."""
 
@@ -372,6 +587,37 @@ class TestTpm2ToolsShape(unittest.TestCase):
         with mock.patch.object(chip, "_tool", return_value="/bin/false"):
             with self.assertRaises(ChipError):
                 chip.Tpm2Tools().seal(b"S" * 32, "none")
+
+    def test_allow_list_unseal_makes_the_primary_once_and_tries_each_copy(self):
+        import base64
+        calls = []
+        blob = {"pub": base64.b64encode(b"p").decode(), "priv": base64.b64encode(b"r").decode()}
+
+        def fake_run(argv, input=b"", cwd=None, env=None, **kw):
+            calls.append(argv[0])
+            loads = sum(1 for c in calls if c.endswith("tpm2_load"))
+            if argv[0].endswith("tpm2_load") and loads < 3:          # the first two copies are other chips'
+                return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"")
+            return subprocess.CompletedProcess(argv, 0, stdout=b"S" * 32, stderr=b"")
+        with mock.patch.object(chip, "_tool", side_effect=lambda n: "/usr/bin/" + n), \
+                mock.patch("subprocess.run", fake_run):
+            idx, secret = chip.Tpm2Tools().unseal_any([(blob, "sha256:7"), (blob, "none"), (blob, "sha256:7")])
+        self.assertEqual((idx, secret), (2, b"S" * 32))
+        self.assertEqual(sum(1 for c in calls if c.endswith("tpm2_createprimary")), 1)
+        self.assertEqual(sum(1 for c in calls if c.endswith("tpm2_load")), 3)
+
+    def test_allow_list_unseal_all_refused_says_allow_list(self):
+        import base64
+        blob = {"pub": base64.b64encode(b"p").decode(), "priv": base64.b64encode(b"r").decode()}
+
+        def fake_run(argv, input=b"", cwd=None, env=None, **kw):
+            rc = 1 if argv[0].endswith("tpm2_load") else 0
+            return subprocess.CompletedProcess(argv, rc, stdout=b"", stderr=b"")
+        with mock.patch.object(chip, "_tool", side_effect=lambda n: "/usr/bin/" + n), \
+                mock.patch("subprocess.run", fake_run):
+            with self.assertRaises(ChipError) as cm:
+                chip.Tpm2Tools().unseal_any([(blob, "none"), (blob, "none")])
+        self.assertIn("allow list", str(cm.exception))
 
     def test_hostile_pcr_never_reaches_a_command_line(self):
         with mock.patch("subprocess.run") as run, mock.patch.object(chip, "_tool", return_value="/x"):

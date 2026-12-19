@@ -46,6 +46,7 @@
     kos doctor                      which kernel protections are available
     kos firmware                    management processors (Intel ME, AMD PSP, BMC) and whether the OS may boot
     kos chip [enroll|remove|recover]  security chip (TPM) as a second factor: status needs no password
+    kos chip allow [invite|add|remove] [NAME]  which computers' chips may open this drive (password always too)
     kos hardware scan               map every device and connection into the permission store (password)
     kos hardware [show|links] [TEXT]  list the saved devices or connections (password)
     kos audit                       show the authorization log
@@ -59,6 +60,9 @@
     kos backup links                the linked apps and the space saved
     kos backup fetch APP            download a linked app, verify the hash, scan, install (password)
     kos backup unlink APP           forget a link
+    kos movein [OS]                 where your Windows/Debian/macOS/ChromeOS/Android/iPhone folders go in KOS
+    kos movein OS --from DIR [--copy]   look at (or copy) an old home into /home/owner (password)
+    kos shortcuts [show|list|use OS]    the keyboard shortcuts you know from another system (use: password)
     kos snapshot create [NAME]      record the whole OS (not /home) so it can be rolled back (password)
     kos snapshot [list]             the system snapshots (password)
     kos snapshot restore ID         roll the whole OS back; --dry-run shows what changes (owner's password)
@@ -85,6 +89,8 @@ from .ai import AIError
 from .backup import BackupError, VaultTamperedError
 from .routine import RoutineError
 from .snapshot import SnapshotError
+from .movein import MoveInError
+from .shortcuts import ShortcutError
 from .launchmap import APP_FOR_COMMAND
 from .auth import (AuthError, Authority, AuthorizationDenied, KdfParams, PasswordStore,
                    derive_master, subkey)
@@ -180,7 +186,28 @@ def cmd_setup(args, paths: Paths) -> int:
         localmodel.offer_at_setup(paths, Authority(paths, prompter), getattr(args, "model", "ask") or "ask")
     except (AuthorizationDenied, AuthError) as e:
         print(f"Assistant model: not downloaded ({e}). Later: kos model fetch")
+    _setup_from_os(paths, prompter, getattr(args, "from_os", "") or "")
     return 0
+
+
+def _setup_from_os(paths: Paths, prompter, name: str) -> None:
+    """Setup's last step: the shortcuts and folder map of the system the owner is coming from. Like the model,
+    nothing here can make setup fail: the password is already set."""
+    from . import movein, shortcuts
+    if not name:
+        print("Coming from Windows, macOS, Debian, ChromeOS, Android or an iPhone? "
+              "'kos shortcuts use OS' gives you its keys; 'kos movein OS' shows where its folders go.")
+        return
+    try:
+        p = shortcuts.choose(paths, Authority(paths, prompter), name)
+        print(f"Shortcuts: {p.title} (kos shortcuts show).")
+    except (shortcuts.ShortcutError, AuthorizationDenied, AuthError) as e:
+        print(f"Shortcuts: not changed ({e}). Later: kos shortcuts use OS")
+    try:
+        src = movein.source(name)
+        print(f"Your {src.title} folders: kos movein {src.name} --from FOLDER (FOLDER: {src.home}).")
+    except movein.MoveInError:
+        pass
 
 
 def cmd_passwd(args, paths: Paths) -> int:
@@ -213,12 +240,23 @@ def cmd_chip(args, paths: Paths) -> int:
     if what == "status":
         print("\n".join(chipcmd.describe(paths)))
         return 0
+    if what == "allow" and (getattr(args, "allow_cmd", None) or "list") == "list":
+        print("\n".join(chipcmd.allow_lines(paths)))
+        return 0
     authority, prompter = _authority(paths)
     if what == "enroll":
-        return chipcmd.enroll(paths, authority, prompter, args.pcr)
+        return chipcmd.enroll(paths, authority, prompter, args.pcr, args.name or "computer 1")
     if what == "remove":
         return chipcmd.remove(paths, authority, prompter)
-    return chipcmd.recover(paths, authority, prompter, args.drop_chip)
+    if what == "allow":
+        sub_cmd, name = getattr(args, "allow_cmd", None), getattr(args, "allow_name", None) or ""
+        if sub_cmd == "invite":
+            return chipcmd.invite(paths, authority, prompter, name or args.name or "", args.hours)
+        if sub_cmd == "add":
+            return chipcmd.add(paths, authority, prompter, args.recovery, name or args.name or "", args.pcr)
+        if sub_cmd == "remove":
+            return chipcmd.allow_remove(paths, authority, prompter, name)
+    return chipcmd.recover(paths, authority, prompter, args.drop_chip, args.name or "")
 
 
 def cmd_pack(args, paths: Paths) -> int:
@@ -545,6 +583,12 @@ def cmd_boot(args, paths: Paths) -> int:
     home = _ensure_open(paths, "desktop" if "desktop" in installed else "taskbar", mode)
     library = _ensure_open(paths, "app-library", mode)
     search = _ensure_open(paths, "search", mode) if "search" in installed else None
+    from . import shortcuts
+    try:
+        moves = shortcuts.desktop_moves(shortcuts.current(paths))
+    except shortcuts.ShortcutError as e:
+        eprint(f"shortcuts: {e}; using none")
+        moves = {}
 
     def attach(instance_id: str, ctx: dict) -> dict:
         from . import layers
@@ -554,11 +598,12 @@ def cmd_boot(args, paths: Paths) -> int:
         outcome: dict = {}
         _attach_session(paths, authority, inst, outcome=outcome,
                         preboot=tuple(ctx["preboot"]), right_click_to=ctx["right_click_to"],
-                        search_to=ctx.get("search_to"))
+                        search_to=ctx.get("search_to"), shortcuts=ctx.get("shortcuts") or {})
         return outcome
 
     try:
-        return Desktop(home, library, attach, search).run()
+        return Desktop(home, library, attach, search, shortcuts=moves,
+                       open_app=lambda name: _ensure_open(paths, name, mode)).run()
     except DesktopError as e:
         raise KAppError(str(e)) from None
 
@@ -1441,8 +1486,9 @@ def cmd_settle(args, paths: Paths) -> int:
     """Do what earlier writes still owe: the security scan and the disk optimize."""
     from .admin import settle
     authority, prompter = _authority(paths)
-    for line in settle(paths, authority):
-        print(line)
+    with authority.once():
+        for line in settle(paths, authority):
+            print(line)
     prompter.close()
     return 0
 
@@ -1461,7 +1507,9 @@ def cmd_write(args, paths: Paths) -> int:
     devices = open_admin_devices(lease)  # exclusive keyboards, or None on a WEAK lease
     try:
         prompter = AdminPrompter(devices) if devices is not None else TTYPrompter()
-        report = write_file(paths, Authority(paths, prompter), kb, args.path, data)
+        authority = Authority(paths, prompter)
+        with authority.once():           # one password for the write, its scan and its optimize
+            report = write_file(paths, authority, kb, args.path, data)
     finally:
         if devices is not None:
             devices.close()
@@ -1471,7 +1519,7 @@ def cmd_write(args, paths: Paths) -> int:
 
 def cmd_backup(args, paths: Paths) -> int:
     """Deduplicated backups. Every action asks for the password; a restore is a
-    guarded write (admin keyboard, scan, optimize) and asks again for that."""
+    guarded write (admin keyboard, scan, optimize) and asks once for the whole restore."""
     from . import backup
     from .summary import SummaryStore
     authority, prompter = _authority(paths)
@@ -1506,9 +1554,12 @@ def cmd_backup(args, paths: Paths) -> int:
         lease = kb.require_booted()              # refuse before any password prompt
         devices = open_admin_devices(lease)
         try:
-            writer = Authority(paths, AdminPrompter(devices) if devices is not None
-                               else TTYPrompter())
-            item, report = backup.restore(paths, authority, writer, kb, args.id, args.dest)
+            # One password for the whole restore, typed on the administrator keyboard: it opens
+            # the vault and does the guarded write (kos/auth.py Authority.once).
+            writer = (Authority(paths, AdminPrompter(devices)) if devices is not None
+                      else authority)
+            with writer.once():
+                item, report = backup.restore(paths, writer, writer, kb, args.id, args.dest)
         finally:
             if devices is not None:
                 devices.close()
@@ -1701,6 +1752,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fast-kdf", action="store_true", help=argparse.SUPPRESS)
     s.add_argument("--model", default="ask", choices=("ask", "auto", "none", "tiny", "small", "standard", "large"),
                    help="the assistant's local model: ask (default), auto (no question), none, or a size")
+    s.add_argument("--from-os", default="", metavar="OS",
+                   help="the system you are coming from (windows, debian, macos, chromeos, android, ios): "
+                        "use its keyboard shortcuts and show where its folders go")
     s = sub.add_parser("passwd", help="change your password")
     s.add_argument("--fast-kdf", action="store_true", help=argparse.SUPPRESS)
     s = sub.add_parser("pack", help="build a .kapp from a directory; a group of apps: -o FOLDER gets one .kapp per app")
@@ -1761,6 +1815,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("start", nargs="?", default=".")
     sub.add_parser("aiaudit", help="what the AI assistant did, why, what allowed it; undo an action or a run")
     sub.add_parser("searchfolders", help="choose which folders system search reads (local, sealed)")
+    sub.add_parser("autofill", help="your autofill card: what any app may be offered for a field (local, sealed)")
     s = sub.add_parser("activity", help="one feed: open apps + recent password decisions")
     s.add_argument("-n", type=int, default=30)
     s = sub.add_parser("permit", help="give (or revoke) an app permission to run at all")
@@ -1844,12 +1899,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("fw_cmd", nargs="?", choices=["status", "plan"],
                    help="plan: read-only advice on what each blocking chip would need")
     s = sub.add_parser("chip", help="security chip (TPM) as a second factor next to the password: "
-                                    "status | enroll | remove | recover")
-    s.add_argument("what", nargs="?", choices=["status", "enroll", "remove", "recover"])
-    s.add_argument("--pcr", default="sha256:7", help="enroll: boot-state policy, e.g. sha256:7 or none")
+                                    "status | enroll | remove | recover | allow")
+    s.add_argument("what", nargs="?", choices=["status", "enroll", "remove", "recover", "allow"])
+    s.add_argument("allow_cmd", nargs="?", choices=["list", "invite", "add", "remove"],
+                   help="allow: list (no password) | invite NAME (on an allowed computer) | add (on the new "
+                        "computer) | remove NAME")
+    s.add_argument("allow_name", nargs="?", help="allow invite/remove: the computer's name")
+    s.add_argument("--pcr", default="sha256:7", help="enroll / allow add: boot-state policy, e.g. sha256:7 or none")
     s.add_argument("--drop-chip", action="store_true", help="recover: leave the chip instead of resealing to it")
     from . import provecmd
     provecmd.add_parser(sub)
+    s.add_argument("--name", default="", help="enroll / recover / allow: a name for this computer on the allow list")
+    s.add_argument("--hours", type=int, default=24, help="allow invite: how long the pairing code works (1-168)")
+    s.add_argument("--recovery", action="store_true", help="allow add: use the recovery key instead of a pairing code")
     s = sub.add_parser("hardware", help="map every device and connection into the permission store: scan | show | links")
     s.add_argument("hw_cmd", nargs="?", choices=["scan", "show", "links"])
     s.add_argument("match", nargs="?", help="only lines containing this text")
@@ -1889,6 +1951,10 @@ def build_parser() -> argparse.ArgumentParser:
     _debian_parser(sub)
     from .snapshot import add_parser as _snapshot_parser
     _snapshot_parser(sub)
+    from .movein import add_parser as _movein_parser
+    _movein_parser(sub)
+    from .shortcuts import add_parser as _shortcuts_parser
+    _shortcuts_parser(sub)
     from .routine import add_parser as _routine_parser
     _routine_parser(sub)
     from .localmodel import add_parser as _model_parser
@@ -1947,17 +2013,10 @@ def build_parser() -> argparse.ArgumentParser:
 def cmd_skills(args, paths: Paths) -> int:
     """`kos skills` is the Skill Maker app (a preview). `kos skills --out DIR` stays here: each SKILL.md is a
     guarded write (administrator keyboard, scan, optimize), and the exclusive keyboard is not something an app
-    session can hold. One password (``skill.make``) verifies every app's seal."""
+    session can hold. One password, typed on that keyboard, verifies every app's seal and does every write."""
     if not args.out:
         return _launcher("skills")(args, paths)
     from .skillmaker import collect_apps, command_inventory, make_skills
-    authority, prompter = _authority(paths)
-    helps: dict = {}
-    manifests, skipped = collect_apps(paths, authority, helps)
-    prompter.close()
-    files, refused = make_skills(command_inventory(build_parser()), manifests, helps)
-    for line in skipped + refused:
-        print(line, file=sys.stderr)
     from .admin import AdminKeyboard, AdminPrompter, open_admin_devices, write_file
     out = Path(os.path.abspath(args.out))
     if not out.is_dir() or out.is_symlink():
@@ -1966,12 +2025,20 @@ def cmd_skills(args, paths: Paths) -> int:
     lease = kb.require_booted()          # refuse before any password prompt
     devices = open_admin_devices(lease)
     try:
+        # One password for the whole command, typed on the administrator keyboard: it checks
+        # every app's seal and does every SKILL.md write (kos/auth.py Authority.once).
         wprompter = AdminPrompter(devices) if devices is not None else TTYPrompter()
         wauth = Authority(paths, wprompter)
-        for rel, text in files.items():
-            target = out / rel
-            target.parent.mkdir(exist_ok=True)   # an empty directory; the content is a guarded write
-            print(write_file(paths, wauth, kb, str(target), text.encode()).summary())
+        with wauth.once():
+            helps: dict = {}
+            manifests, skipped = collect_apps(paths, wauth, helps)
+            files, refused = make_skills(command_inventory(build_parser()), manifests, helps)
+            for line in skipped + refused:
+                print(line, file=sys.stderr)
+            for rel, text in files.items():
+                target = out / rel
+                target.parent.mkdir(exist_ok=True)   # an empty directory; the content is a guarded write
+                print(write_file(paths, wauth, kb, str(target), text.encode()).summary())
     finally:
         if devices is not None:
             devices.close()
@@ -1997,6 +2064,16 @@ def _launcher(command: str):
         return cmd_run(argparse.Namespace(target=[name], cell=None), paths)
     go.__name__ = f"cmd_{command}"
     return go
+
+
+def _cmd_movein(args, paths: Paths) -> int:
+    from .movein import cmd_movein
+    return cmd_movein(args, paths, lambda: _authority(paths)[0])
+
+
+def _cmd_shortcuts(args, paths: Paths) -> int:
+    from .shortcuts import cmd_shortcuts
+    return cmd_shortcuts(args, paths, lambda: _authority(paths)[0])
 
 
 def _cmd_snapshot(args, paths: Paths) -> int:
@@ -2029,7 +2106,7 @@ COMMANDS = {
     "aios": cmd_aios, "usb": cmd_usb, "help": cmd_help, "ai": cmd_ai, "hardware": cmd_hardware, "chip": cmd_chip,
     "prove": cmd_prove,
     "runtimes": cmd_runtimes, "scan": cmd_scan, "skills": cmd_skills, "debian": _cmd_debian,
-    "snapshot": _cmd_snapshot, "routine": _cmd_routine,
+    "snapshot": _cmd_snapshot, "routine": _cmd_routine, "movein": _cmd_movein, "shortcuts": _cmd_shortcuts,
     "model": _cmd_model,
     # the commands that are apps now: the command line only opens the app (kos/launchmap.py)
     **{c: _launcher(c) for c in APP_FOR_COMMAND if c not in ("scan", "skills")}}
@@ -2046,7 +2123,7 @@ def main(argv: list[str] | None = None) -> int:
     except (AuthorizationDenied, AuthError, PermitError, ProtectError, AdminError) as e:
         eprint(f"denied: {e}")
         return 2
-    except (KAppError, SnapshotError, RoutineError, SandboxError, CellError, RegistryError, VFSError, WatchError, AutonomyError,
+    except (KAppError, SnapshotError, RoutineError, MoveInError, ShortcutError, SandboxError, CellError, RegistryError, VFSError, WatchError, AutonomyError,
             NoTTY, BackupError, AIError, LanguageError, CryptoError, OSError) as e:
         eprint(f"error: {e}")
         return 1
