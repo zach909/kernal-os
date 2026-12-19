@@ -393,6 +393,9 @@ def pack(src: Path, out: Path, skip_dirs: frozenset = frozenset(), prove: bool =
             z.writestr(zi, contents[rel])
     data = buf.getvalue()
     app = KApp(data)  # validate exactly what we are about to ship
+    if prove:
+        from . import claims
+        claims.require(app)       # every claim must hold for every input, or nothing is packed
     Path(out).write_bytes(data)
     return app.manifest
 

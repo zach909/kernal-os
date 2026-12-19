@@ -63,6 +63,7 @@ def _alive(pid: int) -> bool:
 
 class Registry:
     def __init__(self, paths: Paths):
+        self.paths = paths
         self.base = paths.state / "appdata"
 
     def new_id(self, name: str) -> str:

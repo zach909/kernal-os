@@ -320,7 +320,7 @@ def spawn(inst: Instance, app: KApp, mode: str, policy: SandboxPolicy,
         inst.broker_pid = os.getpid()
         daemonize(log_path)
         proc = loader.launch(loader.plan(app, b.fileno(), mode, cache_dir, inst.address),
-                             policy, log_path)
+                             policy, log_path, paths=getattr(registry, "paths", None), app=app)
         b.close()
         Broker(inst, registry, a, proc, cache_dir, on_exit=policy.on_exit).run()
     except BaseException as e:  # pragma: no cover - last-resort broker crash path
