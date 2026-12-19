@@ -157,6 +157,11 @@ ACTIONS: dict[str, str] = {
     "ai.undo": "undo something the AI assistant did",
     "search.read": "search your files, the assistant's notes and what it did",
     "search.index": "choose which folders search reads, and index them",
+    # autofill for every app (kos/autofill.py): the prompt names the kind of field, never the app's own words
+    "autofill.fill": "fill in a field in an app from your autofill card",
+    "autofill.remember": "let an app add what it shows you (emails, phones, dates) to your suggestions",
+    "autofill.read": "see everything on your autofill card",
+    "autofill.change": "change your autofill card",
     # the assistant's own model on this computer (kos/localmodel.py)
     "model.fetch": "download the assistant's model",
     "model.start": "start the assistant's model on this computer",

@@ -11,6 +11,7 @@ COMMANDS = (
     ('aios', 'AI OS: button clicker, app commands, kernel commands, skill maker', 'kos aios [-h] {status,gui,app,kernel,skill} [words ...]', 'change', ''),
     ('attach', 'attach your terminal to an open app', 'kos attach [-h] id', 'change', ''),
     ('audit', 'show the authorization log', 'kos audit [-h] [-n N] [--verify]', 'look', 'audit-log'),
+    ('autofill', 'your autofill card: what any app may be offered for a field (local, sealed)', 'kos autofill [-h]', 'change', 'autofill'),
     ('autonomy', 'temporary, scoped permission for unattended use', 'kos autonomy [-h] {grant,grant-privileged,list,actions,revoke,revoke-privileged} ...', 'change', ''),
     ('backup', 'deduplicated backups: add | list | restore | remove', 'kos backup [-h] {add,list,restore,remove,link,links,unlink,fetch} ...', 'change', ''),
     ('boot', 'boot the desktop: the taskbar + App Library, made of apps', 'kos boot [-h] [--token TOKEN] [--graphical] [--chars] {desktop}', 'change', ''),

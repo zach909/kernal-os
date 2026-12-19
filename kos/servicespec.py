@@ -27,6 +27,9 @@ MAX_PATH = 1024
 MAX_TEXT = 200_000
 PLATFORMS = ("kos", "linux", "windows", "macos", "android", "ios")        # = linkdev.PLATFORMS (a test checks)
 TARGETS = ("kos", "linux", "macos", "windows", "ios", "android")           # = migrate.TARGETS (a test checks)
+FILL_KINDS = ("name", "given-name", "family-name", "nickname", "email", "phone", "address", "street", "city",
+              "region", "postal-code", "country", "birthday", "date", "time", "organization", "job-title", "url",
+              "username")                                                    # = autofill.KINDS (a test checks)
 _NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩]")
 
@@ -246,6 +249,20 @@ SPECS: dict[str, Spec] = _specs(
          "one action: what it did, which permission allowed it, its reason, and whether it can be undone"),
     Spec("aiaudit.undo", {"id": num(1, 1 << 40, required=True), "run": flag(False)},
          "put back what one action changed (run: every undoable action of its run, newest first)"),
+    # autofill and suggestions for every app (kos/autofill.py): any app that declares service:autofill
+    Spec("autofill.suggest", {"field": text(120, required=False, default=""), "kind": one_of(*FILL_KINDS),
+                              "typed": text(200, required=False, default=""), "n": num(1, 10, 5)},
+         "values from your card and from what apps showed you that fit one field (never a password or card number)"),
+    Spec("autofill.remember", {"text": text(20_000), "field": text(120, required=False, default=""),
+                               "kind": one_of(*FILL_KINDS)},
+         "keep the emails, phones, dates, addresses and links in text the app shows, and suggest what to do with them"),
+    # your autofill card itself: only the Autofill app asks for this group
+    Spec("fillcard.list", {}, "everything autofill knows: your card, people on it, and what was found in apps"),
+    Spec("fillcard.add", {"kind": one_of(*FILL_KINDS, required=True), "value": text(300),
+                          "who": text(80, required=False, default="me")}, "put one value on your card"),
+    Spec("fillcard.forget", {"kind": one_of(*FILL_KINDS, "found", required=True),
+                             "value": text(300, required=False, default=""), "who": text(80, required=False, default="")},
+         "take a value off your card (kind found, no value: forget everything found in apps)"),
     Spec("code.run", {"code": text(20_000), "lang": name(default="python", required=False)},
          "run one line of code as a sandboxed one-shot app"),
 )

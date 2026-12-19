@@ -1797,6 +1797,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("start", nargs="?", default=".")
     sub.add_parser("aiaudit", help="what the AI assistant did, why, what allowed it; undo an action or a run")
     sub.add_parser("searchfolders", help="choose which folders system search reads (local, sealed)")
+    sub.add_parser("autofill", help="your autofill card: what any app may be offered for a field (local, sealed)")
     s = sub.add_parser("activity", help="one feed: open apps + recent password decisions")
     s.add_argument("-n", type=int, default=30)
     s = sub.add_parser("permit", help="give (or revoke) an app permission to run at all")
