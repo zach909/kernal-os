@@ -31,6 +31,7 @@ import sys
 from .kapp import KApp, KAppError
 
 PROOF_FILE = "proof.json"
+PERMISSIONS_FILE = "permissions.json"      # kos/capability.py; named here so the boot check imports nothing more
 CLAIMS_FILE = "claims.json"         # kos/claims.py: what the app proves about its own functions
 VERIFIER = 3                       # bump when the rules change: old proofs then stop being valid
 MAX_SOURCE = 4 << 20
@@ -341,6 +342,10 @@ def derive(app: KApp) -> tuple:
         raw = app.read(claims.CLAIMS_FILE, limit=1 << 20)
         found += claims.static_problems({**sources, claims.CLAIMS_FILE: raw})
         proof["claims"] = claims.digest(raw)
+    if PERMISSIONS_FILE in app.names():
+        raw = app.read(PERMISSIONS_FILE, limit=1 << 20)
+        found += _permission_problems(raw)
+        proof["permissions"] = hashlib.sha256(raw).hexdigest()
     return proof, found
 
 
@@ -359,13 +364,28 @@ def make_proof(files: dict, runtime: str, name: str) -> bytes:
     if CLAIMS_FILE in files:
         from . import claims
         found += claims.static_problems(files)
+    if PERMISSIONS_FILE in files:
+        found += _permission_problems(files[PERMISSIONS_FILE])
     if found:
         raise ProofError(f"{name}: cannot be proven, so it cannot be packed:\n  " + "\n  ".join(found))
     proof = {"format": 1, "verifier": VERIFIER,
              "files": {n: hashlib.sha256(sources[n]).hexdigest() for n in sorted(sources)}}
     if CLAIMS_FILE in files:
         proof["claims"] = hashlib.sha256(files[CLAIMS_FILE]).hexdigest()
+    if PERMISSIONS_FILE in files:
+        proof["permissions"] = hashlib.sha256(files[PERMISSIONS_FILE]).hexdigest()
     return json.dumps(proof, sort_keys=True, indent=1).encode()
+
+
+def _permission_problems(raw: bytes) -> list:
+    """An app's per-command permission file (kos/capability.py) must be valid to be proven: levels,
+    no wildcards, no writing below the app's level. Its bytes are then bound into the proof."""
+    from . import capability       # lazy: the boot-time core check needs only this file
+    try:
+        capability.parse(raw)
+    except capability.CapabilityError as e:
+        return [f"{PERMISSIONS_FILE}: {e}"]
+    return []
 
 
 def _no_decimal(token: str):

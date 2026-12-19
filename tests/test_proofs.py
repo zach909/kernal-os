@@ -18,6 +18,12 @@ class TestProofs(unittest.TestCase):
     def test_every_proof_holds(self):
         self.assertEqual({k: v for k, v in proofs.prove_all().items() if not v}, {})
 
+    def test_writing_down_would_break_the_level_proof(self):
+        # Negative control: if an app could write at or BELOW its level, data could flow down.
+        self.assertFalse(proofs.levels_never_flow_down(write_ok=lambda app, obj: obj <= app))
+        # ... and if it could read ABOVE its level.
+        self.assertFalse(proofs.levels_never_flow_down(read_ok=lambda app, obj: obj <= app + 1))
+
     def test_negative_controls_are_not_provable(self):
         a, b = z3.BitVecs("a b", 64)
         # a nonce that keeps only 32 bits of the counter is NOT injective
