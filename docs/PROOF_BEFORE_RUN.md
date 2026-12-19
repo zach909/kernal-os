@@ -141,6 +141,42 @@ can use only the tokens it was handed.
    rule tables: it only refuses everything that is not one of the descriptors the monitor passed.
    Policy lives in the app's permission file, checked by the proof and by the owner's password.
 
+### Permissions are encryption levels (owner's rule, 2026-12-16; first part built)
+
+The owner added: **permissions are encryption levels; an app may act on a file only if the file's
+level is the same as or lower than the app's.** This is the classic "clearance" model (Bell-LaPadula).
+Built in `kos/capability.py`, with two changes the rule needs to actually keep secrets, both said to
+the owner:
+
+1. **Read at or below, write only at the app's own level.** "Same or lower" for writing would let a
+   level-3 app copy a level-3 secret into a level-1 file for any level-1 app to read. So writing down
+   is refused, and so is writing up (the owner's rule). Lowering a file's level will be the owner's
+   act, with the password, never an app's (not built).
+2. **The level and the per-command list must both allow it.** Levels alone would let every level-3 app
+   touch every level-3 file, the opposite of "each app gets only what it needs".
+
+**Enforced by keys, not by trusting the kernel.** One AES-256-GCM key and one Ed25519 signing key per
+level, derived from the device's data key. An app at level `L` gets a `LevelRing`: the keys to open
+and verify levels 0 to `L`, and the signing key for level `L` only. A file above it is ciphertext; a
+file it tries to write below its level fails every reader's signature check, even if the kernel or the
+OS lets the bytes through. (Encryption keys are symmetric, so the signature is what stops writing down.)
+
+**Proved:** `levels_never_flow_down` (Z3, `kos/proofs.py`): for any read then write by one app,
+data only moves to the same or a higher level, and anyone who may read the result may read the source.
+Two negative controls (allow writing down; allow reading one level up) are shown NOT provable.
+`levels_match_the_code` checks the model against `capability.level_allows` on every level pair.
+
+**Per-app file:** `permissions.json` beside the code: `{"format": 1, "level": 3, "commands": {"save":
+[{"kind": "space", "name": "notes", "rights": ["read", "write"], "level": 3}]}}`. One object per entry,
+no wildcards, whole numbers only. The app proof refuses an invalid file (an entry above the app, a
+write below it, a wildcard) and binds its bytes into `proof.json`, so changing it breaks the proof.
+
+**Not built yet** (the next steps, in order): the OS does not hand out rings or consult the policy when
+a space or file is opened; the command protocol does not say which app command a request belongs to,
+so "per command" cannot be checked at run time; spaces and files carry no level on disk; no app ships
+a `permissions.json` yet, and none is required; levels for the owner's own files and the act of
+lowering one are not designed.
+
 **The honest limit:** on Linux, the kernel always has every permission in practice: it is millions of
 lines of code running with full hardware access, and a bug in it is game over, whatever the policy
 says. "The kernel has no permissions" is only fully true with a kernel built that way: **seL4** is a
