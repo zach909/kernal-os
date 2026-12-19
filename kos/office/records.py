@@ -63,6 +63,10 @@ class Spec:
     report: object = None             # callable(items) -> list[str]; shown with R
     report_label: str = "Report"
     scope: str = ""                   # honest one-line note on what this app is / is not
+    profile: object = None            # callable(data, rec) -> Screen, opened with c from a record's details
+    profile_label: str = "Profile"
+    badge: object = None              # callable(data, rec) -> list[str], shown at the top of the details
+    forget: object = None             # callable(data, rec), called when a record is deleted
 
     def field(self, key: str) -> Field:
         return next(f for f in self.fields if f.key == key)
@@ -385,7 +389,9 @@ class RecordList(Screen):
     def _search(self, v): self.query = v.strip(); self.nav.sel = 0
     def _added(self, rec): self.data.add(rec); self.msg = f"added {self.spec.item}"
     def _saved(self, rec): self.data.update(rec); self.msg = "saved"
-    def _deleted(self, rec): self.data.remove(rec); self.msg = "deleted"
+    def _deleted(self, rec):
+        self.data.remove(rec); self.msg = "deleted"
+        if self.spec.forget: self.spec.forget(self.data, rec)
 
     def _import(self, text):
         n, errs = self.data.import_csv(text)
@@ -406,10 +412,13 @@ class Detail(Screen):
     def __init__(self, data: Data, rec: dict, parent: RecordList):
         self.data, self.rec, self.parent = data, rec, parent
         self.title = str(rec.get(data.spec.fields[0].key, ""))[:30]
-        self.help = "e edit   d delete   Esc back"
+        sp = data.spec
+        self.help = "e edit   d delete   " + (f"c {sp.profile_label.lower()}   " if sp.profile else "") + "Esc back"
 
     def render(self, w, h):
         out = []
+        if self.data.spec.badge:
+            out += [l[:w] for l in self.data.spec.badge(self.data, self.rec)] + [""]
         for f in self.data.spec.fields:
             v = str(self.rec.get(f.key, "")).replace("\\n", "\n")
             lines = wrap(v, w - 24) or [""]
@@ -424,6 +433,8 @@ class Detail(Screen):
         if k == "escape": return ("pop", None)
         if k == "e":
             return ("replace", RecordForm(self.data, self.rec, lambda r: self.parent._saved(r)))
+        if k == "c" and self.data.spec.profile:
+            return ("push", self.data.spec.profile(self.data, self.rec))
         if k == "d":
             return ("push", Confirm("Delete?", lambda: (self.parent._deleted(self.rec), ("pop", None))[1]))
 
