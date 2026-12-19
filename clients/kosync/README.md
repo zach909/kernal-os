@@ -5,6 +5,7 @@ cryptography`). iPhone and Android: see [what is and is not here](#what-is-and-i
 
 ```
 python -m kosync migrate export --root documents=~/Documents --root pictures=~/Pictures --apps --out move.kmig
+python -m kosync migrate export --auto --apps --out move.kmig     # Desktop, Documents, Downloads, Pictures, Music, Videos
 python -m kosync migrate inspect move.kmig --target-os windows        # verifies everything, writes nothing
 python -m kosync migrate import  move.kmig                            # on the new OS: default folders
 python -m kosync migrate import  move.kmig --dest documents=D:\Docs --overwrite

@@ -36,6 +36,9 @@ TIER = {
     "run": CHANGE, "runtimes": CHANGE, "scan": CHANGE, "settle": CHANGE, "update": CHANGE, "write": CHANGE,
     "autonomy": CHANGE, "searchfolders": CHANGE, "autofill": CHANGE, "aiaudit": CHANGE, "routine": CHANGE,
     "debian": LASTING, "snapshot": LASTING, "passwd": LASTING, "remove": LASTING, "setup": LASTING, "usb": LASTING, "chip": LASTING,
+    "autonomy": CHANGE, "searchfolders": CHANGE, "aiaudit": CHANGE, "movein": CHANGE, "shortcuts": CHANGE,
+    "routine": CHANGE,
+    "debian": LASTING, "passwd": LASTING, "remove": LASTING, "setup": LASTING, "usb": LASTING, "chip": LASTING, "snapshot": LASTING,
     "admin": ADMIN, "adminslot": ADMIN,
 }
 

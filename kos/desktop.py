@@ -11,6 +11,9 @@ attaches your terminal to one of them at a time:
   app ever sees it);
 * Ctrl-C detaches from an app and returns to the taskbar; Ctrl-C on the
   taskbar leaves the desktop. Nothing is closed by leaving.
+* the shortcut profile the owner chose (kos/shortcuts.py: Win+E, Alt+Tab, Cmd+Space...) -> one of the same
+  moves: an instance above, home, the app you were in before, or open an installed app (password, as any
+  open). A chord the profile takes never reaches the app.
 
 The devices (mouse, keyboard) are booted once, with your password, in the
 first session; they carry over as you move, so switching apps is free. Opening
@@ -19,9 +22,10 @@ a new app still costs a password, in the OS's own prompt.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from .auth import AuthError
 from .kapp import KAppError
 from .registry import RegistryError
 
@@ -42,15 +46,35 @@ class Desktop:
     library: str   # instance id of the App Library
     attach: Callable[[str, dict], dict]
     search: Optional[str] = None   # instance id of the search popup (the Windows key opens it)
+    # chord -> move, from shortcuts.desktop_moves: ("search"|"library"|"home"|"back", "") or ("open", APP)
+    shortcuts: dict = field(default_factory=dict)
+    open_app: Optional[Callable[[str], str]] = None   # APP -> instance id (opens it, password, if not running)
     """attach(instance_id, ctx) runs one attached session and returns its
-    outcome: {"switch": ("instance", id) | None, "booted": [...], "exit_code": n}"""
+    outcome: {"switch": ("instance", id) | ("home"|"back"|"open", ...) | None, "booted": [...], "exit_code": n}"""
+
+    def _moves_for(self, target: str) -> dict:
+        """The shortcuts as the session takes them: each a switch the desktop below understands. A move to the
+        instance you are already in, or to a popup that is not running, is left out (the key goes to the app)."""
+        out = {}
+        for key, (kind, arg) in self.shortcuts.items():
+            if kind in ("search", "library"):
+                inst = self.search if kind == "search" else self.library
+                if inst and inst != target:
+                    out[key] = ("instance", inst)
+            elif kind == "home" and target != self.home:
+                out[key] = ("home", "")
+            elif kind == "back" or (kind == "open" and self.open_app is not None):
+                out[key] = (kind, arg)
+        return out
 
     def run(self) -> int:
         target, booted = self.home, ()
+        before: Optional[str] = None       # the instance you were in before this one (Alt+Tab goes there)
         while True:
             ctx = {"preboot": booted,
                    "right_click_to": None if target == self.library else self.library,
-                   "search_to": None if target == self.search else self.search}
+                   "search_to": None if target == self.search else self.search,
+                   "shortcuts": self._moves_for(target)}
             try:
                 out = self.attach(target, ctx)
             except (KAppError, RegistryError, OSError) as e:
@@ -60,9 +84,29 @@ class Desktop:
                 continue
             booted = tuple(out.get("booted") or booted)
             switch = out.get("switch")
-            if switch and switch[0] == "instance":
-                target = switch[1]
-                continue
+            if switch:
+                nxt = self._resolve(switch, target, before)
+                if nxt is not None:
+                    if nxt != target:
+                        before, target = target, nxt
+                    continue
             if target == self.home:
                 return int(out.get("exit_code", 0))
-            target = self.home
+            before, target = target, self.home
+
+    def _resolve(self, switch: tuple, target: str, before: Optional[str]) -> Optional[str]:
+        """Where a switch goes: an instance id; the same ``target`` to stay; ``None`` for a switch this desktop
+        does not know (treated like leaving the app, as before)."""
+        kind, arg = switch[0], (switch[1] if len(switch) > 1 else "")
+        if kind == "instance":
+            return arg
+        if kind == "home":
+            return self.home
+        if kind == "back":
+            return before or target
+        if kind == "open" and self.open_app is not None:
+            try:
+                return self.open_app(arg)
+            except (KAppError, RegistryError, AuthError, OSError):
+                return target          # not installed, or the password was not given: stay where you are
+        return None

@@ -27,7 +27,9 @@ disagree, say so and fix whichever is wrong. Do not paper over it.
 1. **Everything needs verification.**
    - OS side: every action goes through `Authority.authorize(action, target)`
      (`kos/auth.py`) and needs the password typed for that action. Add the
-     action to `ACTIONS`, call `authorize` *before* doing anything. Other
+     action to `ACTIONS`, call `authorize` *before* doing anything. A short
+     admin command asks once for all its actions with `Authority.once()`
+     (zach, 2026-12-18); never open `once` in a session that serves an app. Other
      checks (scan, seal, `requires`) add to the password, never replace it.
    - Work side: nothing is done until you ran it and checked it.
    - **Nothing runs unproven; no decimals** (`kos/proof.py`). Every `.kapp` carries

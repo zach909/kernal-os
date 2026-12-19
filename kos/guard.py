@@ -225,7 +225,8 @@ class Guard:
         bad = None
         if kind == "key":
             key = ev.get("key")
-            if isinstance(key, str) and 0 < len(key) <= 16 and \
+            # a plain name is at most 16 characters; a chord (kos/shortcuts.py, "ctrl-shift-escape") at most 24
+            if isinstance(key, str) and 0 < len(key) <= (24 if "-" in key else 16) and \
                     ((len(key) == 1 and key.isprintable()) or _KEY_NAME.match(key)):
                 self.ok("input", "event-shape")
                 return {"type": "key", "key": key}

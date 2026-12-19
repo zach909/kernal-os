@@ -42,13 +42,21 @@ def raw(code, value):
 
 
 class TestWindowsKeyDevice(unittest.TestCase):
-    def test_a_press_of_either_windows_key_is_a_search_event(self):
+    def test_a_press_and_release_of_either_windows_key_is_a_search_event(self):
+        # on its release, so that Win+E can be a shortcut instead (kos/shortcuts.py)
         for code in (125, 126):
-            self.assertEqual(EvdevTranslator(80, 24).feed(raw(code, 1)), [{"type": "search"}])
+            t = EvdevTranslator(80, 24)
+            self.assertEqual(t.feed(raw(code, 1)), [])
+            self.assertEqual(t.feed(raw(code, 0)), [{"type": "search"}])
 
-    def test_release_and_autorepeat_are_nothing(self):
+    def test_a_release_with_no_press_and_autorepeat_are_nothing(self):
         for value in (0, 2):
             self.assertEqual(EvdevTranslator(80, 24).feed(raw(125, value)), [])
+
+    def test_with_another_key_it_is_a_chord_and_not_a_search(self):
+        t = EvdevTranslator(80, 24)
+        self.assertEqual(t.feed(raw(125, 1) + raw(18, 1) + raw(18, 0) + raw(125, 0)),
+                         [{"type": "key", "key": "super-e"}])
 
     def test_it_does_not_disturb_shift_ctrl_or_the_keys_after_it(self):
         t = EvdevTranslator(80, 24)

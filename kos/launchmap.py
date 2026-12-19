@@ -80,6 +80,8 @@ STILL_THE_OS = {
     "snapshot": "reads and rewrites every system tree, which no sandboxed app can do; a restore is a write (administrator keyboard, owner's password)",
     "routine": "runs OS commands one after another, each through its own password; an app can not run commands",
     "backup": "a restore is a guarded write (administrator keyboard); the backup app covers list, add and remove",
+    "movein": "reads a whole disk or phone from another system and writes into the owner's home, which no sandboxed app can do",
+    "shortcuts": "chooses which key presses the OS itself takes before any app sees them",
 }
 
 
