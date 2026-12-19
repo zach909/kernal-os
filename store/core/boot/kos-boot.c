@@ -18,7 +18,10 @@
  * program that was checked; every core file, core folder, the root, the manifest and the interpreter
  * must be owned by root or by the user running kos-boot and writable by nobody else.
  *
- *   kos-boot [--root DIR] [--manifest FILE] [--python PATH] [--check] [--] [ARGS...]
+ *   kos-boot [--root DIR] [--manifest FILE] [--python PATH] [--check] [--no-splash] [--] [ARGS...]
+ *
+ * On a terminal it draws the boot animation (splash.c) while it checks: write-only, and it changes
+ * nothing about what is checked or decided. --check and --no-splash turn it off.
  *
  * Fails closed with ONE message and exit status 1 for every cause (missing or changed file, a file
  * not in the manifest, a link, a bad manifest line), so the refusal does not say which check failed.
@@ -38,9 +41,12 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <stdint.h>
+
+#include "splash.h"
 
 #define MAX_ENTRIES 4096
 #define MAX_REL 255
@@ -159,6 +165,7 @@ static int owner_ok(const struct stat *st)
 
 static void refuse(const char *detail)
 {
+    splash_fail();              /* clear the animation first: the refusal stays one message */
     fputs("kos-boot: refusing to start\n", stderr);
     if (check_mode && detail)
         fprintf(stderr, "kos-boot: check: %s\n", detail);
@@ -379,6 +386,19 @@ static void prove_core(int pyfd, const char *python, const char *root, char **en
         fexecve(pyfd, pargs, envp);
         _exit(127);
     }
+    if (splash_on()) {
+        /* Same wait, polled so the animation can move. Only the drawing changes; the result is
+         * judged exactly as in the blocking wait below. */
+        pid_t got;
+        struct timespec frame = {0, 33 * 1000000L};
+        while ((got = waitpid(pid, &status, WNOHANG)) == 0 || (got < 0 && errno == EINTR)) {
+            splash_prove();
+            nanosleep(&frame, NULL);
+        }
+        if (got != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+            refuse("the core does not pass its own proof on this device");
+        return;
+    }
     if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
         refuse("the core does not pass its own proof on this device");
 }
@@ -398,7 +418,7 @@ int main(int argc, char **argv)
     const char *root = ".", *manifest = NULL, *python = "/usr/bin/python3";
     char manpath[4096], script[MAX_REL + 4096], *envp[MAX_ENV + 1], **args;
     char hex[65];
-    int i, ne = 0, a = 1, pyfd = -1;
+    int i, ne = 0, a = 1, pyfd = -1, splash = 1;
 
     for (; a < argc; a++) {
         if (strcmp(argv[a], "--") == 0) {
@@ -406,6 +426,8 @@ int main(int argc, char **argv)
             break;
         } else if (strcmp(argv[a], "--check") == 0)
             check_mode = 1;
+        else if (strcmp(argv[a], "--no-splash") == 0)
+            splash = 0;
         else if (strcmp(argv[a], "--root") == 0 && a + 1 < argc)
             root = argv[++a];
         else if (strcmp(argv[a], "--manifest") == 0 && a + 1 < argc)
@@ -415,6 +437,8 @@ int main(int argc, char **argv)
         else
             break;
     }
+    if (splash && !check_mode)
+        splash_begin(2);
     if (python[0] != '/')
         refuse("the interpreter path must be absolute");
     rootfd = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -437,6 +461,7 @@ int main(int argc, char **argv)
     pyfd = open(python, O_RDONLY | O_CLOEXEC);
     if (pyfd < 0 || hash_fd(pyfd, hex) != 0 || strcmp(hex, interp_hex) != 0)
         refuse("the interpreter is missing, not owned safely, or not the one the manifest pins");
+    splash_hash(1, nents + 1);
 
     for (i = 0; i < nents; i++) {
         int fd = open_nofollow(ents[i].path, 0);
@@ -445,6 +470,7 @@ int main(int argc, char **argv)
             close(fd);
         if (bad)
             refuse("a core file is missing, is a link, or does not match the manifest");
+        splash_hash(i + 2, nents + 1);
     }
     walk("kos", 0);
     walk("bin", 0);
@@ -468,6 +494,7 @@ int main(int argc, char **argv)
     args = calloc((size_t)(argc - a) + 5, sizeof *args);
     if (!args)
         refuse("out of memory");
+    splash_done();
     args[0] = (char *)python;          /* absolute: Python finds its library from it */
     args[1] = "-I";
     args[2] = "-B";

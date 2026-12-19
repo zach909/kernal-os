@@ -28,6 +28,20 @@ not in the manifest, a link or special file, a bad manifest, an interpreter that
 file, folder, root, manifest or interpreter owned by someone else or writable by group or others. It starts the core as `python -I -B bin/kos ARGS`
 with an allow-listed environment (`PYTHON*`, `LD_*` and the like are dropped). Tests: `tests/test_core_boot.py`.
 
+### Boot animation
+
+On a terminal, `kos-boot` draws the KOS mark while it checks (`store/core/boot/splash.c`, libc only, write-only):
+the mark fills in left to right as each file's hash matches the seal, then a cyan band sweeps it while the proof
+checker runs over the core on the device, and the screen is cleared just before the core starts. A refusal clears
+the animation first, so the output is still only `kos-boot: refusing to start`. It is off with `--check`,
+`--no-splash`, `TERM=dumb`, a console smaller than 40x14, or when stderr is not a terminal, and it turns itself off
+if a write to the console fails. It reads nothing and decides nothing, so it cannot change what boots.
+
+![KOS boot animation](../docs/images/boot-animation.gif)
+
+(In the preview the hash part is slowed down so you can see it; on an SSD it takes a fraction of a second.
+The proof part is shown at real speed.)
+
 ## What is not done (said plainly)
 
 - **The core is still Python.** `kos/` (auth, seals, sandbox launch, protocol, devices, display) is about 21,000

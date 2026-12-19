@@ -7,9 +7,9 @@ OUT ?= build
 
 all: $(OUT)/kos-boot
 
-$(OUT)/kos-boot: kos-boot.c
+$(OUT)/kos-boot: kos-boot.c splash.c splash.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) kos-boot.c -o $@ $(LDFLAGS)
+	$(CC) $(CFLAGS) kos-boot.c splash.c -o $@ $(LDFLAGS)
 
 # Prove the whole OS (kos/coreproof.py), and only if it passes write the manifest for the core and the
 # interpreter (PYTHON=/abs/python3) as they are now. Do this when building the signed pre-boot image;
