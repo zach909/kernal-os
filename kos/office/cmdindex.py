@@ -21,7 +21,7 @@ COMMANDS = (
     ('boot', 'boot the desktop: the taskbar + App Library, made of apps', 'kos boot [-h] [--token TOKEN] [--graphical] [--chars] {desktop}'),
     ('cat', 'view a file, including one inside a zip', 'kos cat [-h] path'),
     ('cell', 'manage parallel kernel cells', 'kos cell [-h] {start,list,stop} ...'),
-    ('chip', 'security chip (TPM) as a second factor next to the password: status | enroll | remove | recover', 'kos chip [-h] [--pcr PCR] [--drop-chip] [{status,enroll,remove,recover}]'),
+    ('chip', 'security chip (TPM) as a second factor next to the password: status | enroll | remove | recover | allow', 'kos chip [-h] [--pcr PCR] [--drop-chip] [--name NAME] [--hours HOURS] [--recovery] [{status,enroll,remove,recover,allow}] [{list,invite,add,remove}] [allow_name]'),
     ('close', "stop an app opened with 'kos open'", 'kos close [-h] [--token TOKEN] id'),
     ('convert', 'convert a Debian .deb package into a .kapp (static programs only)', 'kos convert [-h] -o OUTPUT [--exe EXE] file'),
     ('debian', 'upgrade this Debian machine to KOS in place: check | upgrade | confirm | finish | undo | status', 'kos debian [-h] [--kernel KERNEL] [--sb-key SB_KEY] [--sb-cert SB_CERT] [--dry-run] {check,upgrade,confirm,finish,undo,status}'),
