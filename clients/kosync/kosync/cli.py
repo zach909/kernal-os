@@ -48,8 +48,12 @@ def _show_list(title, rows, limit=20):
 def run_migrate(a) -> int:
     if a.action == "export":
         roots = _pairs(a.root, "--root")
+        if a.auto:
+            found = migrate.auto_roots(P.detect_os())
+            roots = {**found, **roots}           # a --root you give wins over the standard place
+            print("Taking: " + (", ".join(f"{r} ({d})" for r, d in found.items()) or "no standard folders found"))
         if not roots:
-            raise SystemExit("give at least one --root ROLE=FOLDER, e.g. --root documents=~/Documents")
+            raise SystemExit("give at least one --root ROLE=FOLDER, e.g. --root documents=~/Documents, or --auto")
         rep = migrate.export_bundle(roots, a.out, _password(a, confirm=True), include_apps=a.apps)
         print(f"Exported {rep.files} files, {rep.dirs} folders, {rep.bytes} bytes, {rep.apps} apps to {a.out}")
         _show_list("Skipped (not in the bundle)", [f"{p}: {why}" for p, why in rep.skipped])
@@ -96,6 +100,8 @@ def main(argv=None) -> int:
     ms = m.add_subparsers(dest="action", required=True)
     e = ms.add_parser("export")
     e.add_argument("--root", action="append", metavar="ROLE=FOLDER", help="documents, pictures, music, videos, downloads, desktop, config, other")
+    e.add_argument("--auto", action="store_true",
+                   help="take this computer's Desktop, Documents, Downloads, Pictures, Music and Videos (Movies)")
     e.add_argument("--out", required=True)
     e.add_argument("--apps", action="store_true", help="also record the installed apps (a reinstall list)")
     e.add_argument("--password-file")
@@ -124,7 +130,7 @@ def main(argv=None) -> int:
     s.set_defaults(fn=run_sync)
 
     a = ap.parse_args(argv)
-    for attr in ("overwrite", "dry_run", "target_os", "dest"):
+    for attr in ("overwrite", "dry_run", "target_os", "dest", "auto"):
         if not hasattr(a, attr):
             setattr(a, attr, None)
     try:

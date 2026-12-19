@@ -85,6 +85,20 @@ def default_dir(role: str, osname: str, home: Path | None = None, env=None) -> P
     return None
 
 
+STANDARD_ROLES = ("desktop", "documents", "downloads", "pictures", "music", "videos")
+
+
+def auto_roots(osname: str, home: Path | None = None, env=None) -> dict:
+    """``--auto``: the standard folders of this OS that exist (Desktop, Documents, Downloads, Pictures, Music,
+    Videos/Movies), as role -> folder. Never app settings (say ``--root config=...`` for those), never a link."""
+    out = {}
+    for role in STANDARD_ROLES:
+        d = default_dir(role, osname, home, env)
+        if d is not None and d.is_dir() and not d.is_symlink():
+            out[role] = d
+    return out
+
+
 # ---- export ---------------------------------------------------------------------------------------------
 
 def _scan(role: str, root: Path, report: ExportReport) -> list[dict]:

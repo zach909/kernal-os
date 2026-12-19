@@ -147,6 +147,10 @@ ACTIONS: dict[str, str] = {
     "sync.apply": "change files here to match a linked device",
     "migrate.export": "pack everything you have into a migration bundle",
     "migrate.import": "unpack a migration bundle onto this computer",
+    # moving in from another system (kos/movein.py, kos/shortcuts.py)
+    "movein.look": "look at the folders on a disk or phone from another system",
+    "movein.copy": "copy your folders from another system into your home",
+    "shortcuts.profile": "choose which keyboard shortcuts the desktop answers",
     "agent.run": "run a local AI agent",
     "agent.tool": "let a local AI agent use a tool",
     "ai.audit": "read what the AI assistant did and why",
