@@ -30,7 +30,8 @@ Writing a file is an administrator action. ``kos write`` needs:
 * afterwards - ``file.write`` *requires* it, see ``requires.py`` - the file
   is **security scanned** (``kos/scan.py``; flagged means quarantined) and the
   disk is **optimized** (``kos/optimize.py``), in that order, under the same
-  password. Whatever is not done stays owed on a ledger and blocks the next
+  password. A command that does several writes (``skills --out``, ``backup
+  restore``) asks once for all of them, inside ``Authority.once()``. Whatever is not done stays owed on a ledger and blocks the next
   write until ``kos settle``.
 
 Honest limits
