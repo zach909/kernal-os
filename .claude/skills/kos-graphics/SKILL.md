@@ -25,7 +25,8 @@ app --screen/frame--> protocol.py (validated) --> surface --> backend --> screen
 
 | Piece | File |
 |---|---|
-| Framebuffer, pointer, overlay (`Modal`), backends | `kos/display.py` |
+| Framebuffer, overlay (`Modal`), backends | `kos/display.py` |
+| Pointer mark, arrow, colour, speed bend (OS-drawn, before the status bar and overlay) | `kos/pointer.py` |
 | Text page surface (`run NAME`) | `kos/tui.py` |
 | Raw command stream, no drawing (`run cmd NAME`) | `kos/cmdsurface.py` |
 | Built-in bitmap font | `kos/font.py` |

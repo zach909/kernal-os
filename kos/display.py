@@ -25,7 +25,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import font
+from . import font, pointer
 
 
 def _now_ms() -> int:
@@ -137,21 +137,6 @@ class Framebuffer:
         w = min(self.width, x + w) - max(0, x)
         h = min(self.height, y + h) - max(0, y)
         return w * h if w > 0 and h > 0 else 0
-
-
-_CURSOR = [
-    "X..........", "XX.........", "X#X........", "X##X.......", "X###X......",
-    "X####X.....", "X#####X....", "X######X...", "X#######X..", "X####XXXXX.",
-    "X##X##X....", "X#X.X##X...", "XX..X##X...", "X....X##X..", ".....XXX...",
-]
-
-
-def draw_cursor(fb: Framebuffer, x: int, y: int, scale: int = 1) -> None:
-    black, white = parse_color("#000000"), parse_color("#ffffff")
-    for dy, row in enumerate(_CURSOR):
-        for dx, c in enumerate(row):
-            if c != ".":
-                fb.rect(x + dx * scale, y + dy * scale, scale, scale, black if c == "X" else white)
 
 
 @dataclass
@@ -327,6 +312,7 @@ class GraphicalSurface:
     FRAME_BUDGET = 30          # whole milliseconds of drawing per render() before small ops are dropped
     BIG_FRACTION = 16          # "big" = covers >= 1/16 of the screen
     MAX_QUEUED_FRAMES = 64     # memory bound: past this, queued frames are applied at once
+    REDRAW_MS = 16             # how soon to be drawn again while ``deferred``
 
     def __init__(self, backend, status_in_frame: bool = False, *,
                  budget: Optional[int] = None, clock=_now_ms):
@@ -340,6 +326,10 @@ class GraphicalSurface:
         self.scene = Framebuffer(self.width, self.height)
         self.scene.clear(parse_color("#000000"))
         self.pointer: Optional[tuple[int, int]] = None
+        self.motion = pointer.Motion(self.width, self.scale)
+        self.shape = pointer.shape_for(self.width, self.height)
+        self.lens = pointer.lens_radius(self.width, self.height, self.scale)
+        self.deferred = False      # True while the bend around the pointer still has to settle
         self.modal: Optional[Modal] = None
         self.status = ""
         self.status_in_frame = status_in_frame
@@ -368,6 +358,7 @@ class GraphicalSurface:
 
     def set_pointer(self, x: int, y: int) -> None:
         self.pointer = (max(0, min(self.width - 1, x)), max(0, min(self.height - 1, y)))
+        self.motion.move(*self.pointer, self.clock())
 
     def set_modal(self, modal: Optional[Modal]) -> None:
         self.modal = modal
@@ -379,12 +370,19 @@ class GraphicalSurface:
     def render(self) -> None:
         self._drain(self.budget)   # app pixels first; the pointer and overlay are drawn after
         out = self.scene.copy()
+        pointing = self.pointer is not None and not self.modal
+        level = self.motion.step(self.clock()) if pointing else 0
+        self.deferred = level > 0
+        # The bend comes before the status bar and the overlay: it only ever moves the app's pixels, so it
+        # can neither distort what the OS says nor carry app pixels over it.
+        if level:
+            pointer.draw_lens(out, *self.pointer, self.lens, level)
         if self.status_in_frame and self.status:
             h = font.LINE_HEIGHT * self.scale + 2
             out.rect(0, self.height - h, self.width, h, parse_color("#333333"))
             out.text(2, self.height - h + 1, self.status, parse_color("#ffffff"), self.scale)
-        if self.pointer and not self.modal:
-            draw_cursor(out, *self.pointer, scale=self.scale)
+        if pointing:
+            pointer.draw_mark(out, *self.pointer, self.shape, self.scale, self.motion.heading)
         if getattr(self.backend, "text_overlay", False):
             self.backend.show(out, self.modal)
             return
