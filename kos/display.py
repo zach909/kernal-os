@@ -6,6 +6,9 @@ then composites things only the OS may draw on top: the mouse pointer and the
 last and withholds input from the app while it is up, an app cannot fake or
 cover a password prompt.
 
+Where ``kos-core`` is built, all of that drawing is done by it (kos/coredraw.py, store/core/native/draw.s) and
+``Scene`` here is the fallback. The two must give the same pixels: a change to one is a change to both.
+
 Backends:
 * ``FbdevBackend``    - real hardware, writes to /dev/fb0 (KOS on a real VT).
 * ``TerminalBackend`` - any truecolor terminal, two pixels per character cell
@@ -25,7 +28,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import font
+from . import font, pointer
+from . import coredraw, font
 
 
 def _now_ms() -> int:
@@ -48,8 +52,13 @@ class Framebuffer:
         self.buf = bytearray(width * height * self.BPP)
 
     def copy(self) -> "Framebuffer":
-        fb = Framebuffer.__new__(Framebuffer)
-        fb.width, fb.height, fb.buf = self.width, self.height, bytearray(self.buf)
+        return Framebuffer.over(self.width, self.height, bytearray(self.buf))
+
+    @classmethod
+    def over(cls, width: int, height: int, buf) -> "Framebuffer":
+        """A picture whose pixels are already in ``buf``."""
+        fb = cls.__new__(cls)
+        fb.width, fb.height, fb.buf = width, height, buf
         return fb
 
     def pixel(self, x: int, y: int) -> tuple[int, int, int]:
@@ -154,6 +163,36 @@ def draw_cursor(fb: Framebuffer, x: int, y: int, scale: int = 1) -> None:
                 fb.rect(x + dx * scale, y + dy * scale, scale, scale, black if c == "X" else white)
 
 
+class Scene(Framebuffer):
+    """What the app has drawn, and the finished picture made from it. kos/coredraw.py Painter does the same."""
+
+    def draw(self, ops: list[list], smallest: int = 0) -> int:
+        """Draw on the scene. Leaves out ops that cover fewer than ``smallest`` pixels; says how many."""
+        dropped = 0
+        for op in ops:
+            if smallest and self.op_area(op) < smallest:
+                dropped += 1
+            else:
+                self.apply_op(op)
+        return dropped
+
+    def output(self, scale: int, status: str, pointer: Optional[tuple[int, int]], box: Optional[list[str]]) -> bytearray:
+        """The scene, then the status line, the pointer and last the password box (its lines, or None)."""
+        out = self.copy()
+        if status:
+            h = font.LINE_HEIGHT * scale + 2
+            out.rect(0, self.height - h, self.width, h, parse_color("#333333"))
+            out.text(2, self.height - h + 1, status, parse_color("#ffffff"), scale)
+        if box:
+            draw_modal(out, box, scale)
+        elif pointer:
+            draw_cursor(out, *pointer, scale=scale)
+        return out.buf
+
+    def close(self) -> None:
+        pass
+
+
 @dataclass
 class Modal:
     """The trusted overlay. Only the OS creates these."""
@@ -162,8 +201,7 @@ class Modal:
     secret_len: Optional[int] = None  # password being typed (never shown)
 
 
-def draw_modal(fb: Framebuffer, modal: Modal, scale: int = 1) -> None:
-    lines = modal_lines(modal)
+def draw_modal(fb: Framebuffer, lines: list[str], scale: int = 1) -> None:
     w = min(fb.width - 4, max(font.text_width(l, scale) for l in lines) + 16 * scale)
     h = min(fb.height - 4, len(lines) * font.LINE_HEIGHT * scale + 12 * scale)
     x, y = (fb.width - w) // 2, (fb.height - h) // 2
@@ -319,14 +357,16 @@ class GraphicalSurface:
 
     # Frames are kept, not replaced. Each one is queued in the order it arrived and drawn
     # onto the scene that is already on screen, so the picture is "the last frame, changed".
-    # Drawing is slow (pure Python), so each render() has a time budget. When the budget
+    # Drawing takes time, so each render() has a time budget. When the budget
     # runs out, the rest of the queue is still applied, but only its big changes: an op
     # whose clipped bounding box covers at least 1/BIG_FRACTION of the screen (a clear
     # always does). Small ops past the deadline are dropped, not retried; the next full
     # redraw from the app repairs whatever they would have changed.
     FRAME_BUDGET = 30          # whole milliseconds of drawing per render() before small ops are dropped
     BIG_FRACTION = 16          # "big" = covers >= 1/16 of the screen
+    BATCH = 64                 # ops drawn between two looks at the clock
     MAX_QUEUED_FRAMES = 64     # memory bound: past this, queued frames are applied at once
+    REDRAW_MS = 16             # how soon to be drawn again while ``deferred``
 
     def __init__(self, backend, status_in_frame: bool = False, *,
                  budget: Optional[int] = None, clock=_now_ms):
@@ -337,9 +377,13 @@ class GraphicalSurface:
         self.dropped_ops = 0   # small changes ditched for lack of time (for tests / the audit view)
         self.scale = max(1, backend.width // 640)
         self.width, self.height = backend.width, backend.height
-        self.scene = Framebuffer(self.width, self.height)
+        self.scene = (coredraw.Painter if coredraw.available() else Scene)(self.width, self.height)
         self.scene.clear(parse_color("#000000"))
         self.pointer: Optional[tuple[int, int]] = None
+        self.motion = pointer.Motion(self.width, self.scale)
+        self.shape = pointer.shape_for(self.width, self.height)
+        self.lens = pointer.lens_radius(self.width, self.height, self.scale)
+        self.deferred = False      # True while the bend around the pointer still has to settle
         self.modal: Optional[Modal] = None
         self.status = ""
         self.status_in_frame = status_in_frame
@@ -358,16 +402,15 @@ class GraphicalSurface:
     def _drain(self, budget: int) -> None:
         deadline = self.clock() + budget
         big = max(1, self.width * self.height // self.BIG_FRACTION)
-        scene = self.scene
         while self.queue:
-            for op in self.queue.popleft():
-                if self.clock() > deadline and scene.op_area(op) < big:
-                    self.dropped_ops += 1
-                    continue
-                scene.apply_op(op)
+            ops = self.queue.popleft()
+            for i in range(0, len(ops), self.BATCH):
+                late = self.clock() > deadline
+                self.dropped_ops += self.scene.draw(ops[i:i + self.BATCH], big if late else 0)
 
     def set_pointer(self, x: int, y: int) -> None:
         self.pointer = (max(0, min(self.width - 1, x)), max(0, min(self.height - 1, y)))
+        self.motion.move(*self.pointer, self.clock())
 
     def set_modal(self, modal: Optional[Modal]) -> None:
         self.modal = modal
@@ -379,18 +422,29 @@ class GraphicalSurface:
     def render(self) -> None:
         self._drain(self.budget)   # app pixels first; the pointer and overlay are drawn after
         out = self.scene.copy()
+        pointing = self.pointer is not None and not self.modal
+        level = self.motion.step(self.clock()) if pointing else 0
+        self.deferred = level > 0
+        # The bend comes before the status bar and the overlay: it only ever moves the app's pixels, so it
+        # can neither distort what the OS says nor carry app pixels over it.
+        if level:
+            pointer.draw_lens(out, *self.pointer, self.lens, level)
         if self.status_in_frame and self.status:
             h = font.LINE_HEIGHT * self.scale + 2
             out.rect(0, self.height - h, self.width, h, parse_color("#333333"))
             out.text(2, self.height - h + 1, self.status, parse_color("#ffffff"), self.scale)
-        if self.pointer and not self.modal:
-            draw_cursor(out, *self.pointer, scale=self.scale)
+        if pointing:
+            pointer.draw_mark(out, *self.pointer, self.shape, self.scale, self.motion.heading)
         if getattr(self.backend, "text_overlay", False):
+        on_text = getattr(self.backend, "text_overlay", False)      # that backend draws the password box itself
+        out = Framebuffer.over(self.width, self.height, self.scene.output(
+            self.scale, self.status if self.status_in_frame else "", None if self.modal else self.pointer,
+            modal_lines(self.modal) if self.modal and not on_text else None))
+        if on_text:
             self.backend.show(out, self.modal)
-            return
-        if self.modal:
-            draw_modal(out, self.modal, self.scale)
-        self.backend.show(out)
+        else:
+            self.backend.show(out)
 
     def close(self) -> None:
+        self.scene.close()
         self.backend.close()

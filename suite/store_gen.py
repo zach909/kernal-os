@@ -1353,8 +1353,8 @@ TIP_LESSONS = [
      "The browser tells you so on every page. A website installed as an app is blocked like any other app until a "
      "firewall rule allows its host."),
     ("Fractions or decimals, whichever is accurate",
-     "KOS writes a number the way that is exact: 3.5 or 7/2, but 1/3 and never 0.333. Apps may use whole numbers "
-     "only, and the command protocol refuses any number with a point or an exponent."),
+     "KOS writes a number the way that is exact: 3.5 or 7/2, but 1/3 and never 0.333. Apps may use decimals "
+     "inside; what they send to the OS is whole numbers."),
     ("An app must carry a proof",
      "Every app ships a proof.json that KOS recomputes from the app's own bytes when it is installed and every time it "
      "is launched. No proof, or a single changed byte, and it does not run. It is a rule check plus a compile, not a "

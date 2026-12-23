@@ -33,17 +33,21 @@ import hashlib
 import hmac
 import json
 import os
+import stat
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from .paths import Paths, atomic_write, hand_over
+from . import corecheck
 from .paths import Paths, atomic_write
 from .secret import SecretBytes
 
 # Every action the system knows about. Anything not listed here is refused.
 ACTIONS: dict[str, str] = {
     "session.login": "log in",
+    "admin.session": "start an admin session (no password for everyday work until it ends)",
     "auth.change": "change password",
     "app.install": "install app",
     "app.pack": "pack an app folder into a .kapp",
@@ -159,6 +163,8 @@ ACTIONS: dict[str, str] = {
     "movein.copy": "copy your folders from another system into your home",
     "shortcuts.profile": "choose which keyboard shortcuts the desktop answers",
     "keyboard.change": "change your keyboard layout, key repeat and Caps Lock",
+    "shortcuts.read": "see your keyboard shortcuts",
+    "shortcuts.change": "change a keyboard shortcut",
     "agent.run": "run a local AI agent",
     "agent.tool": "let a local AI agent use a tool",
     "ai.audit": "read what the AI assistant did and why",
@@ -232,13 +238,21 @@ class KdfParams:
 
 def derive_master(password: bytes, params: KdfParams, chip_secret: Optional[bytes] = None) -> SecretBytes:
     """scrypt(password); with a security chip enrolled, mixed with the chip's secret (kos/chip.py)."""
-    maxmem = 256 * params.r * params.n * max(1, params.p) + (1 << 24)
-    key = hashlib.scrypt(password, salt=params.salt, n=params.n, r=params.r,
-                         p=params.p, maxmem=maxmem, dklen=32)
-    if chip_secret is not None:
-        from .chip import mix
-        key = mix(chip_secret, key)
-    return SecretBytes(key)
+    return _check(password, params, chip_secret, None)
+
+
+def _check(password: bytes, params: KdfParams, chip_secret: Optional[bytes],
+           verifier: Optional[bytes]) -> Optional[SecretBytes]:
+    """Ask the compiled core (kos/corecheck.py): the master key, or None if ``verifier`` says no."""
+    try:
+        key = corecheck.master_key(password, params.salt, params.n, params.r, params.p, chip_secret, verifier)
+    except corecheck.CheckError as e:
+        raise AuthError(str(e)) from None
+    if key is None:
+        return None
+    master = SecretBytes(key)
+    key[:] = bytes(len(key))
+    return master
 
 
 def subkey(master: SecretBytes, label: str) -> bytes:
@@ -332,11 +346,7 @@ class PasswordStore:
         if isinstance(doc.get("chip"), dict):
             from .chip import unseal_for
             chip_secret = unseal_for(doc["chip"])       # ChipError (an AuthError) if the chip says no
-        master = derive_master(password, params, chip_secret)
-        if hmac.compare_digest(subkey(master, "verifier"), expected):
-            return master
-        master.wipe()
-        return None
+        return _check(password, params, chip_secret, expected)
 
     def throttle_base(self) -> float:
         return float(self._load().get("throttle_base", 1.0))
@@ -397,6 +407,9 @@ AUDIT_KEY_LABEL = "audit-chain"
 _TAIL_CHUNK = 64 << 10
 _LOCK_WAIT = 5.0
 _FACTS = ("t", "action", "target", "outcome")
+# Outcomes written while the key was in hand: each must carry its anchor. "granted-session" ran inside an admin
+# session (kos/elevate.py) with no question; "granted-yes" after a yes in the OS's own prompt.
+ANCHORED = ("granted", "granted-admin", "granted-once", "granted-once-admin", "granted-session", "granted-yes")
 
 
 def _link(prev: str, entry: dict) -> str:
@@ -453,8 +466,14 @@ class AuditLog:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         deadline = time.monotonic() + _LOCK_WAIT
         while True:
-            fd = os.open(self.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o600)
+            # O_NOFOLLOW: root writes this log too, in a folder the owner can change, so a link planted there must
+            # not make root append to some other file. A log root made is handed to the owner (paths.hand_over).
+            fd = os.open(self.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
             try:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+                    raise OSError("the audit log is not a plain file of its own")
+                hand_over(fd, self.file.parent)
                 while True:
                     try:
                         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -597,7 +616,7 @@ class AuditLog:
             prev = h
             rep.chained += 1
             m = e.get("m")
-            if e["outcome"] in ("granted", "granted-admin", "granted-once", "granted-once-admin") and m is None:
+            if e["outcome"] in ANCHORED and m is None:
                 return fail(n, "a grant is missing its password anchor (removed or rewritten)")
             if m is not None:
                 rep.anchored += 1
@@ -660,8 +679,15 @@ class Grant:
 class Authority:
     MAX_ATTEMPTS = 3
 
-    def __init__(self, paths: Paths, prompter, throttle: Optional[Throttle] = None):
+    def __init__(self, paths: Paths, prompter, throttle: Optional[Throttle] = None, elevation=None):
         self.paths = paths
+        # The terminal's admin session (kos/elevate.py), only where the caller says so: an Authority made
+        # without it always asks for the password. ``asking_app`` is set by a session that serves an app, and
+        # then nothing is ever granted without at least a yes from the owner.
+        self.elevation = elevation
+        self.asking_app = ""
+        self._allowed: set[tuple] = set()
+        self._refusals: dict[tuple, int] = {}
         self.store = PasswordStore(paths)
         self.prompter = prompter
         self.audit = AuditLog(paths)
@@ -707,6 +733,36 @@ class Authority:
                           key=subkey(master, AUDIT_KEY_LABEL))
         return Grant(action, target, master, via_admin=self._once_admin)
 
+    def _elevated(self, action: str, target: str, asked: str, confirmed: bool) -> Optional[Grant]:
+        """A grant from the terminal's admin session, or None: then the password is asked as always."""
+        if self.elevation is None:
+            return None
+        from . import elevate
+        app = self.asking_app
+        kind = elevate.decide(action, bool(app))
+        if kind == elevate.NEEDS_PASSWORD:
+            return None
+        status = self.elevation.status()
+        if status is None:
+            return None
+        yes = confirmed
+        if kind == elevate.ASKED and not yes:
+            who, what = (status["id"], app), (status["id"], app, action, target)
+            yes = what in self._allowed
+            if not yes:
+                if app and self._refusals.get(who, 0) >= elevate.MAX_REFUSALS:
+                    self.audit.record(action, target, "refused")
+                    raise AuthorizationDenied(f"refused: you said no to {app} {elevate.MAX_REFUSALS} times")
+                approve = getattr(self.prompter, "approve", self.prompter.confirm)
+                if not approve(f"Allow {app} to {asked}?" if app else f"Allow: {asked}?"):
+                    self._refusals[who] = self._refusals.get(who, 0) + 1
+                    self.audit.record(action, target, "cancelled")
+                    raise AuthorizationDenied("cancelled")
+                yes = True
+                if app and action in elevate.LOOK:
+                    self._allowed.add(what)
+        return self.elevation.grant(action, target, app, yes)
+
     @property
     def throttle(self) -> Throttle:
         if self._throttle is None:
@@ -719,9 +775,11 @@ class Authority:
     OWNER_ONLY = frozenset({"admin.remove", "auth.change", "snapshot.restore",
                             "chip.allow.invite", "chip.allow.remove"})
 
-    def authorize(self, action: str, target: str = "", *, shown: str = "") -> Grant:
+    def authorize(self, action: str, target: str = "", *, shown: str = "",
+                  confirmed: bool = False) -> Grant:
         """``shown`` is extra text for the prompt ONLY (for example which credential): it is never written to
-        the audit log and never put in an error."""
+        the audit log and never put in an error. ``confirmed``: the OS itself has just asked the owner exactly
+        this in its own prompt and got a yes, so an admin session need not ask it a second time."""
         if action not in ACTIONS:
             raise AuthorizationDenied(f"unknown action {action!r}")
         if not self.store.exists():
@@ -731,6 +789,9 @@ class Authority:
             return reused
         label = ACTIONS[action] + (f" '{target}'" if target else "")
         asked = label + (f" - {shown}" if shown else "")
+        elevated = self._elevated(action, target, asked, confirmed)
+        if elevated is not None:
+            return elevated
         for _ in range(self.MAX_ATTEMPTS):
             self.throttle.wait(self.prompter.info)
             password = self.prompter.password(f"Password to {asked}: ")

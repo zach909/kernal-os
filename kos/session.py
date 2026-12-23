@@ -23,6 +23,7 @@ cannot draw over the prompt.
 
 from __future__ import annotations
 
+import errno
 import os
 import select
 import signal
@@ -54,7 +55,7 @@ class SessionPrompter:
             if self.s.surface_dirty:
                 self.s.render()
             if not self.s.pending:
-                self.s.pull_input(0.5, include_app=False)
+                self.s.pull_input(500, include_app=False)
             while self.s.pending:
                 yield self.s.pending.popleft()
 
@@ -68,6 +69,34 @@ class SessionPrompter:
                     self.s.stop_requested = True
                     return False
                 if ev["type"] == "key" and ev["key"].lower() in ("y", "n", "escape", "enter"):
+                    return ev["key"].lower() == "y"
+        finally:
+            self.s.show_modal(None)
+        return False
+
+    QUIET_NS = 1_000_000_000
+
+    def approve(self, question: str) -> bool:
+        """A yes that stands in for the password (kos/elevate.py). The app chooses when it asks, so it could ask
+        just as you are about to press Y for something else. Only a key pressed after one second with no key at
+        all counts, and only Y, N or Esc."""
+        early = [ev for ev in self.s.pending if ev["type"] == "interrupt"]      # Ctrl-C is never dropped
+        self.s.pending.clear()
+        self.s.pending.extend(early)
+        self.s.show_modal(Modal(question, ["Press Y to allow, N to refuse."]))
+        last = time.monotonic_ns()
+        try:
+            for ev in self._read_keys():
+                if ev["type"] == "interrupt":
+                    if self.s.detach_on_interrupt:
+                        self.s.detached = True
+                    self.s.stop_requested = True
+                    return False
+                if ev["type"] != "key":
+                    continue
+                now = time.monotonic_ns()
+                quiet, last = now - last >= self.QUIET_NS, now
+                if quiet and ev["key"].lower() in ("y", "n", "escape"):
                     return ev["key"].lower() == "y"
         finally:
             self.s.show_modal(None)
@@ -133,6 +162,7 @@ class Session:
         preboot = tuple(d for d in preboot if d in self.device_names)
         self.extensions = extensions       # {"items": [...], "skipped": [...]} - see extensions.py
         self.channel = channel
+        channel.mode = mode             # so kos-core checks drawings for the surface this session has
         self.proc = proc
         self.surface = surface
         self.devices = devices
@@ -163,6 +193,8 @@ class Session:
         self.prompter = prompter or SessionPrompter(self)
         # Every password asked during the session goes through the trusted overlay.
         self.authority.prompter = self.prompter
+        # From here on it is this app that asks: an admin session answers it with a yes/no question at best.
+        self.authority.asking_app = name
         # The security system of each layer (guard.py): graphics, text, input, commands, kernel, hardware.
         pid = app_pid if app_pid is not None else (proc.pid if proc is not None else None)
         self.guard = guard or Guard(name, audit=getattr(authority, "audit", None), pid=pid,
@@ -206,7 +238,7 @@ class Session:
             self.flash(f"{dev} not booted")
             return
         try:
-            with self.authority.authorize(f"device.{dev}", self.name):
+            with self.authority.authorize(f"device.{dev}", self.name, confirmed=True):
                 how = getattr(self.devices, f"boot_{dev}")()
         except AuthorizationDenied:
             self.flash(f"{dev}: not authorized")
@@ -323,7 +355,7 @@ class Session:
                 reply["spaces"] = self.vault.visible_spaces()
             else:
                 store = msg.get("store")
-                v = self.vault.vault(msg.get("space"), msg["op"], store)
+                v = self.vault.vault(msg.get("space"), msg["op"], store, msg.get("command"))
                 if store:       # cookies and passwords are sensitive: every use is logged (never the value)
                     self._log(f"{store}: {msg['op']} {msg.get('key', '')}".rstrip())
                 if msg["op"] == "put":
@@ -429,12 +461,16 @@ class Session:
             self.log.write(text + "\n")
             self.log.flush()
 
-    def pull_input(self, timeout: float, include_app: bool) -> None:
+    def pull_input(self, timeout_ms: int, include_app: bool) -> None:
         fds = list(self.devices.fds())
         if include_app and not self.channel.closed:
             fds.append(self.channel.fileno())
-        r, _, _ = select.select(fds, [], [], timeout)
-        for fd in r:
+        poller = select.poll()
+        for fd in fds:
+            poller.register(fd, select.POLLIN)
+        for fd, what in poller.poll(timeout_ms):
+            if what & select.POLLNVAL:
+                raise OSError(errno.EBADF, "an input device or the app's channel was closed under us")
             if include_app and fd == self.channel.fileno():
                 self.handle_app()
             else:
@@ -462,7 +498,9 @@ class Session:
                 if self.boot_queue and ready_for_boot:
                     self.boot_next_device()
                     continue
-                self.pull_input(0.25, include_app=True)
+                # normally a quarter second; sooner while the picture around the pointer is still settling
+                self.pull_input(getattr(self.surface, "REDRAW_MS", 250) if self.surface_dirty else 250,
+                                include_app=True)
                 # An interrupt that arrives before boot prompts have even started
                 # must still stop us; once boot_queue is empty the drain below finds
                 # it in order via route(), so this only needs to fire here.

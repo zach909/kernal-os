@@ -34,6 +34,7 @@ KEYBOARD_LAYOUTS = ("us", "us-intl", "uk", "german", "french", "spanish", "latin
                     "swedish", "dvorak", "colemak")                      # = keylayout.LAYOUTS (a test checks)
 KEYBOARD_REPEATS = ("off", "slow", "normal", "fast")                       # = keylayout.REPEATS
 KEYBOARD_CAPS = ("lock", "ctrl", "escape", "off")                          # = keylayout.CAPS
+SHORTCUT_PROFILES = ("kos", "windows", "debian", "macos", "chromeos", "android", "ios")   # = shortcuts.PROFILES (a test checks)
 _NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩]")
 
@@ -273,6 +274,13 @@ SPECS: dict[str, Spec] = _specs(
                              "repeat": one_of(*KEYBOARD_REPEATS, required=True),
                              "caps": one_of(*KEYBOARD_CAPS, required=True)},
          "change the keyboard's layout, repeat speed and what Caps Lock does"),
+    # keyboard shortcuts (kos/shortcuts.py): only the Shortcuts app asks for this group
+    Spec("shortcuts.view", {}, "every shortcut profile, the owner's own keys, and which apps a key could open"),
+    Spec("shortcuts.use", {"profile": one_of(*SHORTCUT_PROFILES, required=True)}, "choose the shortcut profile"),
+    Spec("shortcuts.set", {"key": text(60), "does": text(40)},
+         "make one key do one of the desktop's moves, open an installed app (open:APP), or nothing (off)"),
+    Spec("shortcuts.clear", {"key": text(60, required=False, default="")},
+         "put one key, or every key, back to what the profile says"),
     Spec("code.run", {"code": text(20_000), "lang": name(default="python", required=False)},
          "run one line of code as a sandboxed one-shot app"),
 )

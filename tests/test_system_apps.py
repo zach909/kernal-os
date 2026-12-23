@@ -627,6 +627,11 @@ class TestARealInstalledOsApp(Os):
         self.assertTrue(seen["modal"])
         self.assertIn("blocked unless a rule", seen["text"])
 
+    def test_shortcuts_lists_the_keys_the_desktop_takes(self):
+        seen = self.run_installed("shortcuts", "r", "Alt + Tab")
+        self.assertIn("keyboard shortcuts", seen["modal"])
+        self.assertIn("Ctrl + Alt + T", seen["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

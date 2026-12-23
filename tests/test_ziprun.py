@@ -120,9 +120,8 @@ class TestInspection(unittest.TestCase):
         files["agent.py"] = CODE.replace("'hi'", "'hacked'").encode()
         self.refused(make_zip(files), "does not match")
 
-    def test_code_with_a_decimal_does_not_run(self):
-        self.refused(good(**{"agent.py": CODE + "x = 1.5\n"}), "decimal")
-        self.refused(good(**{"agent.py": CODE + "y = 3 / 2\n"}), "'/'")
+    def test_code_with_a_decimal_may_run(self):
+        self.assertEqual(ziprun.prepare(good(**{"agent.py": CODE + "x = 1.5\ny = 3 / 2\n"})).name, "hello-agent")
 
     def test_code_that_does_not_compile_does_not_run(self):
         self.refused(good(**{"agent.py": "def main(:\n"}), "compile")
@@ -208,7 +207,7 @@ class TestRunning(Base):
 
     def test_a_bad_zip_is_refused_before_the_owner_is_asked_anything(self):
         launcher = Launcher()
-        for bad in (good(**{"agent.py": CODE + "x = 1.5\n"}), b"junk", make_zip({"a.txt": "x"})):
+        for bad in (good(**{"agent.py": CODE + "exec('1')\n"}), b"junk", make_zip({"a.txt": "x"})):
             with self.assertRaises(ziprun.ZipRunError):
                 self.run_zip(bad, launcher)                       # no answers: a prompt would raise AssertionError
         self.assertEqual(launcher.launched, [])
@@ -307,7 +306,7 @@ class TestTheService(Base):
         self.assertEqual(r["data"]["name"], "hello-agent")
 
     def test_a_refused_zip_is_a_reason_not_a_crash_and_no_password_is_asked(self):
-        for data in (good(**{"agent.py": CODE + "x = 1.5\n"}), b"nope"):
+        for data in (good(**{"agent.py": CODE + "exec('1')\n"}), b"nope"):
             r = self.call(self.host("zip"), "zip.run", {"path": self.write(data)})
             self.assertFalse(r["ok"])
             self.assertNotIn("internal error", r["detail"])

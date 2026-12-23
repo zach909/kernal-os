@@ -36,8 +36,12 @@ class AppStorage:
     """Everything one running app may touch on disk through the OS. Built by the
     OS from the verified manifest - the app cannot widen it."""
 
-    def __init__(self, paths: Paths, app: str, manifest_permissions):
+    def __init__(self, paths: Paths, app: str, manifest_permissions, policy=None):
+        """``policy``: the app's verified per-command permissions (kos/capability.Policy), or None for
+        an app that ships no permissions.json. With one, every shared-folder read and write must also
+        name a command the policy lists for that folder, at a level the rule allows."""
         self.paths, self.app = paths, app
+        self.policy = policy
         perms = tuple(manifest_permissions)
         self.has_private = "storage" in perms
         self.stores = {x for x in ("cookies", "passwords") if x in perms}
@@ -48,7 +52,8 @@ class AppStorage:
     def usable(self) -> bool:
         return self.has_private or bool(self.owns or self.uses or self.stores)
 
-    def vault(self, space: Optional[str], op: str, store: Optional[str] = None) -> Vault:
+    def vault(self, space: Optional[str], op: str, store: Optional[str] = None,
+              command: Optional[str] = None) -> Vault:
         if store is not None:
             # Its own permission, its own folder: 'storage' never reaches it, and it never reaches 'storage'.
             if store not in ("cookies", "passwords") or space is not None:
@@ -60,13 +65,15 @@ class AppStorage:
             if not self.has_private:
                 raise StorageError("this app does not have the 'storage' permission")
             return Vault(self.paths, self.app)
-        if not SPACE_RE.match(space):
+        if not SPACE_RE.fullmatch(space):
             raise StorageError("bad space name")
         res, need = f"space:{space}", NEED[op]
         if space in self.owns:
             owner = self.perms.owner_of(res)
             if owner is None:
                 self.perms.grant(self.app, res, "own")          # the owner creates the space and its permission
+                if self.policy is not None:                     # ... at the owner's own level
+                    self.perms.set_data_level(self.app, res, self.policy.level)
             elif owner != self.app:
                 raise StorageError(f"space '{space}' is owned by {owner}")
         elif space in self.uses:
@@ -75,6 +82,14 @@ class AppStorage:
                                    f"(owner of this device: kos grant {self.app} {res} --level {need})")
         else:
             raise StorageError(f"the manifest does not declare owns:{space} or uses:{space}")
+        if self.policy is not None:
+            from . import capability
+            level = self.perms.data_level(res)
+            if command is None:
+                raise StorageError(f"this app's permissions are per command: say which command uses space '{space}'")
+            if not capability.allowed(self.policy, command, "space", space, need, level):
+                raise StorageError(f"command '{command}' may not {need} space '{space}' (level {level}; "
+                                   f"this app is level {self.policy.level})")
         return Vault(self.paths, directory=self.paths.state.joinpath("spaces", space))
 
     def visible_spaces(self) -> list:

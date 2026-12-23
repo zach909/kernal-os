@@ -31,6 +31,20 @@ from typing import Iterator, Optional
 from .ui import Frame, div, img, render, text      # GPUI-style elements: div() / text() -> Canvas.paint
 
 
+def _whole(value, where: str = "message") -> None:
+    """Apps may work in decimals; the command protocol carries whole numbers only, and the OS ends a session
+    that sends anything else. Say which value it was, here, while the app can still see it."""
+    if type(value).__name__ == "float":        # by name: OS code may not use the type (kos/coreproof.py)
+        raise TypeError(f"{where} is {value!r}: numbers sent to the OS are whole. Use int() or round() on it, "
+                        "or send it as text")
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _whole(v, f"{where}.{k}")
+    elif isinstance(value, (list, tuple)):
+        for i, v in enumerate(value):
+            _whole(v, f"{where}[{i}]")
+
+
 class Canvas:
     """Collects draw ops for one graphical frame."""
 
@@ -159,6 +173,8 @@ class App:
         self._page_size = (80, 24)      # the drawing area in cells
 
     def send(self, obj: dict) -> None:
+        """Send one message to the OS. TypeError if a number in it is not whole."""
+        _whole(obj, str(obj.get("cmd", "message")))
         self._sock.sendall(json.dumps(obj, separators=(",", ":")).encode() + b"\n")
 
     def _read_event(self) -> Optional[dict]:
@@ -204,6 +220,22 @@ class App:
     # --- durable storage (needs the 'storage' permission) -----------------
     # Blocking round trips: the OS answers a vault command straight away and
     # never prompts. Any other event that arrives meanwhile is kept for events().
+    # An app that ships permissions.json (kos/capability.py) says which of its commands is running, and
+    # the OS lets each storage request do only what that command lists:  with app.command("save"): ...
+    command_name: Optional[str] = None
+
+    def command(self, name: str):
+        app = self
+
+        class _In:
+            def __enter__(self):
+                self.before, app.command_name = app.command_name, name
+                return app
+
+            def __exit__(self, *exc):
+                app.command_name = self.before
+        return _In()
+
     def _vault(self, op: str, key: str = "", value: Optional[str] = None, space: Optional[str] = None,
                store: Optional[str] = None) -> dict:
         self._seq += 1
@@ -216,6 +248,8 @@ class App:
             msg["space"] = space
         if store is not None:
             msg["store"] = store
+        if self.command_name is not None:
+            msg["command"] = self.command_name
         self.send(msg)
         while True:
             ev = self._read_event()

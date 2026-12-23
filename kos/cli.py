@@ -50,6 +50,7 @@
     kos hardware scan               map every device and connection into the permission store (password)
     kos hardware [show|links] [TEXT]  list the saved devices or connections (password)
     kos audit                       show the authorization log
+    kos admin on [--minutes N] | off    one password, then everyday commands here need none until it ends
     kos admin [status|boot|lock]    the elevated administrator keyboard (boots at login)
     kos write PATH --text T         write a file: admin keyboard + security scan + disk optimize
     kos backup add PATH...          back up files/folders: scanned, stored once per content (password)
@@ -64,6 +65,7 @@
     kos movein OS --from DIR [--copy]   look at (or copy) an old home into /home/owner (password)
     kos keyboard                    the Keyboard app: layout, key repeat, Caps Lock, on-screen keyboard
     kos shortcuts [show|list|use OS]    the keyboard shortcuts you know from another system (use: password)
+    kos shortcuts mine|set KEY DOES|clear [KEY]   your own keys on top of them (password); app: shortcuts
     kos snapshot create [NAME]      record the whole OS (not /home) so it can be rolled back (password)
     kos snapshot [list]             the system snapshots (password)
     kos snapshot restore ID         roll the whole OS back; --dry-run shows what changes (owner's password)
@@ -84,7 +86,7 @@ import socket
 import sys
 from pathlib import Path
 
-from . import loader
+from . import elevate, loader
 from .admin import AdminError, WriteBlocked
 from .ai import AIError
 from .backup import BackupError, VaultTamperedError
@@ -116,7 +118,7 @@ from .vfs import VFSError
 
 def _authority(paths: Paths) -> tuple[Authority, TTYPrompter]:
     prompter = TTYPrompter()
-    return Authority(paths, prompter), prompter
+    return Authority(paths, prompter, elevation=elevate.Session(paths)), prompter
 
 
 def _authorize_or_redeem(paths: Paths, args, action: str, target: str):
@@ -417,7 +419,7 @@ def cmd_run(args, paths: Paths) -> int:
     prompter.close()
     try:
         bridge = bridge_for(paths, name, app.manifest.permissions)
-        vault = _vault_for(paths, name, app.manifest.permissions) if not args.cell else None
+        vault = _vault_for(paths, name, app.manifest.permissions, app) if not args.cell else None
         code = _run_session(name, mode, Channel(sock), proc, authority, open(log_path, "a"),
                             bridge=bridge, vault=vault, extensions=_extensions_for(paths, name),
                             allow_network=policy.allow_network,
@@ -483,9 +485,10 @@ def _attach_session(paths: Paths, authority: Authority, inst, **session_kwargs) 
         raise KAppError(f"could not attach to {inst.id}: {e}") from None
     log = open(inst.log_path, "a") if os.path.exists(inst.log_path) else None
     # what the bridge allows was recorded by the OS at open time, from the verified manifest
-    perms = ()
+    perms, stored = (), None
     try:
-        perms = KApp.from_file(paths.apps / f"{inst.name}.kapp").manifest.permissions
+        stored = KApp.from_file(paths.apps / f"{inst.name}.kapp")
+        perms = stored.manifest.permissions
     except (KAppError, OSError):
         pass
     # 'system', 'ask:*' and 'admin' were recorded by the OS at open time, from the verified manifest; the
@@ -495,7 +498,7 @@ def _attach_session(paths: Paths, authority: Authority, inst, **session_kwargs) 
     bridge = bridge_for(paths, inst.name, granted)
     return _run_session(inst.name, inst.mode, Channel(sock), None, authority, log,
                         detach_on_interrupt=True, bridge=bridge, app_pid=inst.app_pid or None,
-                        vault=_vault_for(paths, inst.name, perms),
+                        vault=_vault_for(paths, inst.name, perms, stored),
                         extensions=_extensions_for(paths, inst.name),
                         status_ok=inst.system or _may_status(perms),
                         services=_services_for(paths, inst.name, perms), **session_kwargs)
@@ -578,18 +581,16 @@ def cmd_boot(args, paths: Paths) -> int:
     if getattr(args, "graphical", False) and getattr(args, "chars", False):
         raise KAppError("choose --graphical or --chars, not both")
     mode = "graphical" if args.graphical else ("chars" if getattr(args, "chars", False) else "tui")
-    _authorize_or_redeem(paths, args, "device.desktop", "").close()
+    from . import shortcuts
+    with _authorize_or_redeem(paths, args, "device.desktop", "") as grant:
+        moves, problem = shortcuts.boot_moves(paths, grant)
+    if problem:
+        eprint(f"shortcuts: {problem}")
     installed = {a.name for a in AppStore(paths).installed()}
     # The home screen is the desktop (wallpaper, icons, bar) when it is installed, else the plain taskbar.
     home = _ensure_open(paths, "desktop" if "desktop" in installed else "taskbar", mode)
     library = _ensure_open(paths, "app-library", mode)
     search = _ensure_open(paths, "search", mode) if "search" in installed else None
-    from . import shortcuts
-    try:
-        moves = shortcuts.desktop_moves(shortcuts.current(paths))
-    except shortcuts.ShortcutError as e:
-        eprint(f"shortcuts: {e}; using none")
-        moves = {}
 
     def attach(instance_id: str, ctx: dict) -> dict:
         from . import layers
@@ -603,8 +604,11 @@ def cmd_boot(args, paths: Paths) -> int:
         return outcome
 
     try:
-        return Desktop(home, library, attach, search, shortcuts=moves,
-                       open_app=lambda name: _ensure_open(paths, name, mode)).run()
+        desktop = Desktop(home, library, attach, search, shortcuts=moves,
+                          open_app=lambda name: _ensure_open(paths, name, mode))
+        # a key changed in the Shortcuts app works as soon as you leave that app
+        shortcuts.on_change(lambda new: setattr(desktop, "shortcuts", new))
+        return desktop.run()
     except DesktopError as e:
         raise KAppError(str(e)) from None
 
@@ -803,9 +807,18 @@ def _services_for(paths: Paths, name: str, permissions):
     return ServiceHost(paths, name, frozenset(groups)) if groups else None
 
 
-def _vault_for(paths: Paths, name: str, permissions):
+def _vault_for(paths: Paths, name: str, permissions, app=None):
+    """``app``: the verified KApp. If it ships permissions.json (kos/capability.py), storage follows it;
+    a file that does not parse means no storage at all (the proof gate refuses such an app anyway)."""
+    from . import capability
     from .spaces import AppStorage
-    st = AppStorage(paths, name, permissions)
+    policy = None
+    if app is not None and capability.PERMISSIONS_FILE in app.names():
+        try:
+            policy = capability.parse(app.read(capability.PERMISSIONS_FILE, limit=1 << 20))
+        except (capability.CapabilityError, KAppError):
+            return None
+    st = AppStorage(paths, name, permissions, policy)
     return st if st.usable() else None
 
 
@@ -1383,6 +1396,11 @@ def cmd_doctor(args, paths: Paths) -> int:
     print(f"Landlock ABI          : {r['landlock_abi'] or 'NOT AVAILABLE (apps will refuse to run)'}")
     print(f"seccomp filter (apps) : {ok(r['seccomp_filter'])}" if r["seccomp_filter"]
           else "seccomp filter (apps) : not built for this CPU architecture (Landlock + namespaces still apply)")
+    print("screen drawing        : " + ("compiled (kos-core)" if r["compiled_launcher"] else "Python (kos-core is not built)"))
+    print("app message checker   : " + ("compiled (kos-core)" if r["compiled_launcher"] else "Python (kos-core is not built)"))
+    print("password, seal check  : " + ("compiled (kos-core)" if r["compiled_launcher"] else "Python (kos-core is not built)"))
+    print("sandbox launcher      : " + ("compiled (kos-core)" if r["compiled_launcher"]
+                                        else "Python (kos-core is not built: make -C store/core/native)"))
     print(f"user namespaces       : {ok(r['user_namespaces'])}")
     print(f"KVM (kernel cells)    : {ok(r['kvm'])}")
     print(f"vhost-vsock (cells)   : {ok(r['vhost_vsock'])}")
@@ -1468,10 +1486,17 @@ def cmd_admin(args, paths: Paths) -> int:
     kb = AdminKeyboard(paths)
     action = args.admin_cmd or "status"
     if action == "status":
+        print(elevate.describe(paths))
         print(kb.status())
         return 0
+    if action == "off":
+        print("admin session ended" if elevate.end(paths, os.getsid(0)) else "no admin session in this terminal")
+        return 0
+    if action == "on":
+        return _admin_on(paths, args.minutes)
     if action == "lock":
         kb.shutdown()
+        elevate.end(paths)
         print("administrator keyboard locked")
         return 0
     authority, prompter = _authority(paths)
@@ -1481,6 +1506,19 @@ def cmd_admin(args, paths: Paths) -> int:
     print(kb.status())
     if lease.weak:
         eprint("WARNING: KOS_DEV_ADMIN_WEAK=1 - not on the KOS kernel; keyboard is not exclusive.")
+    return 0
+
+
+def _admin_on(paths: Paths, minutes: int) -> int:
+    if not 1 <= minutes <= elevate.MAX_MINUTES:
+        raise KAppError(f"--minutes must be 1 to {elevate.MAX_MINUTES}")
+    authority, prompter = _authority(paths)
+    with authority.authorize("admin.session", f"{minutes} minutes") as grant:
+        elevate.start(paths, grant.raw_master(), os.getsid(0), minutes, via_admin=grant.via_admin)
+    prompter.close()
+    print(elevate.describe(paths))
+    print("Still asked for the password: changing passwords or keys, showing stored credentials, "
+          "and what cannot be undone.")
     return 0
 
 
@@ -1520,7 +1558,7 @@ def cmd_write(args, paths: Paths) -> int:
     devices = open_admin_devices(lease)  # exclusive keyboards, or None on a WEAK lease
     try:
         prompter = AdminPrompter(devices) if devices is not None else TTYPrompter()
-        authority = Authority(paths, prompter)
+        authority = Authority(paths, prompter, elevation=elevate.Session(paths))
         with authority.once():           # one password for the write, its scan and its optimize
             report = write_file(paths, authority, kb, args.path, data)
     finally:
@@ -1569,7 +1607,7 @@ def cmd_backup(args, paths: Paths) -> int:
         try:
             # One password for the whole restore, typed on the administrator keyboard: it opens
             # the vault and does the guarded write (kos/auth.py Authority.once).
-            writer = (Authority(paths, AdminPrompter(devices)) if devices is not None
+            writer = (Authority(paths, AdminPrompter(devices), elevation=elevate.Session(paths)) if devices is not None
                       else authority)
             with writer.once():
                 item, report = backup.restore(paths, writer, writer, kb, args.id, args.dest)
@@ -1933,8 +1971,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-n", type=int, default=30)
     s.add_argument("--verify", action="store_true",
                    help="check the log for tampering (needs your password to check the anchors)")
-    s = sub.add_parser("admin", help="the elevated administrator keyboard")
-    s.add_argument("admin_cmd", nargs="?", choices=["status", "boot", "lock"])
+    s = sub.add_parser("admin", help="admin session (one password, then none for a while): on | off; and the administrator keyboard")
+    s.add_argument("admin_cmd", nargs="?", choices=["status", "on", "off", "boot", "lock"],
+                   help="on: type the password once, then everyday commands in this terminal need none until it ends "
+                        "| off: end that | boot | lock: the administrator keyboard (lock ends every admin session too)")
+    s.add_argument("--minutes", type=int, default=elevate.DEFAULT_MINUTES,
+                   help=f"on: how long at most (1-{elevate.MAX_MINUTES}, default {elevate.DEFAULT_MINUTES})")
     sub.add_parser("owed", help="what earlier writes still owe (a scan, an optimize)")
     sub.add_parser("settle", help="do what is owed: security scan + disk optimize")
     s = sub.add_parser("write", help="write a file (admin keyboard, security scan, disk optimize)")

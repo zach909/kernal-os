@@ -9,7 +9,7 @@ disk), and in this order:
    no zip bomb, a ``manifest.json`` at the top (or inside the one folder that holds everything);
 3. **prove** it: the zip must carry a valid ``proof.json`` (a packed ``.kapp``), or else it is a plain source
    zip and the OS works the proof out itself from the exact bytes, which is what ``kos pack`` does. Code with
-   a decimal, a banned call, or that does not compile is refused. Compiled programs are refused: they
+   a banned call, or that does not compile, is refused. Compiled programs are refused: they
    cannot be checked;
 4. **ask for the password**, once, naming the program, the zip's SHA-256 and what it *asked for*;
 5. **run it** like a line of code (``coderun.py``): one sandboxed process, unprivileged, no network, no files,
@@ -199,7 +199,7 @@ def _default_launcher(app: KApp, cache_dir: Path, paths: Paths):
     proc = loader.launch(loader.plan(app, theirs.fileno(), "cmd", cache_dir), policy,
                          paths.logs.joinpath("ziprun.log"), paths=paths, app=app)
     theirs.close()
-    return proc, Channel(mine)
+    return proc, Channel(mine, "cmd")
 
 
 def run_zip(paths: Paths, get_authority: Callable[[], Authority], path: str, seconds: int = 30, *,

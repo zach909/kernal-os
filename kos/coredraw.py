@@ -1,0 +1,107 @@
+"""The screen's pixels, drawn by ``kos-core draw`` (store/core/native/draw.s) instead of by Python.
+
+One helper process per graphical session. It keeps the scene (what the app drew) to itself, so an app's
+drawing never touches the output picture; the output is made new each time from the scene, the status
+line, the pointer and last the password box. Python only reads the output, through a read-only mapping.
+
+``Painter`` does what ``Scene`` in kos/display.py does, pixel for pixel, and that is what runs where
+``kos-core`` is not built, unless ``kos/corebin/required`` forbids it. A helper that dies ends the
+session (``DrawError``): there is no drawing on without it.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import mmap
+import os
+import struct
+
+from . import corelaunch
+from .corehelper import Helper
+
+F_ADD_SEALS = 1033
+F_SEAL_SEAL, F_SEAL_SHRINK, F_SEAL_GROW = 1, 2, 4
+SIDE_MAX = 16384
+TEXT_MAX = 4096            # characters in one text: more than fit across SIDE_MAX pixels
+LINES_MAX = 2000           # lines in the password box: more than fit down SIDE_MAX pixels
+REQUEST_MAX = 4 << 20
+DRAW, OUTPUT = 1, 2
+OP = struct.Struct("<IiiiiI")
+
+
+class DrawError(RuntimeError):
+    pass
+
+
+def available() -> bool:
+    if corelaunch.available():
+        return True
+    if corelaunch.required():
+        raise DrawError("this system draws only with kos-core, and it is missing")
+    return False
+
+
+def _text(s: str) -> tuple[int, bytes]:
+    raw = s[:TEXT_MAX].encode("utf-32-le", "surrogatepass")
+    return len(raw) // 4, raw
+
+
+def pack_op(op: list) -> bytes:
+    kind = op[0]
+    if kind == "clear":
+        return OP.pack(0, 0, 0, 0, 0, int(op[1][1:], 16))
+    if kind in ("rect", "line"):
+        return OP.pack(1 if kind == "rect" else 2, *op[1:5], int(op[5][1:], 16))
+    if kind == "text":
+        n, raw = _text(op[3])
+        return OP.pack(3, op[1], op[2], op[5], n, int(op[4][1:], 16)) + raw
+    return b""
+
+
+class Painter(Helper):
+    Error = DrawError
+    STOPPED = "the screen drawing program stopped"
+
+    def __init__(self, width: int, height: int):
+        super().__init__()
+        self.width, self.height = width, height
+        self.out = None
+        size = width * height * 4
+        fd = os.memfd_create("kos:screen", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        try:
+            os.ftruncate(fd, size)
+            fcntl.fcntl(fd, F_ADD_SEALS, F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW)
+            self.out = mmap.mmap(fd, size, mmap.MAP_SHARED, mmap.PROT_READ)
+            self._start("draw", str(fd), str(width), str(height), pass_fds=(fd,))
+        finally:
+            os.close(fd)
+
+    def _ask(self, command: int, body: bytes) -> int:
+        if not self._running():
+            raise DrawError(self.STOPPED)
+        if len(body) > REQUEST_MAX:
+            raise DrawError("too much to draw at once")
+        return self._exchange(struct.pack("<II", len(body), command) + body,
+                              lambda: struct.unpack("<I", self._read(4))[0])
+
+    def clear(self, color: bytes) -> None:
+        self._ask(DRAW, bytes(4) + OP.pack(0, 0, 0, 0, 0, int.from_bytes(color, "little")))
+
+    def draw(self, ops: list, smallest: int = 0) -> int:
+        """Draw on the scene. Leaves out ops that cover fewer than ``smallest`` pixels; says how many."""
+        return self._ask(DRAW, struct.pack("<I", smallest) + b"".join(map(pack_op, ops)))
+
+    def output(self, scale: int, status: str, pointer, box) -> mmap.mmap:
+        """The finished picture. ``box`` is the password box's lines, or None. Valid until the next call."""
+        n, raw = _text(status)
+        lines = [_text(l) for l in (box or [])[:LINES_MAX]]
+        x, y = pointer if pointer else (-1, -1)
+        self._ask(OUTPUT, struct.pack("<IiiII", scale, x, y, n, len(lines)) + raw
+                  + b"".join(struct.pack("<I", c) + r for c, r in lines))
+        return self.out
+
+    def close(self) -> None:
+        super().close()
+        out, self.out = self.out, None
+        if out is not None:
+            out.close()

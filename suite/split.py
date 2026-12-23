@@ -9,14 +9,15 @@ How an app is made from the shared engine in ``kos/office``:
 
 1. **Entry.** The app's root screen is the same expression the shared launcher used: the catalog's
    ``BUILD[kind]`` builder, or the ``make`` lambda of a pack entry.
-2. **Exact maths.** Every module is rewritten so it needs no float (the proof gate forbids them):
+2. **Exact maths.** Every module is rewritten so it needs no float (these apps promise exact answers; the proof
+   gate itself has allowed floats since 2026-12-23, and `inexact` below is what holds them to it):
    ``a / b`` -> ``qnum.qdiv``, ``0.25`` -> ``qnum.Q(1, 4)``, ``float(x)`` -> ``qnum.qf(x)``, ``math.sin`` ->
    ``qnum.sin``, ``x ** y`` -> ``qnum.power``, ``time.time()`` -> ``qnum.now()``, ``"%.2f" % x`` ->
    ``qnum.percent``, ``json`` -> ``qnum.jdumps/jloads``. ``qnum.py`` (suite/engine) is copied into the folder.
 3. **Tree shake.** Only the top-level definitions the app can reach are kept, from each module, so an app
    carries its own code and not a pack's 3,000 lines.
 4. **Flat imports.** ``from .ui import x`` becomes ``from ui import x`` (sibling files in the same folder).
-5. **The gate.** Every output file goes through ``kos.proof.violations``. An app with any violation left
+5. **The gate.** Every output file goes through ``kos.proof.violations`` and ``inexact``. An app with any violation left
    (``Decimal``, ``complex``, ``exec``, ``kos.scan`` ...) is *blocked*: no folder is written, and
    ``report`` says why. Nothing is faked to get an app through.
 
@@ -44,12 +45,45 @@ OFFICE = ROOT / "kos" / "office"
 APPS = ROOT / "apps"
 SUITE = Path(__file__).resolve().parent
 ENGINE = Path(__file__).resolve().parent / "engine"
-WHOLE = proof.MATH_WHOLE
+WHOLE = frozenset({"gcd", "lcm", "isqrt", "comb", "perm", "factorial", "prod"})     # math that stays whole
 STDLIB = proof.STDLIB
 
 
 class Blocked(Exception):
     pass
+
+
+INEXACT_NAMES = frozenset({"float", "complex", "Decimal", "Fraction"})
+INEXACT_MODULES = frozenset({"decimal", "fractions", "cmath", "statistics"})
+
+
+def inexact(source: str, filename: str) -> list:
+    """Every place generated code still makes a decimal, as ``"file:line: what"``. The proof gate allows
+    these; the generated apps do not use them, because the rewrite to ``qnum`` is what makes them exact."""
+    out = []
+    for node in ast.walk(ast.parse(source)):
+        what = ""
+        if isinstance(node, ast.Constant) and isinstance(node.value, (float, complex)):
+            what = "decimal literal"
+        elif isinstance(node, (ast.BinOp, ast.AugAssign)) and isinstance(node.op, ast.Div):
+            what = "'/' makes a decimal"
+        elif isinstance(node, ast.Name) and node.id in INEXACT_NAMES:
+            what = f"'{node.id}' is not exact here"
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "math" \
+                and node.attr not in WHOLE:
+            what = f"math.{node.attr} is not a whole-number function"
+        elif isinstance(node, ast.Import) and any(a.name in INEXACT_MODULES for a in node.names):
+            what = "a decimal module"
+        elif isinstance(node, ast.ImportFrom) and (node.module in INEXACT_MODULES or (
+                node.module == "math" and any(a.name not in WHOLE for a in node.names))):
+            what = "a decimal module"
+        if what:
+            out.append(f"{filename}:{node.lineno}: {what}")
+    return out
+
+
+def gate(source: str, filename: str, local: frozenset) -> list:
+    return proof.violations(source.encode(), filename, local) + inexact(source, filename)
 
 
 # ---------------------------------------------------------------- exact maths ----
@@ -611,7 +645,7 @@ def shell_files(e) -> dict:
     for k in ("services", "network"):
         man.pop(k, None)
     files = {"app.py": app_py, "manifest.json": json.dumps(man, indent=2) + "\n"}
-    bad = proof.violations(app_py.encode(), "app.py", frozenset({"app"}))
+    bad = gate(app_py, "app.py", frozenset({"app"}))
     if bad:
         raise Blocked("; ".join(bad[:3]))
     return files
@@ -631,7 +665,7 @@ def build_app(e, home: str, index: int, total: int) -> dict:
         e.args, e.note = dict(CHANGED[e.name][0]), CHANGED[e.name][1]
     if (SPECIAL / (e.name + ".py")).is_file():
         text = (SPECIAL / (e.name + ".py")).read_text()
-        bad = proof.violations(text.encode(), "app.py", frozenset({"app"}))
+        bad = gate(text, "app.py", frozenset({"app"}))
         if bad:
             raise Blocked("; ".join(bad[:3]))
         man = manifest(e)
@@ -736,7 +770,7 @@ def build_app(e, home: str, index: int, total: int) -> dict:
     bad = []
     for n, t in files.items():
         if n.endswith(".py"):
-            bad += proof.violations(t.encode(), n, local)
+            bad += gate(t, n, local)
     if bad:
         raise Blocked("; ".join(sorted(set(re.sub(r"^[^:]+:\d+: ", "", b) for b in bad))[:6]) + f" ({len(bad)} places)")
     return files

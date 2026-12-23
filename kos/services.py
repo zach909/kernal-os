@@ -1143,6 +1143,63 @@ def _nr_stop(ctx: Ctx) -> dict:
     return {"stopped": stopped}
 
 
+# ---- keyboard shortcuts --------------------------------------------------------------------------
+# The rules are in kos/shortcuts.py. Every change answers with the whole view again, read under the same
+# password, so one change is one prompt.
+
+def _shortcuts(fn):
+    import functools
+
+    @functools.wraps(fn)
+    def run(ctx, **args):
+        from .crypto import CryptoError
+        from .shortcuts import ShortcutError
+        try:
+            return fn(ctx, **args)
+        except (ShortcutError, CryptoError) as e:
+            raise ServiceError(str(e)) from None
+    return run
+
+
+def _app_names(ctx: Ctx) -> list:
+    return sorted(a.name for a in AppStore(ctx.paths).installed())
+
+
+def _shortcuts_view(ctx: Ctx, own: dict, problem: str = "") -> dict:
+    from . import shortcuts
+    return {**shortcuts.view(ctx.paths, own, problem), "apps": _app_names(ctx)}
+
+
+@service("shortcuts.view")
+@_shortcuts
+def _shortcuts_show(ctx: Ctx) -> dict:
+    from . import shortcuts
+    with ctx.authority.authorize("shortcuts.read") as grant:
+        return _shortcuts_view(ctx, *shortcuts.load_or_say(ctx.paths, grant))
+
+
+@service("shortcuts.use")
+@_shortcuts
+def _shortcuts_use(ctx: Ctx, profile: str) -> dict:
+    from . import shortcuts
+    return _shortcuts_view(ctx, *shortcuts.choose_and_load(ctx.paths, ctx.authority, profile)[1:])
+
+
+@service("shortcuts.set")
+@_shortcuts
+def _shortcuts_set(ctx: Ctx, key: str, does: str) -> dict:
+    from . import shortcuts
+    c, own = shortcuts.set_own(ctx.paths, ctx.authority, key, does, lambda: _app_names(ctx))
+    return {**_shortcuts_view(ctx, own), "changed": c}
+
+
+@service("shortcuts.clear")
+@_shortcuts
+def _shortcuts_clear(ctx: Ctx, key: str) -> dict:
+    from . import shortcuts
+    return _shortcuts_view(ctx, shortcuts.clear_own(ctx.paths, ctx.authority, key))
+
+
 # ---- the door -----------------------------------------------------------------------------------
 
 _ERRORS = (AuthorizationDenied, AuthError, KAppError, PermitError, TamperedError, VFSError, OSError,

@@ -1,0 +1,23 @@
+sq(4.0)
+circle:ci(7.1)
+sq(0.3)
+11.318583470577035 3 [sq(4.0), circle:ci(7.1), sq(0.3)]
+-1621718400 2432902008176640000 12
+-2147483648 2147483647 5 -3 -1 2
+2 8589934592 -5 15
+{b=2, a=3, c=1} false 3
+b=2
+a=3
+c=1
+18 1 4
+5
+Index 7 out of bounds for length 4
+For input string: "12x"
+fin
+/ by zero
+fed0.1cba
+25
+el2HELLOoI73trueHeLLo
+9000000000 -1294967296 3 3.5 3 1.0
+4
+four
