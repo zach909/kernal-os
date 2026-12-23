@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .auth import Authority, Grant
+from . import corecheck
 from .kapp import ID_RE, MAX_ARCHIVE, KApp, KAppError, Manifest, compute_seal
 from .paths import Paths, atomic_write
 from . import breach, proof
@@ -227,6 +228,13 @@ class AppStore:
         app = self._read_sealed(name, grant.key(SEAL_KEY_LABEL))
         return app.manifest, app.help
 
+    @staticmethod
+    def _seal_ok(key: bytes, meta: dict, data: bytes) -> bool:
+        try:
+            return corecheck.seal_ok(key, meta.get("name"), meta.get("version"), data, meta.get("seal"))
+        except corecheck.CheckError as e:
+            raise KAppError(f"the app's seal could not be checked: {e}") from None
+
     def _read_sealed(self, name: str, key: bytes) -> KApp:
         kapp_path, seal_path = self._files(name)
         try:
@@ -235,9 +243,7 @@ class AppStore:
                 data = f.read(MAX_ARCHIVE + 1)
         except FileNotFoundError:
             raise KAppError(f"{name} is not installed") from None
-        digest = hashlib.sha256(data).hexdigest()
-        expected = compute_seal(key, meta.get("name", ""), meta.get("version", ""), digest)
-        if meta.get("name") != name or not hmac.compare_digest(expected, meta.get("seal", "")):
+        if meta.get("name") != name or not self._seal_ok(key, meta, data):
             raise TamperedError(
                 f"{name}: seal check FAILED - the app was modified after install. Refusing to run.")
         app = KApp(data)
@@ -253,9 +259,8 @@ class AppStore:
             data = kapp_path.read_bytes()
             digest = hashlib.sha256(data).hexdigest()
             meta = json.loads(seal_path.read_text())
-            if not hmac.compare_digest(
-                    compute_seal(old.key(SEAL_KEY_LABEL), app.name, app.version, digest),
-                    meta["seal"]):
+            if (meta.get("name"), meta.get("version")) != (app.name, app.version) \
+                    or not self._seal_ok(old.key(SEAL_KEY_LABEL), meta, data):
                 raise TamperedError(f"{app.name}: seal invalid; not re-sealing a tampered app")
             meta["seal"] = compute_seal(new_key, app.name, app.version, digest)
             atomic_write(seal_path, json.dumps(meta, indent=2).encode())

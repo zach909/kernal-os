@@ -13,7 +13,7 @@
 # You will be asked to choose the disk password; use the same password you
 # will choose at first boot for KOS itself.
 #
-# Needs: sgdisk, losetup, cryptsetup, mkfs.ext4, mkfs.vfat, ukify (systemd),
+# Needs: sgdisk, losetup, cryptsetup, mkfs.ext4, mkfs.vfat, ukify (systemd), make, as and ld,
 #        and sbsign if signing for Secure Boot.
 set -euo pipefail
 
@@ -67,6 +67,12 @@ cp -r "$repo/kos" "$work/root/opt/kos/"
 cp -r "$repo/examples" "$work/root/opt/kos/"
 cp -r "$repo/apps" "$work/root/opt/kos/"   # one folder per function of the OS: taskbar, App Library, ...
 cp "$repo/bin/kos" "$repo/bin/run" "$work/root/opt/kos/bin/"
+# The compiled part of the core. "required" makes the OS refuse to run apps if kos-core ever goes
+# missing, instead of falling back to the Python launcher.
+make -C "$repo/store/core/native" OUT="$work/corebin"
+install -d "$work/root/opt/kos/kos/corebin"
+install -m 0755 "$work/corebin/kos-core" "$work/root/opt/kos/kos/corebin/kos-core"
+install -m 0644 /dev/null "$work/root/opt/kos/kos/corebin/required"
 # Precompile bytecode with the TARGET's python. Apps run with -B (no bytecode writes), as an
 # unprivileged user, from a read-only tree - so without this every app launch recompiles the
 # whole SDK (measured: ~90 ms vs ~56 ms to import it). Default (mtime+size) validation on
