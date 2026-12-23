@@ -16,6 +16,11 @@ Layers, applied in the child between fork and exec:
    has no use for (bpf, perf, io_uring, the keyring, ptrace-style peeking).
 
 The app's only way to affect the world is the command channel to the session.
+
+Where the compiled launcher is built (``store/core/native``, x86-64 assembly), it applies these layers
+and this file only says which paths and limits an app gets (kos/corelaunch.py). The Python version
+below is what runs where it is not: another CPU, or a tree nobody ran ``make`` in. Change both
+together; tests/test_corelaunch.py compares them.
 """
 
 from __future__ import annotations
@@ -334,6 +339,7 @@ def report() -> dict:
     return {
         "landlock_abi": landlock_abi(),
         "seccomp_filter": seccomp_supported(),
+        "compiled_launcher": _compiled_launcher(),
         "user_namespaces": Path("/proc/self/ns/user").exists(),
         "kvm": os.path.exists("/dev/kvm"),
         "vhost_vsock": os.path.exists("/dev/vhost-vsock"),
@@ -341,6 +347,11 @@ def report() -> dict:
         "evdev": os.path.isdir("/dev/input"),
         "kos_kernel": _kos_kernel(),
     }
+
+
+def _compiled_launcher() -> bool:
+    from . import corelaunch
+    return corelaunch.available()
 
 
 def _kos_kernel() -> dict:

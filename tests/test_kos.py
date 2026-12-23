@@ -1326,8 +1326,12 @@ class TestControlEndToEnd(Env):
             sock.sendall(_json.dumps(cmd, separators=(",", ":")).encode() + b"\n")
         got = b""
         try:
-            while b'"cmd":"log"' not in got:
-                got += sock.recv(4096)
+            # the app's opening line (clicks=0) may come first if we connected before it was drawn
+            while b'clicks=1' not in got:
+                data = sock.recv(4096)
+                if not data:
+                    break
+                got += data
         except OSError:
             pass
         sock.close()
@@ -1372,8 +1376,11 @@ class TestControlEndToEnd(Env):
         # to the control command (proving it reached the app), not be reset
         got = b""
         try:
-            while b'"cmd":"log"' not in got:
-                got += attach.recv(4096)
+            while b"typed='h'" not in got:         # the app's opening line may come first
+                data = attach.recv(4096)
+                if not data:
+                    self.fail("the attach connection was closed - control evicted it")
+                got += data
         except OSError:
             self.fail("the attach connection was closed - control evicted it")
         attach.close()

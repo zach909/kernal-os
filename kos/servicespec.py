@@ -30,6 +30,7 @@ TARGETS = ("kos", "linux", "macos", "windows", "ios", "android")           # = m
 FILL_KINDS = ("name", "given-name", "family-name", "nickname", "email", "phone", "address", "street", "city",
               "region", "postal-code", "country", "birthday", "date", "time", "organization", "job-title", "url",
               "username")                                                    # = autofill.KINDS (a test checks)
+SHORTCUT_PROFILES = ("kos", "windows", "debian", "macos", "chromeos", "android", "ios")   # = shortcuts.PROFILES (a test checks)
 _NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩]")
 
@@ -263,6 +264,13 @@ SPECS: dict[str, Spec] = _specs(
     Spec("fillcard.forget", {"kind": one_of(*FILL_KINDS, "found", required=True),
                              "value": text(300, required=False, default=""), "who": text(80, required=False, default="")},
          "take a value off your card (kind found, no value: forget everything found in apps)"),
+    # keyboard shortcuts (kos/shortcuts.py): only the Shortcuts app asks for this group
+    Spec("shortcuts.view", {}, "every shortcut profile, the owner's own keys, and which apps a key could open"),
+    Spec("shortcuts.use", {"profile": one_of(*SHORTCUT_PROFILES, required=True)}, "choose the shortcut profile"),
+    Spec("shortcuts.set", {"key": text(60), "does": text(40)},
+         "make one key do one of the desktop's moves, open an installed app (open:APP), or nothing (off)"),
+    Spec("shortcuts.clear", {"key": text(60, required=False, default="")},
+         "put one key, or every key, back to what the profile says"),
     Spec("code.run", {"code": text(20_000), "lang": name(default="python", required=False)},
          "run one line of code as a sandboxed one-shot app"),
 )

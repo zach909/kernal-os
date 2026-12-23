@@ -2,7 +2,8 @@
 
 Someone moving from Windows presses Win+E for files and Ctrl+Shift+Esc for the task manager; someone from a
 Mac presses Cmd+Space and Cmd+Tab. ``kos shortcuts use windows`` (or ``kos setup --from-os windows``) tells
-the desktop to answer those keys. One profile is in force at a time.
+the desktop to answer those keys. One profile is in force at a time, and the owner's own keys (the Shortcuts
+app, or ``kos shortcuts set``) go on top of whichever it is.
 
 What a shortcut can do, and what it can never do
 ------------------------------------------------
@@ -11,9 +12,13 @@ What a shortcut can do, and what it can never do
   go home, go back to the app you were in before, or open an installed app (which still asks for the
   password in the OS's own prompt, like any open). A shortcut never runs code, never types for you,
   never grants anything.
-* **The profiles are fixed data in this file.** There is no file of bindings an app or a download could
-  write: ``shortcuts.json`` holds only the *name* of a profile, and a name that is not one of these is
-  refused. Choosing one is a password action (``shortcuts.profile``).
+* **The profiles are fixed data in this file.** ``shortcuts.json`` holds only the *name* of a profile, and a
+  name that is not one of these is refused. Choosing one is a password action (``shortcuts.profile``).
+* **Your own keys are sealed.** ``shortcuts-own.bin`` maps a chord to one of the moves above, to an app to
+  open, or to nothing. It is written only after the password (``shortcuts.change``) and sealed under it
+  (kos/crypto.py), so nothing else can add a key to it: a file that was edited, swapped or half written is
+  refused whole, and the desktop then uses the profile alone and says so. It can name only what this file
+  allows, checked again on every read.
 * **Some keys are never a shortcut.** Ctrl-C is the OS's in every form (it leaves the app; on Windows it
   copies: say so to people), and while the OS's password prompt is up no key reaches anything but the
   prompt. A binding for a reserved key is a test failure, not a setting.
@@ -35,7 +40,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-from .auth import Authority
+from . import crypto
+from .auth import Authority, AuthError
 from .paths import Paths, atomic_write
 
 
@@ -235,16 +241,246 @@ def current(paths: Paths) -> Profile:
 
 def choose(paths: Paths, authority: Authority, name: str) -> Profile:
     """``shortcuts.profile``: the password first, then the name (only a known profile is ever written)."""
+    return choose_and_load(paths, authority, name)[0]
+
+
+def choose_and_load(paths: Paths, authority: Authority, name: str) -> tuple:
+    """The same, and the owner's keys read under that one password: (profile, own keys, problem)."""
     p = profile(name)
-    with authority.authorize("shortcuts.profile", p.name):
+    with authority.authorize("shortcuts.profile", p.name) as grant:
         paths.state.mkdir(parents=True, exist_ok=True)
         atomic_write(_file(paths), json.dumps({"profile": p.name}).encode())
-    return p
+        own, problem = load_or_say(paths, grant)
+    _changed(p, own)
+    return p, own, problem
 
 
-def desktop_moves(p: Profile) -> dict:
-    """chord -> the desktop move it makes: what ``kos boot desktop`` hands to ``Desktop``."""
-    return {c: ACTIONS[a].move for c, a in bindings(p).items()}
+def desktop_moves(p: Profile, own: Optional[dict] = None) -> dict:
+    """chord -> the desktop move it makes: what ``kos boot desktop`` hands to ``Desktop``. ``own`` (the
+    owner's keys, from ``load_own``) goes on top of the profile; "off" gives a key back to the app."""
+    moves = {c: ACTIONS[a].move for c, a in bindings(p).items()}
+    for c, does in (own or {}).items():
+        if does == OFF:
+            moves.pop(c, None)
+        else:
+            moves[_sent(c)] = _move(does)
+    return moves
+
+
+def _sent(c: str) -> str:
+    """The name the keyboard sends for a chord: the same, except Ctrl alone with a sign, sent as "ctrl-/"."""
+    mods, _, key = c.rpartition("-")
+    return f"ctrl-{_PUNCTUATION[key]}" if mods == "ctrl" and key in _PUNCTUATION else c
+
+
+# ---- the owner's own keys -------------------------------------------------------------------------------
+# chord -> what it does: an action id KOS has, "open:APP", or "off".
+
+OFF = "off"
+OPEN = "open:"
+MAX_OWN = 100
+MAX_CHORD = 24                       # the input guard (kos/guard.py) drops a longer name, or four held keys
+PURPOSE = "shortcuts-own"
+_FORMAT = 1
+_APP = re.compile(r"^[a-z][a-z0-9-]{0,31}\Z")
+# the names of the character keys (as devices._CHORD_NAME); every other long name is a key such as Tab or F5
+_PUNCTUATION = {"space": " ", "period": ".", "comma": ",", "slash": "/", "minus": "-", "equal": "=", "semicolon": ";",
+                "quote": "'", "grave": "`", "lbracket": "[", "rbracket": "]", "backslash": "\\"}
+_ALONE = re.compile(r"^(?:f(?:[1-9]|1[0-2])|print)\Z")
+
+
+def own_file(paths: Paths):
+    return paths.state.joinpath("shortcuts-own.bin")
+
+
+def own_chord(text: str) -> str:
+    """The chord the owner means, written ("Win + B") or as the keyboard sends it ("super-b"), if it may be
+    theirs: held with Ctrl, Alt or Win (or an F key), so that a shortcut can never swallow ordinary typing."""
+    text = str(text).strip()
+    c = chord(text if "+" in text else re.sub(r"(?<=[A-Za-z])-(?=.)", "+", text))
+    if c == "super":
+        raise ShortcutError("the Windows/Command/Search key alone always opens search")
+    *mods, key = c.split("-")
+    if c in _MODS.values():
+        raise ShortcutError("a shortcut needs a key as well as Ctrl, Alt, Shift or Win")
+    if key == "c" and "ctrl" in mods:
+        raise ShortcutError("Ctrl+C is the OS's: it always leaves the app")
+    if not set(mods) - {"shift"} and (mods or not _ALONE.match(key)):       # Shift + F1 is sent as F1
+        raise ShortcutError("a shortcut needs Ctrl, Alt or Win held (or an F key), so that typing still works")
+    if mods == ["ctrl"] and len(key) > 1 and key not in _PUNCTUATION:
+        raise ShortcutError("the keyboard does not tell Ctrl with that key from the key alone: hold Alt, Shift or Win too")
+    if len(c) > MAX_CHORD or len(mods) > 3:
+        raise ShortcutError("too many keys at once")
+    return c
+
+
+def check_does(does: str) -> str:
+    """What a key of the owner's may do: "off", an action KOS has, or "open:APP"."""
+    if isinstance(does, str):
+        if does == OFF or (does in ACTIONS and ACTIONS[does].move):
+            return does
+        if does in ACTIONS:
+            raise ShortcutError(f"not in KOS yet: {ACTIONS[does].missing}")
+        if does.startswith(OPEN) and _APP.match(does[len(OPEN):]):
+            return does
+    raise ShortcutError("a shortcut can only make one of the desktop's moves, open an app, or be off")
+
+
+def _move(does: str) -> tuple:
+    return ("open", does[len(OPEN):]) if does.startswith(OPEN) else ACTIONS[does].move
+
+
+def title_of(does: str) -> str:
+    if does == OFF:
+        return "Off: the key goes to the app"
+    return f"Open the app '{does[len(OPEN):]}'" if does.startswith(OPEN) else ACTIONS[does].title
+
+
+def load_own(paths: Paths, grant) -> dict:
+    """The owner's keys, inside a password-granted block. No file: none. Anything wrong with it: one error."""
+    try:
+        blob = own_file(paths).read_bytes()
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        raise crypto.CryptoError() from None
+    dek = crypto.dek_for(paths, grant)
+    try:
+        doc = json.loads(crypto.open_(dek, PURPOSE, blob))
+        if not isinstance(doc, dict) or doc.get("format") != _FORMAT or len(doc["keys"]) > MAX_OWN:
+            raise ValueError
+        for c, does in doc["keys"].items():
+            if own_chord(c) != c or check_does(does) != does:
+                raise ValueError
+        return doc["keys"]
+    except (ValueError, KeyError, TypeError, AttributeError, ShortcutError):
+        raise crypto.CryptoError() from None
+    finally:
+        crypto.wipe(dek)
+
+
+def _save_own(paths: Paths, grant, own: dict) -> None:
+    dek = crypto.dek_for(paths, grant, create=True)
+    try:
+        paths.state.mkdir(parents=True, exist_ok=True)
+        atomic_write(own_file(paths), crypto.seal(dek, PURPOSE, json.dumps(
+            {"format": _FORMAT, "keys": own}, sort_keys=True).encode()))
+    finally:
+        crypto.wipe(dek)
+
+
+_desktop = None            # set by the desktop running in this process: called with the new moves on a change
+
+
+def on_change(fn) -> None:
+    global _desktop
+    _desktop = fn
+
+
+def _changed(p: Profile, own: dict) -> None:
+    if _desktop is not None:
+        _desktop(desktop_moves(p, own))
+
+
+def boot_moves(paths: Paths, grant) -> tuple:
+    """(moves, warning) when the desktop starts. A broken choice never stops the desktop: it costs the keys."""
+    from .autonomy import AutonomyError
+    try:
+        p = current(paths)
+    except ShortcutError as e:
+        return {}, f"{e}; using none"
+    try:
+        return desktop_moves(p, load_own(paths, grant)), ""
+    except (crypto.CryptoError, AuthError, AutonomyError) as e:   # damaged, or opened with a token, which has no keys
+        return desktop_moves(p), f"your own keys were not loaded ({e}); using the {p.title} keys"
+
+
+def set_own(paths: Paths, authority: Authority, key: str, does: str, installed=None) -> tuple:
+    """``shortcuts.change``: give a key something to do. A key or a job that is not allowed is refused before
+    the password; the prompt names the key and what it will do. ``installed()`` gives the installed app names
+    and is only asked after the password (an app must not learn them from a refusal). Returns (chord, own keys now)."""
+    c, does = own_chord(key), check_does(does)
+    p = current(paths)
+    with authority.authorize("shortcuts.change", f"{pretty(c, p)}: {title_of(does)}") as grant:
+        if installed is not None and does.startswith(OPEN) and does[len(OPEN):] not in installed():
+            raise ShortcutError(f"no app called '{does[len(OPEN):]}' is installed")
+        own = load_own(paths, grant)
+        if c not in own and len(own) >= MAX_OWN:
+            raise ShortcutError(f"at most {MAX_OWN} keys of your own")
+        own[c] = does
+        _save_own(paths, grant, own)
+    _changed(p, own)
+    return c, own
+
+
+def clear_own(paths: Paths, authority: Authority, key: str = "") -> dict:
+    """``shortcuts.change``: put one key (or, with no key, every key) back to what the profile says. Putting
+    every key back does not read the file, so it also gets rid of a damaged one."""
+    c = own_chord(key) if key else ""
+    p = current(paths)
+    with authority.authorize("shortcuts.change", f"{pretty(c, p)}: as the profile has it" if c
+                             else "all keys as the profile has them") as grant:
+        own = load_own(paths, grant) if c else {}
+        if c and own.pop(c, None) is None:
+            raise ShortcutError(f"{pretty(c, p)} is not one of your own keys")
+        if own:
+            _save_own(paths, grant, own)
+        else:
+            own_file(paths).unlink(missing_ok=True)
+    _changed(p, own)
+    return own
+
+
+_SUPER = {"macos": "Cmd", "chromeos": "Search", "debian": "Super"}
+_SHOW = {"escape": "Esc", "slash": "/", "period": ".", "comma": ",", "minus": "-", "equal": "=", "semicolon": ";",
+         "quote": "'", "grave": "`", "lbracket": "[", "rbracket": "]", "backslash": "\\"}
+
+
+def pretty(c: str, p: Profile) -> str:
+    """``"shift-super-s"`` -> ``"Shift + Win + S"``, with the name the super key has in this profile."""
+    names = {**_SHOW, "super": _SUPER.get(p.name, "Win")}
+    return " + ".join(names.get(k, k.upper() if len(k) == 1 else k.capitalize()) for k in c.split("-"))
+
+
+def rows(p: Profile, own: dict) -> list:
+    """Every shortcut of a profile with the owner's keys on top, one dict each: what the app and the command
+    line show. ``state``: profile | own | off | missing (KOS cannot do it yet) | fixed (nobody can change it)."""
+    out, seen = [], set()
+    for written, act in p.keys:
+        c, a = chord(written), ACTIONS[act]
+        if c in seen:
+            continue
+        seen.add(c)
+        row = {"key": c, "written": written, "does": act, "title": a.title,
+               "state": "fixed" if c == "super" else ("profile" if a.move else "missing"), "why": a.missing}
+        if c in own:
+            row.update(does=own[c], title=title_of(own[c]), state="off" if own[c] == OFF else "own", why="")
+        out.append(row)
+    for c in sorted(set(own) - seen):
+        out.append({"key": c, "written": pretty(c, p), "does": own[c], "title": title_of(own[c]),
+                    "state": "off" if own[c] == OFF else "own", "why": ""})
+    return out
+
+
+def load_or_say(paths: Paths, grant) -> tuple:
+    """(own keys, problem): damaged own keys are reported, not hidden, and never stop the rest."""
+    try:
+        return load_own(paths, grant), ""
+    except crypto.CryptoError as e:
+        return {}, f"your own keys can not be read ({e}); putting every key back starts them again"
+
+
+def view(paths: Paths, own: dict, problem: str = "") -> dict:
+    """Everything the Shortcuts app shows."""
+    try:
+        name = current(paths).name
+    except ShortcutError as e:
+        name, problem = "kos", f"{e}: choose a profile again"
+    return {"profile": name, "problem": problem,
+            "profiles": [{"name": p.name, "title": p.title, "rows": rows(p, own), "notes": list(p.notes),
+                          "gestures": [[g, ACTIONS[a].title if ACTIONS[a].move else f"not in KOS yet: {ACTIONS[a].missing}"]
+                                       for g, a in p.gestures]} for p in PROFILES.values()],
+            "actions": [{"id": a.id, "title": a.title} for a in ACTIONS.values() if a.move]}
 
 
 # ---- showing them -------------------------------------------------------------------------------------
@@ -274,9 +510,12 @@ def describe(p: Profile) -> list:
 
 def add_parser(sub) -> None:
     s = sub.add_parser("shortcuts", help="keyboard shortcuts from the system you came from: "
-                                         "list | show [OS] | use OS (password)")
-    s.add_argument("shortcuts_cmd", nargs="?", choices=["list", "show", "use"], default="show")
-    s.add_argument("os", nargs="?", default="", help="windows, debian, macos, chromeos, android, ios or kos")
+                                         "list | show [OS] | use OS | mine | set KEY DOES | clear [KEY]")
+    s.add_argument("shortcuts_cmd", nargs="?", choices=["list", "show", "use", "mine", "set", "clear"], default="show")
+    s.add_argument("os", nargs="?", default="", metavar="OS|KEY",
+                   help="windows, debian, macos, chromeos, android, ios or kos; for set and clear, a key: Win+B")
+    s.add_argument("does", nargs="?", default="", metavar="DOES",
+                   help="for set: files, settings, home ... (one of the desktop's moves), open:APP, or off")
 
 
 def cmd_shortcuts(args, paths: Paths, authority_factory) -> int:
@@ -292,6 +531,27 @@ def cmd_shortcuts(args, paths: Paths, authority_factory) -> int:
             raise ShortcutError("usage: kos shortcuts use OS")
         p = choose(paths, authority_factory(), args.os)
         print(f"Shortcut profile is now {p.title}. It takes effect the next time you run 'kos boot desktop'.")
+        return 0
+    if action == "mine":
+        with authority_factory().authorize("shortcuts.read") as grant:
+            own = load_own(paths, grant)
+        p = current(paths)
+        for c in sorted(own):
+            print(f"  {pretty(c, p):<24}{title_of(own[c])}")
+        print("" if own else "No keys of your own: every key is as the profile has it. kos shortcuts set KEY DOES")
+        return 0
+    if action == "set":
+        if not args.os or not args.does:
+            raise ShortcutError("usage: kos shortcuts set KEY DOES   (DOES: "
+                                + ", ".join(a.id for a in ACTIONS.values() if a.move) + ", open:APP or off)")
+        from .store import AppStore
+        c, _ = set_own(paths, authority_factory(), args.os, args.does,
+                       lambda: {a.name for a in AppStore(paths).installed()})
+        print(f"{pretty(c, current(paths))}: {title_of(args.does)}. From the next 'kos boot desktop'.")
+        return 0
+    if action == "clear":
+        clear_own(paths, authority_factory(), args.os)
+        print("Back to what the profile says, from the next 'kos boot desktop'.")
         return 0
     p = profile(args.os) if args.os else current(paths)
     print("\n".join(describe(p)))

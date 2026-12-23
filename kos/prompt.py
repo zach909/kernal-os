@@ -65,6 +65,11 @@ class TTYPrompter:
         line = self._readline() or b""
         return line.strip().lower() in (b"y", b"yes")
 
+    def approve(self, question: str) -> bool:
+        """A yes that stands in for the password (kos/elevate.py): keys typed before the question do not count."""
+        termios.tcflush(self.fd, termios.TCIFLUSH)
+        return self.confirm(question)
+
     def info(self, message: str) -> None:
         self._write(message + "\n")
 
