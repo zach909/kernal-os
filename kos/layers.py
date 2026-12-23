@@ -81,6 +81,7 @@ class Passage:
     instance: Optional[Instance] = None   # the taskbar entry (gui)
     app: Optional[KApp] = None            # the verified app (kernel)
     policy: Optional[SandboxPolicy] = None
+    ring: object = None                   # the app's level keys (kos/capability.LevelRing), if it has levels
     trail: list = field(default_factory=list)   # [(layer, what it checked)]
 
 
@@ -123,6 +124,7 @@ def _kernel(paths, get_authority, req: Request, p: Passage) -> str:
         with authority.authorize(action, req.target) as grant:
             app = store.load_verified(req.target, grant)
             fw_key = grant.key(firewall.KEY_LABEL)       # to check the firewall's rules are the owner's
+            p.ring = _level_ring(paths, grant, app) if req.verb == "run" else None
         PermitStore(paths).check_declared(req.target, app.manifest.permissions)
         PermitStore(paths).check_pin(req.target, app.sha256)
         if req.sandbox_prompt:
@@ -149,6 +151,19 @@ def _kernel(paths, get_authority, req: Request, p: Passage) -> str:
     if p.instance.status != "running":
         raise KAppError(f"{p.instance.id} is not running")
     return "process is alive"
+
+
+def _level_ring(paths, grant, app):
+    """Level keys for an app that ships permissions.json, while the password grant is open. No ring if the
+    app has no levels or the data key cannot be opened; its sealed folders are then refused, never opened."""
+    from . import capability, crypto
+    from .spaces import level_ring
+    if capability.PERMISSIONS_FILE not in app.names():
+        return None
+    try:
+        return level_ring(paths, grant, capability.parse(app.read(capability.PERMISSIONS_FILE, limit=1 << 20)))
+    except (capability.CapabilityError, crypto.CryptoError, KAppError, AttributeError, TypeError):
+        return None
 
 
 _STEPS = {"gui": _gui, "app": _app, "kernel": _kernel}

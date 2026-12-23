@@ -182,10 +182,22 @@ it. Apps with no `permissions.json` keep the old rules. Found and fixed on the w
 protocol checked with a `^...$` pattern (space, vault key, app, instance, colour) also accepted a
 trailing newline, because Python's `$` matches before one; they now use a full match.
 
-**Still not built:** the OS does not yet seal a folder's contents with the level key (`LevelRing`
-exists but the vault still writes the folder as before, so the level is enforced by the OS's check,
-not yet by the keys); private app data and the cookie/password stores are not under levels; files and
-folders outside spaces, and services, carry no level; no app ships a `permissions.json` yet and none is
+**Sealed with the level keys (2026-12-23).** When an app with levels starts, the OS opens the data key
+inside the same password grant that runs the app, derives that app's `LevelRing`, and wipes the data key;
+`kos attach` to such an app asks for the password once more (action `app.storage`) for the same reason.
+Every item in a shared folder, and its summary, is then encrypted and signed with the folder level's
+keys and bound to its folder and key name. A lower ring cannot open it, a lower level cannot forge it,
+it cannot be moved to another name or folder, and a flipped byte, a cut file, another device's key or
+a planted clear file all give the one error `refused`. Items already in a folder stay readable: a folder
+stays in clear until its owner opens it with a ring at the folder's level, which seals every item once
+(a seal cut short just runs again; binary junk stops it and nothing is marked sealed). From then on,
+nothing reads it in clear, and an app with no levels is refused it.
+
+**Still not built:** private app data and the cookie/password stores are not under levels; files and
+folders outside spaces, and services, carry no level; a folder whose owner has no levels, or whose owner
+moved to another level, is never sealed; the "sealed" mark lives in the permission store, which is not
+itself signed, so someone who can rewrite that file could unmark a folder and slip in a clear item,
+which the owner would then seal as its own (the items already there stay sealed); no app ships a `permissions.json` yet and none is
 required; lowering a folder's level is not built. A command name is the app's own claim: an app can
 name any command it lists, so "per command" limits what a *correct* app does by mistake and what an
 attacker gets from one confused command, not what a fully hostile app can reach (it can name its widest

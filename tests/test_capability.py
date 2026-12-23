@@ -163,6 +163,7 @@ from kos.paths import Paths  # noqa: E402
 from kos.permissions import Permissions  # noqa: E402
 from kos.protocol import ProtocolError, validate_app_message  # noqa: E402
 from kos.spaces import AppStorage, StorageError  # noqa: E402
+from kos.vault import Vault, VaultError  # noqa: E402
 
 
 def pol(level, commands):
@@ -179,9 +180,11 @@ class TestSharedFoldersFollowLevelsAndCommands(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.paths = Paths(Path(self.tmp.name))
         self.P = Permissions(self.paths)
+        self.dek = bytearray(os.urandom(32))
 
     def store(self, name, perms, policy):
-        return AppStorage(self.paths, name, perms, policy)
+        ring = capability.LevelRing(self.dek, policy.level) if policy is not None else None
+        return AppStorage(self.paths, name, perms, policy, ring)
 
     def test_the_owner_creates_the_folder_at_its_own_level_and_works_only_through_listed_commands(self):
         owner = self.store("diary", ["owns:diary"], pol(3, {"write": [entry("diary", ["read", "write"], 3)],
@@ -227,6 +230,153 @@ class TestSharedFoldersFollowLevelsAndCommands(unittest.TestCase):
             e["data_level"] = "0"
         self.P.file.write_text(json.dumps(entries))
         self.assertEqual(self.P.data_level("space:diary"), 7)
+
+
+class TestSharedFoldersAreSealedWithLevelKeys(unittest.TestCase):
+    """The folder's contents are sealed with its level's keys, not only checked by the OS."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.paths = Paths(Path(self.tmp.name))
+        self.P = Permissions(self.paths)
+        self.dek = bytearray(os.urandom(32))
+        self.folder = self.paths.state.joinpath("spaces", "diary")
+
+    def store(self, name, perms, policy, dek=None):
+        ring = capability.LevelRing(dek or self.dek, policy.level) if policy is not None else None
+        return AppStorage(self.paths, name, perms, policy, ring)
+
+    def owner(self, level=3):
+        return self.store("diary", ["owns:diary"], pol(level, {"w": [entry("diary", ["read", "write"], level)]}))
+
+    def test_what_lands_on_disk_is_sealed_and_so_is_the_summary(self):
+        v = self.owner().vault("diary", "put", command="w")
+        v.put("today", "meet ann at noon")
+        self.assertTrue(self.P.data_sealed("space:diary"))
+        raw = self.folder.joinpath("today").read_bytes()
+        self.assertNotIn(b"ann", raw)
+        self.assertNotIn(b"ann", self.folder.joinpath(".summaries", "today.txt").read_bytes())
+        self.assertEqual(v.get("today"), "meet ann at noon")
+        self.assertIn("meet ann", v.summary("today"))
+
+    def test_a_flipped_byte_a_cut_file_or_another_device_key_gives_one_error(self):
+        self.owner().vault("diary", "put", command="w").put("today", "secret")
+        f = self.folder.joinpath("today")
+        good = f.read_bytes()
+        for bad in (good[:-1] + bytes([good[-1] ^ 1]), good[:40], b"secret"):
+            f.write_bytes(bad)
+            with self.assertRaises(VaultError) as e:
+                self.owner().vault("diary", "get", command="w").get("today")
+            self.assertEqual(str(e.exception), "refused")
+        f.write_bytes(good)
+        other = self.store("diary", ["owns:diary"], pol(3, {"w": [entry("diary", ["read"], 3)]}),
+                           dek=bytearray(os.urandom(32)))
+        with self.assertRaises(VaultError):
+            other.vault("diary", "get", command="w").get("today")
+
+    def test_an_item_moved_to_another_name_or_folder_does_not_open(self):
+        v = self.owner().vault("diary", "put", command="w")
+        v.put("a", "for a")
+        v.put("b", "for b")
+        self.folder.joinpath("b").write_bytes(self.folder.joinpath("a").read_bytes())
+        with self.assertRaises(VaultError):
+            v.get("b")
+        other = self.store("journal", ["owns:journal"], pol(3, {"w": [entry("journal", ["read", "write"], 3)]}))
+        other.vault("journal", "put", command="w").put("x", "y")
+        self.paths.state.joinpath("spaces", "journal", "a").write_bytes(self.folder.joinpath("a").read_bytes())
+        with self.assertRaises(VaultError):
+            other.vault("journal", "get", command="w").get("a")      # same level, other folder: refused
+
+    def test_a_higher_app_opens_a_lower_folder_with_its_own_ring(self):
+        self.owner(1).vault("diary", "put", command="w").put("k", "low")
+        high = self.store("reader", ["uses:diary"], pol(4, {"r": [entry("diary", ["read"], 1)]}))
+        self.P.grant("reader", "space:diary", "read")
+        self.assertEqual(high.vault("diary", "get", command="r").get("k"), "low")
+
+    def test_a_lower_ring_cannot_open_the_bytes_even_if_the_os_check_were_skipped(self):
+        self.owner(3).vault("diary", "put", command="w").put("k", "secret")
+        low = Vault(self.paths, directory=self.folder, ring=capability.LevelRing(self.dek, 1), level=3, bind="diary")
+        with self.assertRaises(VaultError):
+            low.get("k")
+        forged = capability.LevelRing(self.dek, 1).seal(1, b"kos-space:diary/k\nforged")
+        self.folder.joinpath("k").write_bytes(forged)
+        with self.assertRaises(VaultError):
+            self.owner(3).vault("diary", "get", command="w").get("k")   # a level-1 seal is not a level-3 item
+
+    def test_items_already_in_a_folder_stay_readable_and_get_sealed_by_the_owner(self):
+        Permissions(self.paths).grant("diary", "space:diary", "own")      # made before levels: level 0, clear
+        legacy = AppStorage(self.paths, "diary", ["owns:diary"]).vault("diary", "put")
+        legacy.put("old", "written long ago")
+        reader = self.store("reader", ["uses:diary"], pol(2, {"r": [entry("diary", ["read"], 0)]}))
+        self.P.grant("reader", "space:diary", "read")
+        self.assertEqual(reader.vault("diary", "get", command="r").get("old"), "written long ago")
+        self.assertFalse(self.P.data_sealed("space:diary"))               # a reader never seals someone else's
+        owner = self.owner(0)
+        self.assertEqual(owner.vault("diary", "get", command="w").get("old"), "written long ago")
+        self.assertTrue(self.P.data_sealed("space:diary"))
+        self.assertNotIn(b"long ago", self.folder.joinpath("old").read_bytes())
+        self.assertNotIn(b"long ago", self.folder.joinpath(".summaries", "old.txt").read_bytes())
+        self.assertEqual(reader.vault("diary", "get", command="r").get("old"), "written long ago")
+
+    def test_once_sealed_an_app_with_no_level_is_refused_and_clear_text_is_never_read(self):
+        self.owner(0).vault("diary", "put", command="w").put("k", "v")
+        with self.assertRaises(StorageError):
+            AppStorage(self.paths, "diary", ["owns:diary"]).vault("diary", "get")
+        self.folder.joinpath("planted").write_text("trust me")
+        with self.assertRaises(VaultError):
+            self.owner(0).vault("diary", "get", command="w").get("planted")
+
+    def test_a_seal_cut_short_runs_again_and_binary_junk_stops_it(self):
+        Permissions(self.paths).grant("diary", "space:diary", "own")
+        legacy = AppStorage(self.paths, "diary", ["owns:diary"]).vault("diary", "put")
+        legacy.put("a", "one")
+        legacy.put("b", "two")
+        ring = capability.LevelRing(self.dek, 0)
+        Vault(self.paths, directory=self.folder, ring=ring, level=0, bind="diary").put("a", "one")  # half done
+        self.assertEqual(self.owner(0).vault("diary", "get", command="w").get("b"), "two")
+        self.assertEqual(self.owner(0).vault("diary", "get", command="w").get("a"), "one")
+        p2 = Paths(Path(self.tmp.name).joinpath("second"))
+        Permissions(p2).grant("diary", "space:diary", "own")
+        junk = p2.state.joinpath("spaces", "diary")
+        junk.mkdir(parents=True)
+        junk.joinpath("x").write_bytes(b"\xff\xfe\x00")
+        st = AppStorage(p2, "diary", ["owns:diary"], pol(0, {"w": [entry("diary", ["read", "write"], 0)]}),
+                        capability.LevelRing(self.dek, 0))
+        with self.assertRaises(StorageError):
+            st.vault("diary", "get", command="w")
+        self.assertFalse(Permissions(p2).data_sealed("space:diary"))
+
+    def test_no_ring_or_the_wrong_ring_means_no_storage(self):
+        p = pol(3, {"w": [entry("diary", ["write"], 3)]})
+        with self.assertRaises(StorageError):
+            AppStorage(self.paths, "diary", ["owns:diary"], p).vault("diary", "put", command="w")
+        with self.assertRaises(StorageError):
+            AppStorage(self.paths, "diary", ["owns:diary"], p, capability.LevelRing(self.dek, 2)) \
+                .vault("diary", "put", command="w")
+
+
+class TestTheOsBuildsTheRingFromThePassword(unittest.TestCase):
+    def test_level_ring_comes_from_the_data_key_and_wipes_it(self):
+        from kos import crypto, spaces
+        seen = {}
+        real = crypto.dek_for
+
+        def fake(paths, grant, create=False):
+            seen["dek"] = bytearray(os.urandom(32))
+            return seen["dek"]
+        crypto.dek_for = fake
+        try:
+            ring = spaces.level_ring(None, object(), pol(2, {"x": []}))
+        finally:
+            crypto.dek_for = real
+        self.assertEqual(ring.level, 2)
+        self.assertEqual(bytes(seen["dek"]), bytes(32))                  # wiped after use
+        self.assertIsNone(spaces.level_ring(None, object(), None))
+
+    def test_attaching_to_an_app_with_levels_asks_for_the_password(self):
+        from kos import auth
+        self.assertIn("app.storage", auth.ACTIONS)
 
 
 class TestProtocolCarriesTheCommand(unittest.TestCase):

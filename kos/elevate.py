@@ -91,7 +91,7 @@ CHANGE = frozenset({
     "proof.write", "proof.fix", "snapshot.create", "routine.add", "routine.run", "routine.remove", "overlay.order",
     "compute.choose", "link.remove", "link.scope", "sync.run", "movein.copy", "shortcuts.profile", "ai.undo",
     "search.index", "autofill.remember", "autofill.change", "credential.add", "model.fetch", "model.start",
-    "model.stop", "model.remove", "norestart.refresh", "norestart.stop",
+    "model.stop", "model.remove", "norestart.refresh", "norestart.stop", "app.storage",
     *layers.USE_ACTIONS,
 })
 
