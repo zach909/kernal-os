@@ -55,7 +55,8 @@ app -> OS
     {"cmd": "request", "action": "open", "app": NAME, "mode": "tui"|"text"|"graphical"|"chars"|"cmd"}
     {"cmd": "request", "action": "open", "address": "kos://NAME[/path][?query]", "mode": ...}
     (either form may add "command": NAME - the `kos` command the palette is running; the OS checks that the command
-     opens exactly this app and logs it by name with its tier)
+     opens exactly this app and logs it by name with its tier; or "admin": true - run it as administrator, which
+     the OS always asks the password for, naming the app; see elevate.py)
                                          the same, as an address (see address.py); the app is told the path
     {"cmd": "request", "action": "status", "topic": "mouse"|"keyboard"|"display"}
                                          ask the OS how that part of THIS session stands (booted or not,
@@ -212,6 +213,11 @@ def _request(msg: dict) -> dict:
             if not isinstance(command, str) or not _APP_NAME_RE.match(command):
                 raise ProtocolError("request.command must be a command name")
             out["command"] = command
+        if "admin" in msg:              # as administrator: a question like any open, and always the password
+            if type(msg["admin"]) is not bool:
+                raise ProtocolError("request.admin must be true or false")
+            if msg["admin"]:
+                out["admin"] = True
         return out
     if action in ("focus", "close"):
         ident = msg.get("id")

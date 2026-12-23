@@ -140,14 +140,27 @@ def palette_check(paths: Paths, command: str, app: str) -> None:
 
 def open_background(paths: Paths, authority: Authority, name: str, mode: str = "tui", *,
                     address: str = "", spawner: Callable = spawn,
-                    release: Optional[Callable[[], None]] = None, wait: float = 5.0) -> Instance:
+                    release: Optional[Callable[[], None]] = None, wait: float = 5.0,
+                    admin: bool = False) -> Instance:
     """Start an app under a broker and return its instance. The one code path for ``kos open``,
     ``kos go``, the desktop and an app's ``open`` request. It goes through the layers (gui, app,
     kernel - see layers.py): a button for it, then its permit, then the password, the seal check
-    and the sandboxed launch. ``address`` is the path+query the app is told at start."""
+    and the sandboxed launch. ``address`` is the path+query the app is told at start.
+    ``admin``: run it as administrator (kos/elevate.py), until it closes."""
     address = check_launch(address)       # a bad address is refused before any password is asked
-    passage = layers.traverse(paths, authority, layers.Request("open", name, mode))
-    app, policy = passage.app, passage.policy
+    passage = layers.traverse(paths, authority, layers.Request("open", name, mode, admin=admin))
+    try:
+        return _start_background(paths, passage, address, spawner, release, wait)
+    except BaseException:
+        if passage.admin_run is not None:
+            passage.admin_run.end()
+        raise
+
+
+def _start_background(paths: Paths, passage: layers.Passage, address: str, spawner: Callable,
+                      release: Optional[Callable[[], None]], wait: float) -> Instance:
+    app, policy, run = passage.app, passage.policy, passage.admin_run
+    name, mode = passage.request.target, passage.request.mode
     if release:
         release()                          # e.g. close the TTY before forking the broker
     paths.ensure()
@@ -162,8 +175,11 @@ def open_background(paths: Paths, authority: Authority, name: str, mode: str = "
                     log_path=str(run_dir / f"{inst_id}.log"), started=time.time(),
                     system="system" in app.manifest.permissions,
                     asks=list(app.manifest.asks), admin="admin" in app.manifest.permissions,
-                    address=address, sha256=app.sha256, version=app.manifest.version)
+                    address=address, sha256=app.sha256, version=app.manifest.version,
+                    admin_run=run.token if run is not None else "")
     spawner(inst, app, mode, policy, registry, Path(inst.log_path), cache_dir)
+    if run is not None:
+        run.follow(inst.broker_pid)        # from here it ends with the app, not with this program
     if wait:
         wait_running(registry, inst_id, wait)
     return inst
@@ -351,7 +367,8 @@ class SystemBridge:
                 if req.get("command"):
                     palette_check(self.paths, req["command"], req["app"])
                 inst = open_background(self.paths, authority, req["app"], req["mode"],
-                                       address=req.get("address", ""), spawner=self._spawner)
+                                       address=req.get("address", ""), spawner=self._spawner,
+                                       admin=req.get("admin", False))
                 result(True, f"opened {inst.name}", id=inst.id)
                 return None
             if action == "close":

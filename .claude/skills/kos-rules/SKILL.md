@@ -33,7 +33,8 @@ disagree, say so and fix whichever is wrong. Do not paper over it.
      (zach, 2026-12-20): inside an admin session (`kos admin on`, `kos/elevate.py`) everyday
      commands do not ask again and an app's ask is a yes/no question. Put a new action in
      exactly one of `LOOK`, `CHANGE`, `ASK`, `PASSWORD` there (a test fails otherwise); a new
-     `Authority(...)` asks for the password unless it is given `elevation=` on purpose. Other
+     `Authority(...)` asks for the password unless it is given `elevation=` on purpose. One app
+     run as administrator (`kos run --admin`) gets the same for its own run (`elevate.AppRun`). Other
      checks (scan, seal, `requires`) add to the password, never replace it.
    - Work side: nothing is done until you ran it and checked it.
    - **Nothing runs unproven; no decimals** (`kos/proof.py`). Every `.kapp` carries

@@ -376,11 +376,14 @@ class App:
     def request_apps(self) -> None:
         self.send({"cmd": "request", "action": "apps"})
 
-    def request_open(self, app: str, mode: str = "tui", command: str = "") -> None:
-        """Ask the OS to open ``app``. ``command``: the ``kos`` command this runs (the palette); the OS checks it."""
+    def request_open(self, app: str, mode: str = "tui", command: str = "", admin: bool = False) -> None:
+        """Ask the OS to open ``app``. ``command``: the ``kos`` command this runs (the palette); the OS checks it.
+        ``admin``: ask to run it as administrator; the OS always asks the owner for the password."""
         msg = {"cmd": "request", "action": "open", "app": app, "mode": mode}
         if command:
             msg["command"] = command
+        if admin:
+            msg["admin"] = True
         self.send(msg)
 
     def request_address(self, address: str, mode: str = "tui") -> None:

@@ -55,6 +55,7 @@ ACTIONS: dict[str, str] = {
     "file.view": "view file",
     "app.run": "run app",
     "app.graphical": "run app graphically",
+    "app.admin": "run app as administrator",
     "app.network": "give app network access",
     "device.mouse": "boot mouse",
     "device.keyboard": "boot keyboard",
@@ -737,7 +738,7 @@ class Authority:
             return None
         from . import elevate
         app = self.asking_app
-        kind = elevate.decide(action, bool(app))
+        kind = self.elevation.decide(action, bool(app))
         if kind == elevate.NEEDS_PASSWORD:
             return None
         status = self.elevation.status()
