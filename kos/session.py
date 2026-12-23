@@ -23,6 +23,7 @@ cannot draw over the prompt.
 
 from __future__ import annotations
 
+import errno
 import os
 import select
 import signal
@@ -53,7 +54,7 @@ class SessionPrompter:
             if self.s.surface_dirty:
                 self.s.render()
             if not self.s.pending:
-                self.s.pull_input(0.5, include_app=False)
+                self.s.pull_input(500, include_app=False)
             while self.s.pending:
                 yield self.s.pending.popleft()
 
@@ -451,12 +452,16 @@ class Session:
             self.log.write(text + "\n")
             self.log.flush()
 
-    def pull_input(self, timeout: float, include_app: bool) -> None:
+    def pull_input(self, timeout_ms: int, include_app: bool) -> None:
         fds = list(self.devices.fds())
         if include_app and not self.channel.closed:
             fds.append(self.channel.fileno())
-        r, _, _ = select.select(fds, [], [], timeout)
-        for fd in r:
+        poller = select.poll()
+        for fd in fds:
+            poller.register(fd, select.POLLIN)
+        for fd, what in poller.poll(timeout_ms):
+            if what & select.POLLNVAL:
+                raise OSError(errno.EBADF, "an input device or the app's channel was closed under us")
             if include_app and fd == self.channel.fileno():
                 self.handle_app()
             else:
@@ -484,7 +489,9 @@ class Session:
                 if self.boot_queue and ready_for_boot:
                     self.boot_next_device()
                     continue
-                self.pull_input(0.25, include_app=True)
+                # normally a quarter second; sooner while the picture around the pointer is still settling
+                self.pull_input(getattr(self.surface, "REDRAW_MS", 250) if self.surface_dirty else 250,
+                                include_app=True)
                 # An interrupt that arrives before boot prompts have even started
                 # must still stop us; once boot_queue is empty the drain below finds
                 # it in order via route(), so this only needs to fire here.
