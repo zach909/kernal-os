@@ -30,6 +30,11 @@ APPS = ROOT / "store" / "apps"
 ALLOWED_KOS_IMPORTS = {"kos.sdk": None, "kos.office": {"app-library"}}
 
 
+def folder(name):
+    """Where an OS app's folder is: ``store/apps``, or ``apps`` for the desktop, search and the app builder."""
+    return APPS / name if (APPS / name).is_dir() else ROOT / "apps" / name
+
+
 def load(rel, name):
     spec = importlib.util.spec_from_file_location(name, ROOT / rel)
     mod = importlib.util.module_from_spec(spec)
@@ -43,7 +48,9 @@ class TestAppsFolder(unittest.TestCase):
 
     def test_every_function_of_the_os_is_a_folder_with_its_own_app(self):
         names = {p.name for p in self.folders()}
-        self.assertTrue({*SYSTEM_APPS, *FUNCTION_APPS} <= names)
+        for name in (*SYSTEM_APPS, *FUNCTION_APPS):
+            self.assertTrue((folder(name) / "manifest.json").is_file(), name)
+        self.assertTrue(names)
         for p in self.folders():
             has_app = (p / "manifest.json").is_file() or any(p.glob("*/manifest.json"))
             self.assertTrue(has_app, f"{p.name}: an apps/ folder must be an app (manifest.json) or hold programs")
@@ -51,7 +58,7 @@ class TestAppsFolder(unittest.TestCase):
     def test_each_app_packs_through_the_proof_gate_under_its_folder_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in (*SYSTEM_APPS, *FUNCTION_APPS):
-                m = pack(APPS / name, Path(tmp) / f"{name}.kapp")
+                m = pack(folder(name), Path(tmp) / f"{name}.kapp")
                 self.assertEqual(m.name, name)
                 self.assertEqual(KApp.from_file(Path(tmp) / f"{name}.kapp").manifest.name, name)
 
@@ -71,10 +78,10 @@ class TestAppsFolder(unittest.TestCase):
                     ok = key is not None and (ALLOWED_KOS_IMPORTS[key] is None or app in ALLOWED_KOS_IMPORTS[key])
                     self.assertTrue(ok, f"{path.relative_to(ROOT)} imports {mod}: apps carry their own code")
 
-    def test_the_status_apps_may_ask_for_status_and_nothing_else(self):
-        for name in ("mouse", "keyboard", "display"):
+    def test_the_status_apps_may_ask_for_status_and_the_keyboard_app_for_its_settings(self):
+        for name, more in (("mouse", []), ("keyboard", ["service:keyboard"]), ("display", [])):
             m = Manifest.parse((APPS / name / "manifest.json").read_bytes())
-            self.assertEqual(list(m.permissions), ["ask:status"], name)
+            self.assertEqual(list(m.permissions), ["ask:status", *more], name)
 
     def test_the_wallpaper_owns_one_folder_and_has_no_system_power(self):
         m = Manifest.parse((APPS / "wallpaper" / "manifest.json").read_bytes())

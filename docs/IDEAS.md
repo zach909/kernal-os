@@ -183,8 +183,8 @@ the code is still on that branch:
   and hardware blocks that open their monitors, and a cone-on-cylinder pointer. In #65 it is
   `kos/shell.py`, `looks.py`, `blocks.py`, `fbgfx.py`, `ttf.py`, `scenehost.py`, `scenelib.py` and
   `compositor.py` (about 3,500 lines). Why it was not ported: it replaces main's desktop instead of
-  adding to it, and it uses decimals throughout (alpha 0.16, scale factors), against the
-  whole-numbers rule. To bring it back, rebuild it on whole numbers, as an interface app that draws
+  adding to it. (It also uses decimals throughout, which OS code may not; an app may, since
+  2026-12-23.) To bring it back, rebuild it as an interface app that draws
   through the OS (#65's "interfaces are apps": normal, 3D, VR, AR, neural over a scene transport).
 - **One compositor library** shared by the OS's flat desktop and the interface apps, so the desktop
   is drawn the same way wherever it runs.

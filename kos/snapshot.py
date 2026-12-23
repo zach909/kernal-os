@@ -65,7 +65,6 @@ Honest limits
 * Owners are only restored when the restore runs as root (it does on a real KOS install).
 * Restoring a snapshot taken before this command existed puts back code that does not have it; the
   snapshots stay on disk but need a KOS that has ``kos snapshot`` to restore them.
-* Reading is by bytes, not by cell fill level (rule 9): no KOS driver supplies levels yet (README gaps).
 * Python, like the rest of the core today: not yet a native binary.
 """
 

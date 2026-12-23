@@ -89,6 +89,15 @@ class TestRuntimeGuard(unittest.TestCase):
         code, err = run(ALLOWED)
         self.assertEqual(code, 0, err)
 
+    def test_the_number_modules_work_under_the_guard(self):
+        code, err = run("import cmath, decimal, fractions, math, random, statistics, time\n"
+                        "        assert abs(math.sqrt(2) ** 2 - 2) < 1e-9 and 7 / 2 == 3.5\n"
+                        "        assert decimal.Decimal('0.1') * 3 == decimal.Decimal('0.3')\n"
+                        "        assert fractions.Fraction(1, 3) * 3 == 1 and cmath.sqrt(-1) == 1j\n"
+                        "        assert statistics.mean([1, 2]) == 1.5 and 0 <= random.random() < 1\n"
+                        "        assert statistics.stdev([1.0, 2.0, 4.0]) > 1.5 and time.time() > 0")
+        self.assertEqual(code, 0, err)
+
     def test_each_attack_is_refused_as_it_happens(self):
         for name, body in ATTACKS.items():
             with self.subTest(name):

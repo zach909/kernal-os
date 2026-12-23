@@ -559,6 +559,45 @@ def _link_list(ctx: Ctx) -> dict:
     return {"me": me, "peers": [_peer_view(p) for p in peers]}
 
 
+@service("connections.list")
+def _connections_list(ctx: Ctx) -> dict:
+    """One password for the whole picture. A damaged link or folder list is a line in ``problems``: the rest is
+    still true, and nothing from the damaged list is shown."""
+    from . import connections
+    out: dict = {"me": None, "peers": [], "folders": [], "problems": []}
+    with ctx.authority.authorize("connections.read") as grant:
+        out.update(connections.read())
+        try:
+            from . import linkdev
+            from .syncer import SyncError
+        except ImportError:
+            out["problems"].append("linked devices need the encryption library, which is not installed")
+            return out
+        try:
+            out["peers"] = [_peer_view(p) for p in linkdev.LinkStore(ctx.paths).peers(grant.key("link-store"))]
+            if linkdev.Identity.exists(ctx.paths):
+                i = linkdev.Identity.load(ctx.paths, grant)
+                out["me"] = {"name": i.name, "platform": i.platform}
+        except linkdev.LinkError as e:
+            out["problems"].append(str(e))
+        try:
+            out["folders"] = sorted(_folders(ctx).folders(grant.key("sync-folders")))
+        except SyncError as e:
+            out["problems"].append(str(e))
+    return out
+
+
+@service("connections.radio")
+def _connections_radio(ctx: Ctx, kind: str, on: bool) -> dict:
+    from . import connections
+    label = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth"}[kind]
+    with ctx.authority.authorize("connections.radio", f"{label} {'on' if on else 'off'}"):
+        try:
+            return connections.set_radio(kind, on)
+        except connections.ConnectionsError as e:
+            raise ServiceError(str(e)) from None
+
+
 @service("link.identify")
 @_domain
 def _link_identify(ctx: Ctx, name: str, platform: str) -> dict:
@@ -965,6 +1004,26 @@ def _fillcard_forget(ctx: Ctx, kind: str, value: str, who: str) -> dict:
     with ctx.authority.authorize("autofill.change", f"forget {what}") as g:
         gone, rows = _with_card(ctx, g, forget)
     return {"forgotten": gone, "entries": rows}
+
+
+# ---- the keyboard's layout and typing settings (kos/keylayout.py) ----------------------------------------
+
+@service("keyboard.show")
+def _keyboard_show(ctx: Ctx) -> dict:
+    """No password: a layout's name is not private, and the app shows it before there is anything to change."""
+    from . import keylayout
+    problem = ""
+    try:
+        now = keylayout.current(ctx.paths)
+    except keylayout.KeyboardError as e:
+        now, problem = keylayout.Settings(), f"{e}; using the US layout"
+    return {**now.as_dict(), "problem": problem, "layouts": keylayout.describe(), "accents": keylayout.ACCENTS}
+
+
+@service("keyboard.change")
+def _keyboard_change(ctx: Ctx, layout: str, repeat: str, caps: str) -> dict:
+    from . import keylayout
+    return keylayout.choose(ctx.paths, ctx.authority, keylayout.Settings(layout, repeat, caps)).as_dict()
 
 
 # ---- senses, folder trees and zips ----------------------------------------------------------------------

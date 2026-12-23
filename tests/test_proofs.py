@@ -24,6 +24,10 @@ class TestProofs(unittest.TestCase):
         # ... and if it could read ABOVE its level.
         self.assertFalse(proofs.levels_never_flow_down(read_ok=lambda app, obj: obj <= app + 1))
 
+    def test_a_stronger_bend_would_break_the_lens_proof(self):
+        # Negative control: past full strength the middle of the lens would be mirrored.
+        self.assertFalse(proofs.lens_stays_inside_itself(strongest=2))
+
     def test_negative_controls_are_not_provable(self):
         a, b = z3.BitVecs("a b", 64)
         # a nonce that keeps only 32 bits of the counter is NOT injective

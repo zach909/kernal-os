@@ -225,6 +225,19 @@ chunk           args {"space":"docs","mode":"chunk","path":"a/b.txt","offset":0,
   bytes sent reach the end of the file.
 * Symlinks, devices, and the folder's own bookkeeping (`.kos-trash`, `.kos-tmp-*`) are not listed.
 
+Two more modes look at one place without walking the whole folder (a remote drive uses them, `clients/kosdrive`):
+
+```
+list            args {"space":"docs","mode":"list","path":"a","after":"","limit":1500}       (path "" is the top)
+                data {"items":[{"name":"b.txt","dir":false,"n":1234,"m":1766000000}],"next":"<last name, or empty>"}
+stat            args {"space":"docs","mode":"stat","path":"a/b.txt","hash":true}
+                data {"name":"b.txt","dir":false,"n":1234,"m":1766000000,"h":"<sha256 hex>"}
+```
+
+* `m` is the modification time in whole seconds since 1970. `n` is 0 for a folder. `h` is only sent when `hash` is
+  true and the path is a file (the holder reads the whole file to answer).
+* What a manifest leaves out (symlinks, devices, `.kos-` names, names 5.1 refuses) is left out here too.
+
 ### 5.3 `sync.apply`
 
 Every call takes `{"space":"docs","op":...,"path":...}` plus:
@@ -234,6 +247,9 @@ begin   "size":N, "hash":"<sha256>", "replaces":"<sha256 of the file you expect 
 chunk   "offset":N, "data":"<base64, at most 196608 bytes>"     (in order: offset = bytes sent so far)
 end                                                             response data {"hash":"..."}
 trash   "hash":"<sha256 the file must still have>"              response data {"trashed":true}
+mkdir   (nothing more; the folder above must exist)
+rmdir   (nothing more; only an empty folder)
+rename  "to":"<new path in the same shared folder>"             (a file or a folder; never replaces anything)
 ```
 
 * **Nothing is written until the bytes are right.** The receiver writes a temporary file in the same folder, checks
@@ -289,7 +305,8 @@ world-write from modes.
 
 ## 7. What is not covered
 
-* No client for iPhone, Android, Windows or macOS exists here. This is the specification and the vectors only.
+* No sync client for iPhone, Android, Windows or macOS exists here. `clients/kosdrive` speaks sections 2 to 5.3 to open a
+  folder as a drive (Python, run on Linux only so far).
 * No discovery (mDNS, Bluetooth, QR) and no NAT traversal. A link needs an address and a port, and on KOS a firewall
   rule for it. A phone on a carrier network is not reachable without something more.
 * No rename detection (a rename is a delete plus a new file), no delta transfer (whole files), no resume of a

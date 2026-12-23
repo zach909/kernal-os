@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from . import cellfile
+from . import fileread
 from .auth import AuditLog, Authority
 from .paths import Paths, atomic_write
 
@@ -208,8 +208,8 @@ class Journal:
                 if p.stat(follow_symlinks=False).st_size > MAX_SNAPSHOT:
                     out.append(Change(str(p), b"", reversible=False))
                     continue
-                out.append(Change(str(p), cellfile.read_bytes(p)))
-            except (cellfile.NotAFile, OSError):
+                out.append(Change(str(p), fileread.read_bytes(p)))
+            except (fileread.NotAFile, OSError):
                 out.append(Change(str(p), b"", reversible=False))
         return out
 
@@ -235,8 +235,8 @@ class Journal:
         if not os.path.lexists(p):
             return None
         try:
-            return _sha(cellfile.read_bytes(p))
-        except (cellfile.NotAFile, OSError):
+            return _sha(fileread.read_bytes(p))
+        except (fileread.NotAFile, OSError):
             return "not-a-file"
 
     # ---- writing entries -----------------------------------------------------------------------

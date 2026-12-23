@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Spin</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f1a; color: #e8ecf6; font: 16px system-ui, sans-serif }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100% }
+  p { position: fixed; left: 1rem; bottom: 1rem; margin: 0; max-width: 30rem }
+</style>
+<canvas></canvas>
+<p id="say">Starting</p>
+<script type="module">
+  // The file is stored on the KOS computer. Everything below runs on the computer whose screen you are looking at.
+  const shade = await (await fetch("ring.glsl")).text();
+  const canvas = document.querySelector("canvas"), say = document.getElementById("say");
+  const gl = canvas.getContext("webgl2");
+  if (!gl) {
+    say.textContent = "This browser has no WebGL 2, so it cannot draw this page.";
+  } else {
+    const part = (kind, text) => {
+      const s = gl.createShader(kind);
+      gl.shaderSource(s, text);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) say.textContent = gl.getShaderInfoLog(s);
+      return s;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, part(gl.VERTEX_SHADER, `#version 300 es
+      void main() { gl_Position = vec4(vec2(gl_VertexID % 2, gl_VertexID / 2) * 4.0 - 1.0, 0, 1); }`));
+    gl.attachShader(prog, part(gl.FRAGMENT_SHADER, shade));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+    const size = gl.getUniformLocation(prog, "size"), time = gl.getUniformLocation(prog, "time");
+    const draw = (now) => {
+      canvas.width = innerWidth * devicePixelRatio;
+      canvas.height = innerHeight * devicePixelRatio;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform2f(size, canvas.width, canvas.height);
+      gl.uniform1f(time, now / 1000);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      requestAnimationFrame(draw);
+    };
+    say.textContent = "Stored on the KOS computer, drawn by this one.";
+    requestAnimationFrame(draw);
+  }
+</script>

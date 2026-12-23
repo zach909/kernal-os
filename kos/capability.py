@@ -100,7 +100,7 @@ def parse(raw: bytes) -> Policy:
         raise CapabilityError(f"commands must name 1 to {MAX_COMMANDS} commands")
     out = {}
     for cmd, entries in cmds.items():
-        if not isinstance(cmd, str) or not COMMAND_RE.match(cmd):
+        if not isinstance(cmd, str) or not COMMAND_RE.fullmatch(cmd):
             raise CapabilityError(f"bad command name {cmd!r}")
         if not isinstance(entries, list) or len(entries) > MAX_ENTRIES:
             raise CapabilityError(f"{cmd}: a list of at most {MAX_ENTRIES} objects")
@@ -111,7 +111,7 @@ def parse(raw: bytes) -> Policy:
                 raise CapabilityError(f"{cmd}: each object is exactly {{kind, name, rights, level}}")
             if e["kind"] not in KINDS:
                 raise CapabilityError(f"{cmd}: kind must be one of {', '.join(KINDS)}")
-            if not isinstance(e["name"], str) or not NAME_RE.match(e["name"]):
+            if not isinstance(e["name"], str) or not NAME_RE.fullmatch(e["name"]):
                 raise CapabilityError(f"{cmd}: name {e['name']!r} is not one object typed out (no wildcards)")
             rights = e["rights"]
             if not isinstance(rights, list) or not rights or len(set(rights)) != len(rights) \
