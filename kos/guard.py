@@ -218,7 +218,7 @@ class Guard:
         the screen), or None to drop it. Dropping never ends the app: the hardware is the owner's."""
         kind = ev.get("type") if isinstance(ev, dict) else None
         if kind == "interrupt":
-            return {"type": "interrupt"}        # Ctrl-C is the OS's; it is never judged or delayed
+            return {"type": "interrupt"}        # Ctrl-Q is the OS's; it is never judged or delayed
         if kind == "search":                    # the Windows key: no fields, rebuilt, never forwarded
             self.ok("input", "event-shape")
             return {"type": "search"}

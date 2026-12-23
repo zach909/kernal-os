@@ -26,7 +26,7 @@ from test_linkdev import Device  # noqa: E402
 
 EV_KEY = 1
 CODES = {"ctrl": 29, "shift": 42, "alt": 56, "super": 125, "escape": 1, "tab": 15, "e": 18, "t": 20, "s": 31,
-         "c": 46, "space": 57, "period": 52, "slash": 53, "f2": 60, "f5": 63, "print": 99, "x": 45, "a": 30}
+         "c": 46, "q": 16, "v": 47, "space": 57, "period": 52, "slash": 53, "f2": 60, "f5": 63, "print": 99, "x": 45, "a": 30}
 
 
 def raw(code, value):
@@ -59,9 +59,11 @@ class TestChordNames(unittest.TestCase):
                 c = shortcuts.chord(written)
                 self.assertEqual(g.input_event({"type": "key", "key": c}, 80, 24), {"type": "key", "key": c}, c)
 
-    def test_ctrl_c_is_the_interrupt_in_every_form(self):
-        for keys in (("ctrl", "c"), ("ctrl", "shift", "c"), ("ctrl", "alt", "c"), ("ctrl", "super", "c")):
-            self.assertEqual(EvdevTranslator(80, 24).feed(press(*keys)), [{"type": "interrupt"}], keys)
+    def test_ctrl_c_is_never_the_interrupt_and_ctrl_q_is(self):
+        for keys, want in ((("ctrl", "c"), "ctrl-c"), (("ctrl", "shift", "c"), "ctrl-shift-c"), (("ctrl", "alt", "c"), "ctrl-c"),
+                           (("ctrl", "super", "c"), "ctrl-c"), (("ctrl", "v"), "ctrl-v"), (("super", "c"), "super-c")):
+            self.assertEqual(EvdevTranslator(80, 24).feed(press(*keys)), [{"type": "key", "key": want}], keys)
+        self.assertEqual(EvdevTranslator(80, 24).feed(press("ctrl", "q")), [{"type": "interrupt"}])
 
     def test_keys_without_alt_or_super_are_as_before(self):
         t = EvdevTranslator(80, 24)
@@ -104,14 +106,14 @@ class TestProfiles(unittest.TestCase):
         self.assertEqual(b["super-e"], "files")
         text = "\n".join(shortcuts.describe(shortcuts.PROFILES["windows"]))
         self.assertIn("not in KOS yet", text)
-        self.assertIn("Ctrl+C leaves the app", text)
+        self.assertIn("Ctrl+C copies", text)
 
     def test_no_profile_binds_a_reserved_key(self):
         for p in shortcuts.PROFILES.values():
             self.assertFalse(set(shortcuts.bindings(p)) & shortcuts.RESERVED, p.name)
-        bad = shortcuts.Profile("bad", "bad", (("Ctrl + C", "home"),))
-        with self.assertRaises(shortcuts.ShortcutError):
-            shortcuts.bindings(bad)
+        for key in ("Ctrl + C", "Ctrl + V", "Ctrl + Q"):
+            with self.assertRaises(shortcuts.ShortcutError):
+                shortcuts.bindings(shortcuts.Profile("bad", "bad", ((key, "home"),)))
 
     def test_touch_profiles_name_a_key_for_each_gesture_kos_can_do(self):
         for name in ("android", "ios"):

@@ -13,8 +13,8 @@ the owner has booted that device for that app with the password.
   forwarding keystrokes to the app". Until then keystrokes only ever reach the
   OS's secure prompt.
 
-Ctrl-C is reserved by the OS in every mode: it always ends the app session, so
-an app can never trap you.
+Ctrl-Q is reserved by the OS in every mode: it always leaves the app, so an app
+can never trap you. Ctrl-C never stops anything: it copies (kos/clip.py).
 """
 
 from __future__ import annotations
@@ -235,7 +235,7 @@ class EvdevTranslator:
         base = lay.levels(code)[0]
         if code in _NAMED or not base or alt or self.meta or self.ctrl:
             # a named key, the space bar or a chord. A chord is named by what the key types if that has a plain
-            # name (Ctrl-C is the key that types c), else by the US key in the same place
+            # name (Ctrl-Q is the key that types q), else by the US key in the same place
             if not (base.isascii() and base.isalnum()) and base not in _CHORD_NAME:
                 base = _US.get(code, " ")[0]
                 if base == " " and code != 57 and code not in _NAMED:
@@ -283,14 +283,14 @@ class EvdevTranslator:
             return None
         ch = pair[1] if self.shift else pair[0]
         if self.ctrl:
-            if ch.lower() == "c":
+            if ch.lower() == "q":
                 return {"type": "interrupt"}
             return {"type": "key", "key": "ctrl-" + ch.lower()}
         return {"type": "key", "key": ch}
 
     def _chord(self, code: int, alt: bool, base: str = "") -> Optional[dict]:
         """A key with alt or super (or ctrl and shift) held: ``ctrl-shift-escape``, ``alt-tab``, ``super-e``.
-        Modifiers in the order ctrl, alt, shift, super. Ctrl-C stays the interrupt in every form."""
+        Modifiers in the order ctrl, alt, shift, super. Ctrl-C with Alt or Super held as well is still Ctrl-C."""
         if code in _NAMED:
             key = _NAMED[code]
         elif base.strip() or code in _US:
@@ -298,8 +298,8 @@ class EvdevTranslator:
             key = _CHORD_NAME.get(base, base)
         else:
             return None
-        if key == "c" and self.ctrl:
-            return {"type": "interrupt"}
+        if key == "c" and self.ctrl and (alt or self.meta):
+            return {"type": "key", "key": "ctrl-c"}
         mods = [m for m, on in (("ctrl", self.ctrl), ("alt", alt), ("shift", self.shift),
                                 ("super", self.meta)) if on]
         return {"type": "key", "key": "-".join(mods + [key])}

@@ -103,7 +103,7 @@ class PressKey(Screen):
         self.inp, self.done = (TextInput(''), done)
 
     def render(self, w, h):
-        return ['', '  Hold the keys together, or type them:  Win + B   Ctrl + Alt + N   F5', '', '  > ' + self.inp.render(), '', "  It needs Ctrl, Alt or Win (or an F key). Ctrl+C is always the OS's.", '  Type a key that already does something, and Ctrl+Q (it closes this app).']
+        return ['', '  Hold the keys together, or type them:  Win + B   Ctrl + Alt + N   F5', '', '  > ' + self.inp.render(), '', '  It needs Ctrl, Alt or Win (or an F key), and may already do something.', "  Never Ctrl+C (copy), Ctrl+V (paste) or Ctrl+Q (leave): those are the OS's."]
 
     def key(self, k):
         if k == 'escape':

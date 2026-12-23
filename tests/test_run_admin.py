@@ -410,7 +410,9 @@ class TestOnARealTerminal(RunEnv):
         inst = Registry(self.paths).list()[0]
         self.assertTrue(inst.admin_run)
         self.assertIsNone(elevate.app_run(self.paths, "tool", inst.admin_run))     # another terminal session: no
-        os.write(self.fd, b"\x03")
+        os.write(self.fd, b"\x03")              # Ctrl-C copies: the app is still there
+        self.assertIn("ADMINISTRATOR", self.until("copied"))
+        os.write(self.fd, b"\x11")              # Ctrl-Q leaves
         self.until("LEFT")
         os.kill(inst.broker_pid, signal.SIGTERM)
         self.nothing_answers()

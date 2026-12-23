@@ -16,7 +16,7 @@ write the storage and compute SHA-256 can forge a copy, so this heals accidents,
 If handling a key raises an error, the app drops its in-memory state, reloads from storage, logs it and
 carries on, instead of dying. Whole numbers only (no decimals); it needs only the 'storage' permission.
 
-Keys: up/+ add 1   down/- subtract 1   c check now   d damage a copy (test the healing)   Ctrl-C back
+Keys: up/+ add 1   down/- subtract 1   c check now   d damage a copy (test the healing)   Ctrl-Q back
 """
 
 import hashlib
@@ -156,7 +156,7 @@ def rows(state):
 def tui_lines(state):
     lines = [""] + ["  " + r for r in rows(state)] + ["", "  heals so far (newest last):"]
     lines += ["    " + s for s in state["log"][-6:]] or ["    none yet"]
-    lines += ["", "  up/down change   c check   d damage a copy   Ctrl-C back"]
+    lines += ["", "  up/down change   c check   d damage a copy   Ctrl-Q back"]
     if state["note"]:
         lines += ["", "  " + state["note"]]
     return lines
@@ -173,7 +173,7 @@ def draw_graphical(app, state):
     for s in state["log"][-5:]:
         c.text(8, y, s.upper()[:60], "#a0a0ff")
         y += 12
-    c.text(6, app.height - 12, "UP/DOWN CHANGE  C CHECK  D DAMAGE  CTRL-C BACK", "#6080a0")
+    c.text(6, app.height - 12, "UP/DOWN CHANGE  C CHECK  D DAMAGE  CTRL-Q BACK", "#6080a0")
     app.present(c)
 
 

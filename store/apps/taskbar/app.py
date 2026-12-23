@@ -88,7 +88,7 @@ def tui_lines(state):
         lines += ["", "  Pinned (by your mods)", ""]
         lines += [f"    {PIN_KEYS[n]}  {label:<14} {address}" for n, (label, address) in enumerate(marks)]
     lines += ["", "  l  App Library      r  refresh      1-9  switch to that app",
-              "  Right mouse = App Library      Ctrl-C leaves the desktop"]
+              "  Right mouse = App Library      Ctrl-Q leaves the desktop"]
     if state["note"]:
         lines += ["", "  " + state["note"]]
     return lines

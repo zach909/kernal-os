@@ -10,7 +10,7 @@ command (`key`, `pointer`, `button`, `scroll`), only after the owner booted
 that device with the password.
 
 **So the AI:** never passes a device or raw event into the sandbox, makes a
-new input a validated command tied to a booted device, keeps Ctrl-C and
+new input a validated command tied to a booted device, keeps Ctrl-Q and
 right-click with the OS, and tests with scripted devices.
 
 A click is never delivered to an app as a device. The OS reads the device and
@@ -26,7 +26,7 @@ mouse/keyboard --> devices.py (OS only) --> session.py route() --> app (as a com
 |---|---|
 | Terminal and evdev devices, key translation | `kos/devices.py` |
 | Key parser for terminals | `kos/term.py` |
-| Routing, booting, overlay, Ctrl-C | `kos/session.py` |
+| Routing, booting, overlay, Ctrl-Q, copy and paste | `kos/session.py` |
 | Command shapes the app receives | `kos/protocol.py` |
 
 ## Booting a device
@@ -39,13 +39,16 @@ mouse/keyboard --> devices.py (OS only) --> session.py route() --> app (as a com
 - **Keyboard:** the OS has to read it anyway (that is how you type the
   password). "Booting" it means *starting to forward keys to the app*. Until
   then keystrokes reach only the OS prompt.
-- **Ctrl-C is reserved by the OS in every mode.** An app can never trap you.
+- **Ctrl-Q is reserved by the OS in every mode** (the `interrupt` event). An app can never trap you.
+- **Ctrl-C never stops anything** (zach, 2026-12-23). `Session._copy` copies from the page the app last drew
+  (`kos/clip.py`), then sends the key `ctrl-c`, which an app may answer with `App.copy(text)`. Ctrl-V sends `paste`;
+  the SDK types it into the field on the page, which it knows by the cursor (`▌`, or `_` after the text). Draw one of
+  those in a new text field, or paste will not work there.
 - **Windows key** (evdev KEY_LEFTMETA/KEY_RIGHTMETA) pressed and released alone becomes a `search` event:
   `Session.route` switches to `search_to` (the search popup) once the keyboard is booted and never forwards it.
   With another key it is the `super` of a chord. A terminal cannot send it, so it only works on the real keyboard.
 - **Chords** (`kos/shortcuts.py`): with alt or super held (or ctrl and shift), a key is sent as one name, modifiers
-  in the order ctrl, alt, shift, super: `ctrl-shift-escape`, `alt-tab`, `shift-super-s`. Ctrl-C stays the interrupt
-  in every form. `Session(shortcuts=...)` maps a chord to a desktop move (given by the desktop, never an app); a
+  in the order ctrl, alt, shift, super: `ctrl-shift-escape`, `alt-tab`, `shift-super-s`. Ctrl-Q stays the interrupt. `Session(shortcuts=...)` maps a chord to a desktop move (given by the desktop, never an app); a
   mapped chord never reaches the app, an unmapped one does as a `key`.
 - **Right mouse** is consumed by `Session.route` when `right_click_to` is set
   (the App Library). It is never forwarded to the app.
@@ -69,7 +72,7 @@ well-formed key (one printable character or a plain name such as `up`, `f5`, `ct
 middle, right, with `pressed` a bool) or scroll goes on, rebuilt from known fields, coordinates clamped
 to the surface. A bad one is dropped and audited (the first five of a kind), the app lives. Pointer
 moves and scrolls beyond 2,000 a second are dropped; a click is never dropped (a lost release leaves a
-button stuck). Ctrl-C is never judged. A layer with `has_pointer = False` (text) drops every pointer
+button stuck). Ctrl-Q is never judged. A layer with `has_pointer = False` (text) drops every pointer
 event and is never offered the mouse to boot. There is no key-rate limit.
 
 ## Testing without hardware

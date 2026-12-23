@@ -9,8 +9,9 @@ attaches your terminal to one of them at a time:
 * the Windows key, anywhere, -> the search popup (also the OS's; no app sees it);
 * the right mouse button, anywhere, -> the App Library (the OS handles it; no
   app ever sees it);
-* Ctrl-C detaches from an app and returns to the taskbar; Ctrl-C on the
-  taskbar leaves the desktop. Nothing is closed by leaving.
+* Ctrl-Q detaches from an app and returns to the taskbar; Ctrl-Q on the
+  taskbar leaves the desktop. Nothing is closed by leaving. Ctrl-C copies and
+  Ctrl-V pastes, from one app to another too (kos/clip.py).
 * the shortcut profile the owner chose (kos/shortcuts.py: Win+E, Alt+Tab, Cmd+Space...) -> one of the same
   moves: an instance above, home, the app you were in before, or open an installed app (password, as any
   open). A chord the profile takes never reaches the app.

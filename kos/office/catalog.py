@@ -73,7 +73,7 @@ def _sheet_opener(host):
     def op(name, text, save):
         try: cells = json.loads(text) if text.strip().startswith("{") else {}
         except ValueError: cells = {}
-        return SheetEditor(name, Sheet(cells), lambda sh: save(json.dumps(sh.cells)))
+        return SheetEditor(name, Sheet(cells), lambda sh: save(json.dumps(sh.cells)), board=getattr(host, "app", None))
     return op
 
 

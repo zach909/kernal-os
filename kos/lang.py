@@ -673,6 +673,9 @@ def run_shell(execute, read, say, prompt: str = "kos> ", explain: bool = False) 
         except EOFError:
             say("")
             return last
+        except KeyboardInterrupt:           # it stops a command, never the shell
+            say("")
+            continue
         result = interpret(raw)
         if result.kind == "empty":
             continue

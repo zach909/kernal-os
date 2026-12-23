@@ -1,7 +1,7 @@
 """Mouse: the mouse: whether the OS has booted it, how it is read, who gets the right button
 
 It never opens a device. It *asks* the OS (``request status``) and shows the answer. It needs
-only ``ask:status``: it cannot open, close or switch apps. Keys: r refreshes. Ctrl-C is the OS's.
+only ``ask:status``: it cannot open, close or switch apps. Keys: r refreshes. Ctrl-Q is the OS's.
 """
 
 from kos.sdk import App, Canvas
@@ -20,7 +20,7 @@ def rows(state):
 def tui_lines(state):
     lines = ["", "  " + BLURB, ""]
     lines += [f"    {n:<14} {v}" for n, v in rows(state)]
-    return lines + ["", "  r  refresh      Ctrl-C  back"]
+    return lines + ["", "  r  refresh      Ctrl-Q  back"]
 
 
 def draw_graphical(app, state):
@@ -29,7 +29,7 @@ def draw_graphical(app, state):
     for n, v in rows(state):
         c.text(8, y, (n + "  " + v).upper()[:60], "#a0ffa0")
         y += 12
-    c.text(6, app.height - 12, "R REFRESH  CTRL-C BACK", "#6080a0")
+    c.text(6, app.height - 12, "R REFRESH  CTRL-Q BACK", "#6080a0")
     app.present(c)
 
 

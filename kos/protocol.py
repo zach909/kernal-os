@@ -21,6 +21,10 @@ OS -> app
                         characters, W x H is the grid in the app's own pixels, CELL_W x CELL_H per cell, and a
                         click is reported at the pixel in the middle of the cell it landed on)
     {"cmd": "key", "key": "a" | "enter" | "backspace" | "up" | ...}
+    {"cmd": "paste", "text": str}
+                       the owner pressed Ctrl-V: the text they copied (kos/clip.py). Sent at no other time. The SDK
+                       types it into the text field on the page, or hands the app the key "ctrl-v" with
+                       ``app.pasted`` set when the page has none. Ctrl-C arrives as the key "ctrl-c".
     {"cmd": "pointer", "x": X, "y": Y}
     {"cmd": "button", "button": "left"|"middle"|"right", "pressed": bool, "x": X, "y": Y}
     {"cmd": "scroll", "dy": -1|1, "x": X, "y": Y}
@@ -63,6 +67,11 @@ app -> OS
                                          which backend, the screen size). Read-only; needs 'ask:status' or
                                          'system'. This is how the mouse, keyboard and display apps work:
                                          they never open a device, they ask.
+    {"cmd": "request", "action": "copy", "text": str}
+                                         what is picked in this app, as the answer to the key "ctrl-c". Refused at
+                                         any other time (once per Ctrl-C, within two seconds). Needs no permission:
+                                         the owner's Ctrl-C is the permission. Without it the OS copies what it
+                                         finds on the page.
     {"cmd": "request", "action": "focus", "id": INSTANCE}      switch the desktop to an open app
     {"cmd": "request", "action": "close", "id": INSTANCE}
     {"cmd": "request", "action": "kernel"}                     what the Linux kernel protects (needs ask:kernel)
@@ -102,7 +111,7 @@ import re
 import socket
 from typing import Any
 
-from . import corewire
+from . import clip, corewire
 from .address import AddressError, parse as parse_address
 from .servicespec import SPECS, SpecError
 from .kapp import ID_RE, INSTANCE_RE
@@ -247,6 +256,15 @@ def _request(msg: dict) -> dict:
         if not isinstance(topic, str) or topic not in STATUS_TOPICS:
             raise ProtocolError(f"request.topic must be one of {STATUS_TOPICS}")
         return {"cmd": "request", "action": "status", "topic": topic}
+    if action == "copy":
+        extra = set(msg) - {"cmd", "action", "text"}
+        if extra:
+            raise ProtocolError(f"request.copy has no field {sorted(extra)[0]!r}")
+        text = msg.get("text")
+        if not isinstance(text, str) or len(text) > clip.MAX_TEXT:
+            raise ProtocolError(f"request.text must be text of at most {clip.MAX_TEXT} characters")
+        return {"cmd": "request", "action": "copy",
+                "text": "\n".join(clean_text(line, clip.MAX_TEXT) for line in text.split("\n"))}
     if action in ("kernel", "admin"):
         extra = set(msg) - {"cmd", "action"}
         if extra:

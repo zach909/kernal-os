@@ -384,8 +384,9 @@ def adjust_formula(raw: str, dr: int, dc: int) -> str:
 class SheetEditor(Screen):
     CW = 10
 
-    def __init__(self, name: str, sheet: Sheet, on_save):
+    def __init__(self, name: str, sheet: Sheet, on_save, board=None):
         self.title, self.sh, self.on_save = name, sheet, on_save
+        self.board = board          # the kos.sdk App (its clipboard side), or None
         self.r = self.c = 0
         self.top = self.left = 0
         self.inp: TextInput | None = None
@@ -431,6 +432,7 @@ class SheetEditor(Screen):
             if k == "enter": self.commit(); self.r = min(self.r + 1, Sheet.MAXR - 1)
             elif k == "tab": self.commit(); self.c = min(self.c + 1, Sheet.MAXC - 1)
             elif k == "escape": self.inp = None
+            elif k == "ctrl-c": self.copy(self.inp.value)
             else: self.inp.key(k)
             return
         if k == "up": self.r = max(0, self.r - 1)
@@ -442,9 +444,9 @@ class SheetEditor(Screen):
         elif k == "home": self.c = 0
         elif k == "enter": self.inp = TextInput(self.sh.raw(self.ref))
         elif k in ("delete", "backspace"): self.sh.set(self.ref, ""); self.dirty = True
-        elif k == "ctrl-c": self.clip, self.clip_at = self.sh.raw(self.ref), (self.r, self.c); self.msg = "copied"
+        elif k == "ctrl-c": self.copy(self.sh.raw(self.ref)); self.msg = "copied"
         elif k == "ctrl-v":
-            self.sh.set(self.ref, adjust_formula(self.clip, self.r - self.clip_at[0], self.c - self.clip_at[1])); self.dirty = True
+            self.paste(self.board.pasted if self.board is not None else self.clip)
         elif k == "ctrl-d":      # fill down from the cell above
             if self.r:
                 self.sh.set(self.ref, adjust_formula(self.sh.raw(f"{col_name(self.c)}{self.r}"), 1, 0)); self.dirty = True
@@ -456,6 +458,17 @@ class SheetEditor(Screen):
             return ("pop", None)
         elif len(k) == 1 and k.isprintable():
             self.inp = TextInput(""); self.inp.key(k)
+
+    def copy(self, text):
+        self.clip, self.clip_at = text, (self.r, self.c)
+        if self.board is not None: self.board.copy(text)
+
+    def paste(self, text):
+        """A cell copied here moves its formula along; text from elsewhere fills one cell a line, downwards."""
+        lines = [adjust_formula(text, self.r - self.clip_at[0], self.c - self.clip_at[1])] if text == self.clip else text.split("\n")
+        for i, line in enumerate(lines[:Sheet.MAXR - self.r]):
+            self.sh.set(f"{col_name(self.c)}{self.r + 1 + i}", line)
+        self.dirty = True
 
     def save(self):
         self.on_save(self.sh); self.dirty = False; self.msg = "saved"
