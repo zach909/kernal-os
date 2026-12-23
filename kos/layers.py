@@ -59,6 +59,11 @@ UNATTENDED = (OPEN, CLOSE)
 TOKEN_ACTIONS = (CLOSE,)
 PRIVILEGED_TOKEN_ACTIONS = (OPEN, "app.run", "app.graphical")
 
+# The same actions for an admin session (kos/elevate.py), which decides how each is asked for. It only classifies
+# them: the asking still happens here, so the gui and app layers still run first.
+MOD = "app.mod"
+USE_ACTIONS = (OPEN, "app.run", "app.graphical", CLOSE, "app.extend", "app.unextend")
+
 
 @dataclass(frozen=True)
 class Request:

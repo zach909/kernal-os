@@ -260,7 +260,8 @@ def commit_keyring(paths: Paths, blob: Optional[bytes]) -> None:
 
 def _has_sealed_data(paths: Paths) -> bool:
     if paths.credentials_file.exists() or paths.routines_file.exists() \
-            or paths.state.joinpath("autofill", "card.bin").exists():
+            or paths.state.joinpath("autofill", "card.bin").exists() \
+            or paths.state.joinpath("shortcuts-own.bin").exists():
         return True
     try:
         if any(paths.snapshots.glob("*.snap")):

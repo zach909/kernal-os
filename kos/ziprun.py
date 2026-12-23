@@ -199,7 +199,7 @@ def _default_launcher(app: KApp, cache_dir: Path, paths: Paths):
     proc = loader.launch(loader.plan(app, theirs.fileno(), "cmd", cache_dir), policy,
                          paths.logs.joinpath("ziprun.log"), paths=paths, app=app)
     theirs.close()
-    return proc, Channel(mine)
+    return proc, Channel(mine, "cmd")
 
 
 def run_zip(paths: Paths, get_authority: Callable[[], Authority], path: str, seconds: int = 30, *,

@@ -220,6 +220,22 @@ class App:
     # --- durable storage (needs the 'storage' permission) -----------------
     # Blocking round trips: the OS answers a vault command straight away and
     # never prompts. Any other event that arrives meanwhile is kept for events().
+    # An app that ships permissions.json (kos/capability.py) says which of its commands is running, and
+    # the OS lets each storage request do only what that command lists:  with app.command("save"): ...
+    command_name: Optional[str] = None
+
+    def command(self, name: str):
+        app = self
+
+        class _In:
+            def __enter__(self):
+                self.before, app.command_name = app.command_name, name
+                return app
+
+            def __exit__(self, *exc):
+                app.command_name = self.before
+        return _In()
+
     def _vault(self, op: str, key: str = "", value: Optional[str] = None, space: Optional[str] = None,
                store: Optional[str] = None) -> dict:
         self._seq += 1
@@ -232,6 +248,8 @@ class App:
             msg["space"] = space
         if store is not None:
             msg["store"] = store
+        if self.command_name is not None:
+            msg["command"] = self.command_name
         self.send(msg)
         while True:
             ev = self._read_event()
