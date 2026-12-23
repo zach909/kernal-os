@@ -654,6 +654,7 @@ Every line you type is a command. Say what you want, in your own language:
   desktop              the taskbar (right mouse = App Library)
   permit hello         let an app run at all   revoke hello   take that away
   admin                the elevated administrator keyboard
+  ai on                say anything: the assistant on this computer answers with a command (ai off)
   help / exit
 
 Code is a command too: a line of code is run as a sandboxed one-shot app
@@ -662,20 +663,28 @@ Code is a command too: a line of code is run as a sandboxed one-shot app
 """
 
 
-def run_shell(execute, read, say, prompt: str = "kos> ", explain: bool = False) -> int:
+def run_shell(execute, read, say, prompt: str = "kos> ", explain: bool = False, assistant=None) -> int:
     """The line shell loop. ``execute(argv) -> int`` runs one command;
     ``read(prompt)`` returns the next line (raise EOFError to stop);
-    ``say(text)`` prints. Every line is a command - or it is refused, loudly."""
+    ``say(text)`` prints. Every line is a command - or it is refused, loudly.
+    ``assistant`` (kos/quickai.py) works out what the word list does not know, once it is turned on."""
     last = 0
     while True:
         try:
-            raw = read(prompt)
+            raw = assistant.read(prompt) if assistant is not None and assistant.on else read(prompt)
         except EOFError:
             say("")
             return last
         result = interpret(raw)
         if result.kind == "empty":
             continue
+        if assistant is not None:
+            if raw.lower().split() in (["ai", "on"], ["ai", "off"]):
+                assistant.switch(raw.lower().split() == ["ai", "on"])
+                continue
+            if assistant.on and assistant.known(raw) is None:
+                last = assistant.answer(raw, execute)
+                continue
         if result.kind == "exit":
             return last
         if result.kind == "help":

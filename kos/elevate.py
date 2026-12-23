@@ -95,6 +95,7 @@ LOOK = frozenset({
     "snapshot.list", "routine.list", "overlay.view", "compute.list", "link.list", "sync.read", "movein.look",
     "ai.audit", "search.read", "camera.list", "sensor.list", "sensor.read", "sensor.sweep", "clock.read",
     "norestart.read", "credential.list", "autofill.read", "autofill.fill", "shortcuts.read",
+    "ai.command",          # it picks a command; that command is then judged by its own group
     "connections.read",
 })
 

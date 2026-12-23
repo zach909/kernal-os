@@ -96,7 +96,7 @@ class Base(unittest.TestCase):
 
 class TestTheCatalogue(unittest.TestCase):
     def test_every_entry_is_pinned_and_https(self):
-        self.assertEqual(lm.SIZES, ("tiny", "small", "standard", "large"))
+        self.assertEqual(lm.SIZES, ("fast", "tiny", "small", "standard", "large"))
         for m in lm.CATALOG:
             self.assertRegex(m.sha256, r"^[0-9a-f]{64}$", m.size)
             self.assertIsInstance(m.bytes, int)
@@ -113,6 +113,12 @@ class TestTheCatalogue(unittest.TestCase):
                  15_800: "large", 64_000: "large", 6000: "small"}
         for ram, want in cases.items():
             self.assertEqual(lm.pick(ram).size, want, ram)
+
+    def test_auto_is_the_quickest_and_best_is_what_fits(self):
+        with mock.patch.object(lm, "total_ram_mib", lambda: 8192):
+            self.assertEqual((lm.choose("auto").size, lm.choose("best").size, lm.choose("small").size),
+                             ("fast", "standard", "small"))
+        self.assertEqual(lm.quickest().bytes, min(m.bytes for m in lm.CATALOG))
 
     def test_memory_is_read_from_meminfo_and_a_bad_file_means_zero(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as f:
@@ -232,10 +238,10 @@ class TestTheInstallStep(Base):
         said = said if said is not None else []
         m = fake_model()
         opener = server or Server(BLOB)
-        with mock.patch.object(lm, "pick", lambda ram: m), mock.patch.object(lm, "by_size", lambda s: m), \
+        with mock.patch.object(lm, "quickest", lambda: m), mock.patch.object(lm, "by_size", lambda s: m), \
                 mock.patch.object(lm, "online", lambda op=None: online), mock.patch.object(lm, "find_server", lambda: None):
             out = lm.offer_at_setup(self.d.paths, self.d.authority(*answers), choice, ask=lambda q: asked.pop(0),
-                                    tty=tty, opener=opener, say=said.append, ram_mib=8192, progress=self.progress)
+                                    tty=tty, opener=opener, say=said.append, progress=self.progress)
         return out, said
 
     def test_enter_means_yes_and_the_model_is_downloaded(self):
@@ -329,6 +335,39 @@ class TestTheServer(Base):
         self.assertEqual(cmd[cmd.index("--reasoning-budget") + 1], "0")
         self.assertIn("--jinja", cmd)
 
+    def test_one_conversation_at_a_time_and_the_tuned_threads(self):
+        cmd = lm.server_command("/x/llama-server", Path("/m.gguf"), 8088, 3)
+        self.assertEqual((cmd[cmd.index("-np") + 1], cmd[cmd.index("-t") + 1]), ("1", "3"))
+        self.assertNotIn("-t", lm.server_command("/x/llama-server", Path("/m.gguf"), 8088))
+
+    def test_tune_keeps_the_fastest_and_start_uses_it(self):
+        port, seen = self.free_port(), []
+
+        def measure(p):                                       # 2 threads are the fastest here
+            n = int(Path(f"/proc/{lm.running(self.d.paths)['pid']}/cmdline").read_bytes().split(b"\0-t\0")[1].split(b"\0")[0])
+            seen.append(n)
+            return 100 + 10 * abs(n - 2)
+        with mock.patch.object(lm, "cores", lambda: (4, 4)):
+            best = lm.tune(self.d.paths, self.d.authority(PW), port, server=str(self.bin), say=lambda s: None, measure=measure)
+            self.assertEqual((best, sorted(set(seen))), (2, [2, 3, 4]))
+            self.assertIsNone(lm.running(self.d.paths))                    # nothing is left running
+            self.assertEqual(lm.tuned_threads(self.d.paths, self.m), 2)
+        with mock.patch.object(lm, "cores", lambda: (8, 8)):              # another computer: tune again
+            self.assertEqual(lm.tuned_threads(self.d.paths, self.m), 0)
+
+    def test_tune_needs_the_password_and_a_broken_record_is_ignored(self):
+        with self.assertRaises(AuthorizationDenied):
+            lm.tune(self.d.paths, self.d.authority("no", "no", "no"), self.free_port(), server=str(self.bin),
+                    measure=lambda p: self.fail("measured without the password"))
+        for bad in ("", "[]", '{"threads": 2}', json.dumps({"sha256": self.m.sha256, "cpus": lm.cores()[0], "threads": 10 ** 6})):
+            lm._tuned_file(self.d.paths).write_text(bad)
+            self.assertEqual(lm.tuned_threads(self.d.paths, self.m), 0, bad)
+
+    def test_the_thread_counts_tried(self):
+        self.assertEqual(lm.candidates(1, 1), [1])
+        self.assertEqual(lm.candidates(4, 4), [2, 3, 4])
+        self.assertEqual(lm.candidates(16, 8), [4, 6, 8, 16])
+
     def test_no_model_or_no_server_is_a_clear_refusal(self):
         with mock.patch.object(lm, "find_server", lambda: None):
             with self.assertRaises(lm.ModelError) as cm:
@@ -342,7 +381,7 @@ class TestTheServer(Base):
     def test_a_reused_pid_is_not_killed(self):
         f = lm._pid_file(self.d.paths)
         f.write_text(json.dumps({"pid": os.getpid(), "port": 8088, "exe": "/opt/kos/llama/llama-server"}))
-        self.assertIsNone(lm._running(self.d.paths))
+        self.assertIsNone(lm.running(self.d.paths))
         self.assertFalse(lm.stop(self.d.paths, self.d.authority(PW)))              # this test process is still alive
 
     def test_a_tampered_active_record_means_no_model(self):

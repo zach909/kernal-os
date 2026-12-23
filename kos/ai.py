@@ -52,6 +52,7 @@ MAX_SOURCE = 200
 MAX_ANSWER_LINES = 60
 MAX_LINE_CHARS = 400
 MAX_REPLY_BYTES = 1 << 20
+QUICK_TOKENS = 256      # an answer from the model on this computer stops here
 TIMEOUT = 30            # the session waits while the OS asks, so keep it short
 
 SYSTEM_PROMPT = (
@@ -82,6 +83,12 @@ class Endpoint:
     def host(self) -> str:
         p = urllib.parse.urlsplit(self.url)
         return f"{p.hostname}:{p.port or (443 if p.scheme == 'https' else 80)}"
+
+    @property
+    def quick(self) -> bool:
+        """The model KOS itself runs (kos/localmodel.py): asked for speed, so answers are short and not sampled."""
+        from .localmodel import ALIAS
+        return self.local and self.model == ALIAS
 
     @property
     def local(self) -> bool:
@@ -245,6 +252,8 @@ def build(ep: Endpoint, question: str, context: str, source: str, nonce: str | N
             headers["authorization"] = "Bearer " + ep.key
         body = {"model": ep.model, "messages": [{"role": "system", "content": system},
                                                  {"role": "user", "content": user}]}
+        if ep.quick:
+            body.update(max_tokens=QUICK_TOKENS, temperature=0)
     return headers, json.dumps(body).encode()
 
 
@@ -256,6 +265,8 @@ def parse(provider: str, raw: bytes) -> list[str]:
             text = "".join(b.get("text", "") for b in d["content"] if b.get("type") == "text")
         else:
             text = d["choices"][0]["message"]["content"]
+            if d["choices"][0].get("finish_reason") == "length" and isinstance(text, str):
+                text += "\n[answer cut short]"
         if not isinstance(text, str):
             raise TypeError
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):

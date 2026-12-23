@@ -118,6 +118,8 @@ ACTIONS: dict[str, str] = {
     "app.list": "list installed apps and their permissions",
     "space.list": "list who may use which shared folder",
     "ai.ask": "send text to the AI",
+    # the quick assistant (kos/quickai.py): what you type goes to the model KOS runs on this computer, no further
+    "ai.command": "let the assistant on this computer turn what you type into commands",
     "proof.write": "write proof claims into an app folder",
     "proof.fix": "write verified fixes into an app folder",
     "proof.report": "send zero-day reports to GitHub",
