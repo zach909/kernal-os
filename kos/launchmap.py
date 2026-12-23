@@ -34,6 +34,7 @@ APP_FOR_COMMAND = {
     "aiaudit": "ai-audit",
     "searchfolders": "search-folders",
     "autofill": "autofill",
+    "connections": "connections",
 }
 
 BOOTSTRAP = {
