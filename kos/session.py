@@ -72,6 +72,34 @@ class SessionPrompter:
             self.s.show_modal(None)
         return False
 
+    QUIET_NS = 1_000_000_000
+
+    def approve(self, question: str) -> bool:
+        """A yes that stands in for the password (kos/elevate.py). The app chooses when it asks, so it could ask
+        just as you are about to press Y for something else. Only a key pressed after one second with no key at
+        all counts, and only Y, N or Esc."""
+        early = [ev for ev in self.s.pending if ev["type"] == "interrupt"]      # Ctrl-C is never dropped
+        self.s.pending.clear()
+        self.s.pending.extend(early)
+        self.s.show_modal(Modal(question, ["Press Y to allow, N to refuse."]))
+        last = time.monotonic_ns()
+        try:
+            for ev in self._read_keys():
+                if ev["type"] == "interrupt":
+                    if self.s.detach_on_interrupt:
+                        self.s.detached = True
+                    self.s.stop_requested = True
+                    return False
+                if ev["type"] != "key":
+                    continue
+                now = time.monotonic_ns()
+                quiet, last = now - last >= self.QUIET_NS, now
+                if quiet and ev["key"].lower() in ("y", "n", "escape"):
+                    return ev["key"].lower() == "y"
+        finally:
+            self.s.show_modal(None)
+        return False
+
     def password(self, prompt: str) -> Optional[bytes]:
         buf = bytearray()
         modal = Modal(prompt, ["Type your password, then Enter. Esc cancels."], secret_len=0)
@@ -159,6 +187,8 @@ class Session:
         self.prompter = prompter or SessionPrompter(self)
         # Every password asked during the session goes through the trusted overlay.
         self.authority.prompter = self.prompter
+        # From here on it is this app that asks: an admin session answers it with a yes/no question at best.
+        self.authority.asking_app = name
         # The security system of each layer (guard.py): graphics, text, input, commands, kernel, hardware.
         pid = app_pid if app_pid is not None else (proc.pid if proc is not None else None)
         self.guard = guard or Guard(name, audit=getattr(authority, "audit", None), pid=pid,
@@ -202,7 +232,7 @@ class Session:
             self.flash(f"{dev} not booted")
             return
         try:
-            with self.authority.authorize(f"device.{dev}", self.name):
+            with self.authority.authorize(f"device.{dev}", self.name, confirmed=True):
                 how = getattr(self.devices, f"boot_{dev}")()
         except AuthorizationDenied:
             self.flash(f"{dev}: not authorized")
