@@ -619,7 +619,9 @@ def cmd_desktop(args, paths: Paths) -> int:
     from . import sysapps
     from .permit import PermitStore
 
-    src = Path(args.src) if args.src else Path(loader.SDK_DIR) / "store" / "apps"
+    # the desktop's apps live in two folders: store/apps, and apps for the ones moved there
+    sdk = Path(loader.SDK_DIR)
+    places = [Path(args.src)] if args.src else [sdk.joinpath("store", "apps"), sdk.joinpath("apps")]
     authority, _ = _authority(paths)
     store, have = AppStore(paths), {a.name for a in AppStore(paths).installed()}
     with tempfile.TemporaryDirectory() as tmp:
@@ -628,7 +630,7 @@ def cmd_desktop(args, paths: Paths) -> int:
                 print(f"{name}: already installed")
                 continue
             kapp = Path(tmp) / f"{name}.kapp"
-            pack(src / name, kapp)
+            pack(next((d for d in (p.joinpath(name) for p in places) if d.is_dir()), places[0].joinpath(name)), kapp)
             m = store.install(kapp, authority)
             print(f"installed {m.name} {m.version}")
         todo = [e for e in sysapps.entries() if e.name not in have]

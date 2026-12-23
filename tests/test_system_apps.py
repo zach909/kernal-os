@@ -538,8 +538,7 @@ class TestInstallingTheOsApps(Os):
         from unittest import mock
         import contextlib
         import io
-        prompter = ScriptedPrompter([PW] * 10)  # 4 desktop apps (desktop, taskbar, library, search) + 4 function apps, one bundle, one permit
-        prompter = ScriptedPrompter([PW] * 9)   # 2 desktop apps + 5 function apps, one bundle, one permit
+        prompter = ScriptedPrompter([PW] * 11)  # 4 desktop apps + 5 function apps, one bundle, one permit
         authority = Authority(self.paths, prompter, Throttle(self.paths, base=0))
         with mock.patch.object(cli, "_authority", lambda paths: (authority, prompter)), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
@@ -625,6 +624,12 @@ class TestARealInstalledOsApp(Os):
         seen = self.run_installed("firewall", "r", "blocked unless a rule")
         self.assertTrue(seen["modal"])
         self.assertIn("blocked unless a rule", seen["text"])
+
+    def test_connections_reads_this_computers_own_kernel(self):
+        seen = self.run_installed("connections", "r", "OPEN RIGHT NOW")
+        self.assertIn("connected to", seen["modal"])
+        self.assertIn("NETWORKS", seen["text"])
+        self.assertNotIn("PROBLEM", seen["text"])
 
 
 if __name__ == "__main__":

@@ -450,7 +450,8 @@ def make_connections(host, entry=None):
         return ("push", Confirm(f"Unlink {_s(p.get('name'), 40)}? Linking it again needs both devices.", yes, "Unlink"))
 
     return Manager(host, "Connections", ["What this computer is connected to. KOS cannot join a Wi-Fi network or pair a Bluetooth",
-                                         "device yet; it can switch those radios on and off."],
+                                         "device yet; it can switch those radios on and off.",
+                                         "r read   w Wi-Fi   b Bluetooth   z pause a linked device   k unlink it"],
                    fetch, {"w": radio("wifi"), "b": radio("bluetooth"), "z": pause, "k": unlink},
                    "r read   w Wi-Fi on/off   b Bluetooth on/off   z pause device   k unlink   Esc quit",
                    empty="(press r to read; it asks your password once)")
