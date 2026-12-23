@@ -13,11 +13,10 @@ If the helper is missing, dies or answers nonsense, the message is refused (``Wi
 from __future__ import annotations
 
 import json
-import os
 import struct
-import subprocess
 
 from . import corelaunch
+from .corehelper import Helper
 
 MAX_MESSAGE = 1 << 20
 MODES = {"": 0, "tui": 1, "text": 2, "graphical": 3, "chars": 4, "cmd": 5}
@@ -63,46 +62,24 @@ def available() -> bool:
     return False
 
 
-class Reader:
-    def __init__(self):
-        self._proc = None
-        self._pid = 0
+class Reader(Helper):
+    Error = WireError
+    STOPPED = "the message checker stopped"
 
-    def _start(self) -> None:
-        self._proc = subprocess.Popen(["kos-core", "messages"], executable=str(corelaunch.binary()), env={}, bufsize=0,
-                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                      cwd="/", start_new_session=True)
-        self._pid = os.getpid()
-
-    def _read(self, n: int) -> bytes:
-        out = bytearray()
-        while len(out) < n:
-            chunk = self._proc.stdout.read(n - len(out))
-            if not chunk:
-                raise WireError("the message checker stopped")
-            out += chunk
-        return bytes(out)
+    def _answer(self) -> tuple[int, bytes]:
+        status, size = struct.unpack("<II", self._read(8))
+        if size > 6 * MAX_MESSAGE + 65536:
+            raise WireError("the message checker gave a wrong answer")
+        return status, self._read(size)
 
     def check(self, line: bytes, mode: str = ""):
         """One line from an app: a Checked, a plain dict/list/... still to be validated, or a Refused.
         WireError if it is not JSON or could not be checked."""
         if len(line) > MAX_MESSAGE:
             raise WireError("app sent an oversized message")
-        if self._proc is None or self._pid != os.getpid():     # never share one helper across a fork
-            self._start()
-        try:
-            data = memoryview(struct.pack("<II", len(line), MODES.get(mode, 0)) + line)
-            while data:
-                data = data[self._proc.stdin.write(data):]
-            status, size = struct.unpack("<II", self._read(8))
-            if size > 6 * MAX_MESSAGE + 65536:
-                raise WireError("the message checker gave a wrong answer")
-            answer = self._read(size)
-        except BaseException as e:             # also Ctrl-C half way: the next answer would be the wrong one
-            self.close()
-            if isinstance(e, OSError):
-                raise WireError("the message checker stopped") from None
-            raise
+        if not self._running():
+            self._start("messages")
+        status, answer = self._exchange(struct.pack("<II", len(line), MODES.get(mode, 0)) + line, self._answer)
         if status == BAD_JSON:
             raise WireError(WHY[BAD_JSON])
         if status in WHY:
@@ -115,22 +92,3 @@ class Reader:
         msg = Checked(json.loads(answer))
         msg.mode = mode
         return msg
-
-    def close(self) -> None:
-        proc, self._proc = self._proc, None
-        if proc is None:
-            return
-        for pipe in (proc.stdin, proc.stdout):
-            try:
-                pipe.close()
-            except OSError:
-                pass
-        if self._pid == os.getpid():
-            proc.kill()
-            proc.wait()
-
-    def __del__(self):
-        try:
-            self.close()
-        except Exception:
-            pass

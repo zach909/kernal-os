@@ -1,0 +1,220 @@
+"""kos-core draw (store/core/native/draw.s) against kos/display.py's Python, pixel for pixel, and against attacks."""
+
+import fcntl
+import os
+import random
+import signal
+import struct
+import subprocess
+import unittest
+from unittest import mock
+
+from kos import corelaunch, coredraw, display, font
+from kos.coredraw import DrawError, Painter, pack_op
+from kos.display import GraphicalSurface, HeadlessBackend, Modal, Scene, modal_lines
+from tests.test_corelaunch import Native
+
+RED = 0xFF0000
+
+
+class Draw(Native):
+    def pair(self, w, h):
+        a, b = Painter(w, h), Scene(w, h)
+        self.addCleanup(a.close)
+        return a, b
+
+    def same(self, pair, what, scale=1, status="", pointer=None, box=None):
+        ours, theirs = (bytes(p.output(scale, status, pointer, box)) for p in pair)
+        if ours != theirs:
+            at = next(i for i in range(len(ours)) if ours[i] != theirs[i]) // 4
+            self.fail(f"pixel {at % pair[0].width},{at // pair[0].width} differs: {str(what)[:400]}")
+
+    def both(self, pair, ops, smallest=0):
+        ours, theirs = (p.draw(ops, smallest) for p in pair)
+        self.assertEqual(ours, theirs, ops)
+        return ours
+
+
+class TestSameAsPython(Draw):
+    def test_every_character(self):
+        pair = self.pair(97 * font.ADVANCE, 9)
+        chars = [chr(c) for c in range(0x110000)]
+        different = [c for c in chars if font.glyph(c) is not font._UNKNOWN]
+        for i in range(0, len(different), 97):
+            self.both(pair, [["clear", "#000000"], ["text", 0, 0, "".join(different[i:i + 97]), "#ffffff", 1]])
+            self.same(pair, different[i:i + 97])
+        # Every other character is the same box. Ask for all of them, on top of each other, in the box's color:
+        # one that drew anything else would leave its mark.
+        small = self.pair(font.ADVANCE, font.GLYPH_H)
+        rest = sorted(set(chars) - set(different))
+        for i in range(0, len(rest), 5000):
+            small[0].draw([["text", 0, 0, c, "#ffffff", 1] for c in rest[i:i + 5000]])
+        small[1].draw([["text", 0, 0, "\u4e00", "#ffffff", 1]])
+        self.same(small, "unknown characters")
+
+    def test_random_drawing(self):
+        rng = random.Random(20261225)
+
+        def n():
+            return rng.choice((rng.randint(-30, 130), rng.randint(-30, 130), rng.randint(0, 60), rng.choice((-16384, 16384, -1, 0, 1))))
+
+        def size():
+            return rng.choice((0, 1, 2, 15, 16, 17, rng.randint(0, 130), 16384))
+
+        def op():
+            c = "#%06x" % rng.randrange(1 << 24)
+            return rng.choice((lambda: ["rect", n(), n(), size(), size(), c], lambda: ["line", n(), n(), n(), n(), c],
+                               lambda: ["text", n(), n(), "".join(rng.choice("aZ09~ .é\u0131\U0001f600\ud800") for _ in range(rng.randrange(12))),
+                                        c, rng.randint(1, 8)],
+                               lambda: ["clear", c] if rng.random() < .1 else ["rect", n(), n(), 3, 3, c]))()
+        dropped = 0
+        for w, h in ((100, 70), (1, 1), (1, 90), (90, 1), (3, 5), (128, 64)):
+            pair = self.pair(w, h)
+            for _ in range(70):
+                ops = [op() for _ in range(rng.randrange(1, 9))]
+                dropped += self.both(pair, ops, rng.choice((0, 0, 1, 2, w * h // 16, w * h)))
+                self.same(pair, ops)
+        self.assertGreater(dropped, 100)
+
+    def test_status_pointer_and_password_box(self):
+        rng = random.Random(7)
+        for w, h in ((320, 200), (160, 100), (1, 1), (5, 5), (20, 200), (300, 12)):
+            pair = self.pair(w, h)
+            self.both(pair, [["clear", "#204060"], ["text", 3, 3, "app", "#ff8800", 2]])
+            for scale in (1, 2, 3, 25):
+                for status in ("", "devs | quits", "x" * 5000):
+                    for pointer in (None, (0, 0), (w - 1, h - 1), (rng.randrange(w), rng.randrange(h))):
+                        self.same(pair, (w, h, scale, status[:9], pointer), scale, status, pointer)
+                    for modal in (Modal("T"), Modal("Password for System", ["an app asks", "é" * 70], 0), Modal("T", ["a"] * 60, 3)):
+                        self.same(pair, (w, h, scale, status[:9], modal), scale, status, None, modal_lines(modal))
+            for lines in (["a" * 30, "b", "c"], ["a", "b" * 20, "c"], ["a"], [""]):      # the longest line sets the width
+                self.same(pair, lines, 1, "", None, lines)
+            self.same(pair, "the box is gone again")
+
+    def test_whole_surface(self):
+        frames = []
+        for native in (True, False):
+            with mock.patch.object(corelaunch, "available", return_value=native):
+                s = GraphicalSurface(HeadlessBackend(1300, 90), status_in_frame=True, budget=10 ** 9)
+            self.addCleanup(s.close)
+            self.assertIsInstance(s.scene, Painter if native else Scene)
+            s.set_status("status")
+            s.present({"ops": [["rect", i, i % 80, 5, 5, "#00ff00"] for i in range(300)]})
+            s.set_pointer(40, 40)
+            s.render()
+            s.set_modal(Modal("Password", ["type it"], secret_len=2))
+            s.render()
+            s.set_modal(None)
+            s.render()
+            frames.append([bytes(f.buf) for f in s.backend.frames])
+        self.assertEqual(*frames)
+        self.assertEqual(frames[0][0], frames[0][2])
+        self.assertNotEqual(frames[0][0], frames[0][1])
+
+
+class TestThePasswordBox(Draw):
+    def test_an_app_cannot_draw_on_it(self):
+        p, _ = self.pair(320, 200)
+        lines = modal_lines(Modal("Password", ["type it"], 0))
+        p.clear(b"\0\0\0\0")
+        clean = bytes(p.output(1, "", None, lines))
+        inside = [i for i in range(0, len(clean), 4) if clean[i:i + 4] != b"\0\0\0\0"]
+        p.draw([["clear", "#ff00ff"], ["rect", 0, 0, 16384, 16384, "#ff00ff"], ["text", 0, 90, "Password:" * 9, "#00ff00", 8]])
+        self.assertEqual(bytes(p.out), clean)                     # drawing alone never reaches the output
+        after = bytes(p.output(1, "", None, lines))
+        self.assertNotEqual(after, clean)
+        self.assertTrue(all(after[i:i + 4] == clean[i:i + 4] for i in inside))
+
+    def test_nothing_but_the_helper_can_change_the_picture(self):
+        p, _ = self.pair(8, 8)
+        with self.assertRaises(TypeError):
+            p.out[0:1] = b"x"
+
+
+class TestTheHelper(Draw):
+    def test_it_can_only_read_write_and_exit(self):
+        p, _ = self.pair(8, 8)
+        p.draw([])
+        with open(f"/proc/{p._proc.pid}/status") as f:
+            self.assertIn("Seccomp:\t1\n", f.read())
+
+    def raw(self, *requests, size=(8, 8)):
+        """(exit status, answers) of a helper sent these bytes."""
+        fd = os.memfd_create("t", os.MFD_ALLOW_SEALING)
+        self.addCleanup(os.close, fd)
+        os.ftruncate(fd, size[0] * size[1] * 4)
+        fcntl.fcntl(fd, coredraw.F_ADD_SEALS, coredraw.F_SEAL_SHRINK)
+        r = subprocess.run([str(self.exe), "draw", str(fd), *map(str, size)], input=b"".join(requests),
+                           capture_output=True, pass_fds=(fd,), timeout=20)
+        return r.returncode, r.stdout
+
+    @staticmethod
+    def request(command, body):
+        return struct.pack("<II", len(body), command) + body
+
+    def test_wrong_requests_end_it(self):
+        op = coredraw.OP.pack
+        good = self.request(1, bytes(4) + op(1, 0, 0, 1, 1, RED))
+        self.assertEqual(self.raw(good, good), (126, bytes(8)))        # 126: the pipe closed, two answers
+        out = lambda *v: struct.pack("<IiiII", *v)
+        for command, body in (
+                (0, b""), (3, b""), (1, b""), (1, b"abc"), (1, bytes(5)), (1, bytes(4) + op(4, 0, 0, 0, 0, 0)), (1, bytes(4) + bytes(23)),
+                (1, bytes(4) + op(1, 16385, 0, 0, 0, 0)), (1, bytes(4) + op(1, 0, -16385, 0, 0, 0)), (1, bytes(4) + op(1, 0, 0, -1, 0, 0)),
+                (1, bytes(4) + op(1, 0, 0, 0, -1, 0)), (1, bytes(4) + op(2, 0, 0, -2 ** 31, 0, 0)), (1, bytes(4) + op(2, 0, 0, 0, 2 ** 31 - 1, 0)),
+                (1, bytes(4) + op(3, 0, 0, 0, 0, 0)), (1, bytes(4) + op(3, 0, 0, 65, 0, 0)), (1, bytes(4) + op(3, 0, 0, 1, 1, 0)),
+                (1, bytes(4) + op(3, 0, 0, 1, 4097, 0) + bytes(4 * 4097)), (1, bytes(4) + op(3, 0, 0, 1, -1, 0) + bytes(4)),
+                (2, b""), (2, out(0, 0, 0, 0, 0)), (2, out(65, 0, 0, 0, 0)), (2, out(1, 16385, 0, 0, 0)), (2, out(1, 0, 16385, 0, 0)),
+                (2, out(1, 0, 0, 1, 0)), (2, out(1, 0, 0, 0, 1)), (2, out(1, 0, 0, 0, 2 ** 32 - 1)), (2, out(1, 0, 0, 2 ** 32 - 1, 0)),
+                (2, out(1, 0, 0, 0, 0) + b"x"), (2, out(1, 0, 0, 0, 1) + struct.pack("<I", 9))):
+            self.assertEqual(self.raw(self.request(command, body), good), (126, b""), (command, body[:40]))
+        full = coredraw.REQUEST_MAX // 24
+        self.assertEqual(self.raw(self.request(1, bytes(4) + good[12:] * (full - 1))), (126, bytes(4)))
+        self.assertEqual(self.raw(self.request(1, bytes(4) + good[12:] * (full + 1))), (126, b""))       # one too many
+
+    def test_random_requests_never_crash_it(self):
+        rng = random.Random(3)
+        for _ in range(400):
+            body = bytearray(bytes(4) + b"".join(pack_op(rng.choice((["rect", 1, 1, 3, 3, "#ffffff"], ["line", -9, 3, 90, 5, "#ffffff"],
+                             ["text", 1, 1, "abc", "#ffffff", 2]))) for _ in range(3)))
+            command = 1
+            if rng.random() < .5:
+                command, body = 2, bytearray(struct.pack("<IiiII", 1, 3, 3, 2, 2) + bytes(8) + struct.pack("<II", 1, 65) + struct.pack("<II", 1, 66))
+            for _ in range(rng.randint(1, 4)):
+                body[rng.randrange(len(body))] = rng.choice((0, 1, 255, 128, rng.randrange(256)))
+            self.assertEqual(self.raw(self.request(command, bytes(body)))[0], 126)       # refused or done, never a signal
+
+    def test_wrong_output_file_or_size(self):
+        def run(size, sides, seals=coredraw.F_SEAL_SHRINK):
+            fd = os.memfd_create("t", os.MFD_ALLOW_SEALING)
+            self.addCleanup(os.close, fd)
+            os.ftruncate(fd, size)
+            fcntl.fcntl(fd, coredraw.F_ADD_SEALS, seals)
+            r = subprocess.run([str(self.exe), "draw", str(fd), *sides], capture_output=True, pass_fds=(fd,), stdin=subprocess.DEVNULL)
+            return b"refused" in r.stderr
+        self.assertFalse(run(256, ("8", "8")))
+        self.assertTrue(run(256, ("8", "8"), 0))                  # could be cut short under it
+        for size, sides in ((255, ("8", "8")), (252, ("8", "8")), (260, ("8", "8")), (0, ("0", "8")), (0, ("8", "0")), (256, ("-8", "8")),
+                            (65540, ("16385", "1")), (65540, ("1", "16385")), (256, ("8", "")), (256, ("8",)), (256, ("8", "8", "8"))):
+            self.assertTrue(run(size, sides), (size, sides))
+        with open("/dev/null") as f:
+            r = subprocess.run([str(self.exe), "draw", str(f.fileno()), "8", "8"], capture_output=True, pass_fds=(f.fileno(),))
+            self.assertEqual(r.returncode, 126)
+
+    def test_a_dead_helper_ends_the_session(self):
+        p, _ = self.pair(8, 8)
+        p.draw([])
+        os.kill(p._proc.pid, signal.SIGKILL)
+        for _ in range(2):
+            with self.assertRaises(DrawError):
+                p.output(1, "", None, None)
+
+    def test_missing_where_it_is_required(self):
+        empty = self.tmp.joinpath("bin")
+        empty.mkdir()
+        empty.joinpath("required").touch()
+        with mock.patch.object(corelaunch, "COREBIN", empty), self.assertRaisesRegex(DrawError, "missing"):
+            GraphicalSurface(HeadlessBackend(8, 8))
+
+
+if __name__ == "__main__":
+    unittest.main()
