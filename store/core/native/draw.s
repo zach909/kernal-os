@@ -486,8 +486,7 @@ text:
 9:  add     rsp, 72
     ret
 
-# The seven rows of character eax, one a byte, in rax. Lowercase is in the tables as uppercase. Changes rcx,
-# rdx, rsi and r9.
+# The seven rows of character eax, one a byte, in rax. Changes rcx, rdx, rsi and r9.
 glyph:
     lea     ecx, [rax - 0x20]
     cmp     ecx, 0x7E - 0x20
