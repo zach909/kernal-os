@@ -378,14 +378,18 @@ def problems(app: KApp, paths=None, policy=None) -> list:
     try:
         res = loader.probe(app, job, policy, timeout=min(900, 30 + 35 * len(claims)))
     except loader.ProbeError as e:
+        if e.forged:
+            from . import breach
+            breach.forged_probe(paths, app, str(e))
+            return [{"claim": "(all)", "why": f"VIRUS: {e}. Trying to fake a proof is trying to break it"}]
         return [{"claim": "(all)", "why": str(e)}]
     if res.get("breach"):
         from . import breach
         parsed = breach.parse_line(res["breach"].split("\n", 1)[0].encode())
         if parsed:
             breach.handle(paths, app.manifest.name, parsed[0], parsed[1], app)
-        return [{"claim": "(all)", "why": "the runtime guard caught the app breaking the proof while its "
-                                          "claims were checked: " + res["breach"][:200]}]
+        return [{"claim": "(all)", "why": "VIRUS: the runtime guard caught the app breaking the proof "
+                                          "while its claims were checked: " + res["breach"][:200]}]
     if "error" in res:
         return [{"claim": "(all)", "why": f"the app failed while loading: {res['error']}"}]
     results = res.get("claims")
