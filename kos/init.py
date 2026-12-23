@@ -230,6 +230,7 @@ def _admin_session(paths: Paths, prompter, key):
 
 
 def login_loop(paths: Paths, console: str) -> None:
+    paths.ensure()
     prompter = TTYPrompter(console)
     store = PasswordStore(paths)
     if not store.exists():
@@ -292,6 +293,7 @@ def main() -> None:
         harden()
     console = os.environ.get("KOS_CONSOLE", "/dev/console")
     paths = Paths.from_env()
+    paths.ensure()       # before the first audit line: root's files go where the owner's shell can use them
     firmware_gate(paths, TTYPrompter(console))
     kernel_gate(paths, TTYPrompter(console))
     while True:

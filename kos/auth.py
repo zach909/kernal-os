@@ -33,12 +33,13 @@ import hashlib
 import hmac
 import json
 import os
+import stat
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from .paths import Paths, atomic_write
+from .paths import Paths, atomic_write, hand_over
 from .secret import SecretBytes
 
 # Every action the system knows about. Anything not listed here is refused.
@@ -456,8 +457,14 @@ class AuditLog:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         deadline = time.monotonic() + _LOCK_WAIT
         while True:
-            fd = os.open(self.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o600)
+            # O_NOFOLLOW: root writes this log too, in a folder the owner can change, so a link planted there must
+            # not make root append to some other file. A log root made is handed to the owner (paths.hand_over).
+            fd = os.open(self.file, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
             try:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+                    raise OSError("the audit log is not a plain file of its own")
+                hand_over(fd, self.file.parent)
                 while True:
                     try:
                         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

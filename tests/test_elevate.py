@@ -406,10 +406,23 @@ class TestOnARealTerminal(Env):
     """The commands themselves, in a real pseudo-terminal, with a real shell between them."""
 
     def test_admin_on_then_no_password_then_off(self):
+        self.walk_through(None)
+
+    @unittest.skipUnless(os.geteuid() == 0, "needs root to become another user")
+    def test_the_same_as_an_ordinary_user_like_the_owners_shell(self):
+        for p in [self.paths.root, *self.paths.root.rglob("*")]:
+            os.chown(p, 1000, 1000)
+        self.walk_through(1000)
+
+    def walk_through(self, uid):
         env = {**os.environ, "KOS_ROOT": str(self.paths.root), "PS1": "", "PS2": "", "PYTHONPATH": str(ROOT)}
         pid, fd = pty.fork()
         if pid == 0:
             os.chdir(ROOT)
+            if uid is not None:
+                os.setgroups([])
+                os.setresgid(uid, uid, uid)
+                os.setresuid(uid, uid, uid)
             os.execve("/bin/sh", ["sh"], env)
         self.addCleanup(lambda: (os.kill(pid, signal.SIGKILL), os.waitpid(pid, 0), os.close(fd)))
         buf = [""]
