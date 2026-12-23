@@ -55,7 +55,7 @@
  "kos/requires.py": 2,
  "kos/rulecheck.py": 3,
  "kos/secure.py": 12,
- "kos/session.py": 8,
+ "kos/session.py": 5,
  "kos/spaces.py": 1,
  "kos/system.py": 9,
  "kos/usb.py": 4,

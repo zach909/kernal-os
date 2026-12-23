@@ -222,6 +222,9 @@ class Guard:
         if kind == "search":                    # the Windows key: no fields, rebuilt, never forwarded
             self.ok("input", "event-shape")
             return {"type": "search"}
+        if kind == "dead":                      # a key that types nothing (yet): only the OS's password prompt
+            self.ok("input", "event-shape")     # looks at it, and that reads events before they come here
+            return None
         bad = None
         if kind == "key":
             key = ev.get("key")

@@ -34,5 +34,5 @@ jobs:
         run: |
           make -C store/core/boot OUT=/tmp/kos-boot
           make -C store/core/native
-          python -m unittest tests.test_proof.TestNoDecimals tests.test_proof.TestVerifier2Holes \
+          python -m unittest tests.test_proof.TestRules tests.test_proof.TestVerifier2Holes \
             tests.test_runtime_guard tests.test_coreproof tests.test_core_boot tests.test_corelaunch tests.test_corecheck tests.test_corewire tests.test_coredraw

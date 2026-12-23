@@ -317,7 +317,7 @@ class TestSandboxedRun(Env):
         self.assertEqual(code, 0)
         self.assertEqual(devices.booted, ["mouse", "keyboard"])
         last = backend.frames[-1]
-        self.assertEqual(last.pixel(49, 60), (255, 80, 128))  # the click drew a dot (OS cursor covers 50,60)
+        self.assertEqual(last.pixel(49, 59), (255, 80, 128))  # the click drew a dot (the OS's plus covers its middle)
         outcomes = [(e["action"], e["outcome"]) for e in auth.audit.entries()]
         self.assertIn(("device.mouse", "granted"), outcomes)
         self.assertIn(("device.keyboard", "granted"), outcomes)
@@ -2129,7 +2129,8 @@ class TestSystemApps(Env):
     def test_system_apps_pack_scan_clean_and_ask_for_the_system_permission(self):
         for name in SYSTEM_APPS:
             out = Path(self.tmp.name) / f"{name}.kapp"
-            m = pack(SYSTEM_DIR / name, out)
+            home = SYSTEM_DIR / name if (SYSTEM_DIR / name).is_dir() else SYSTEM_DIR.parent.parent / "apps" / name
+            m = pack(home, out)
             self.assertEqual(m.name, name)
             self.assertIn("system", m.permissions)
             self.assertTrue(scan_bytes(out.read_bytes(), name).clean)

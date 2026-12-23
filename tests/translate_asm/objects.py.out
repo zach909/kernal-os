@@ -1,0 +1,21 @@
+noisy 1
+noisy 2
+a 2 3
+noisy 5
+[1, 2] 2 6 and [1, 2]
+
+True None True True True
+A1 A1! 1
+BA4[2] BA4[2]! 4
+2
+BA4[2]
+['BA4[2]', 'A1'] 4 True False
+5.5 5.500 5.5
+5
+1 one
+2 two
+ok
+2 {'a': {'b': [1, 2, 3]}}
+World Hello rld 7 HeLLo, WorLd ['Hello', 'World'] 3
+pad| a,b ['a', 'b'] True True
+97 b 1000 2 3 1000.0 1.0 10.0

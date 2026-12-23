@@ -7,11 +7,12 @@ app, or ``kos shortcuts set``) go on top of whichever it is.
 
 What a shortcut can do, and what it can never do
 ------------------------------------------------
-* **Only the desktop acts on a shortcut, and only by moving you.** Every KOS action here is one of four
+* **Only the desktop acts on a shortcut, and only by moving you.** Every KOS action in a profile is one of four
   moves the desktop could already make: go to an instance it opened (the search popup, the App Library),
   go home, go back to the app you were in before, or open an installed app (which still asks for the
-  password in the OS's own prompt, like any open). A shortcut never runs code, never types for you,
-  never grants anything.
+  password in the OS's own prompt, like any open). A shortcut never types for you and never grants anything.
+* **A key of your own may also start a script** (a saved list of commands, kos/routine.py). The key starts nothing
+  by itself: the password is asked before the first step, and every step asks for its own as well.
 * **The profiles are fixed data in this file.** ``shortcuts.json`` holds only the *name* of a profile, and a
   name that is not one of these is refused. Choosing one is a password action (``shortcuts.profile``).
 * **Your own keys are sealed.** ``shortcuts-own.bin`` maps a chord to one of the moves above, to an app to
@@ -274,10 +275,11 @@ def _sent(c: str) -> str:
 
 
 # ---- the owner's own keys -------------------------------------------------------------------------------
-# chord -> what it does: an action id KOS has, "open:APP", or "off".
+# chord -> what it does: an action id KOS has, "open:APP", "script:NAME", or "off".
 
 OFF = "off"
 OPEN = "open:"
+SCRIPT = "script:"
 MAX_OWN = 100
 MAX_CHORD = 24                       # the input guard (kos/guard.py) drops a longer name, or four held keys
 PURPOSE = "shortcuts-own"
@@ -315,7 +317,7 @@ def own_chord(text: str) -> str:
 
 
 def check_does(does: str) -> str:
-    """What a key of the owner's may do: "off", an action KOS has, or "open:APP"."""
+    """What a key of the owner's may do: "off", an action KOS has, "open:APP" or "script:NAME"."""
     if isinstance(does, str):
         if does == OFF or (does in ACTIONS and ACTIONS[does].move):
             return does
@@ -323,16 +325,28 @@ def check_does(does: str) -> str:
             raise ShortcutError(f"not in KOS yet: {ACTIONS[does].missing}")
         if does.startswith(OPEN) and _APP.match(does[len(OPEN):]):
             return does
-    raise ShortcutError("a shortcut can only make one of the desktop's moves, open an app, or be off")
+        if does.startswith(SCRIPT):
+            from .routine import RoutineError, check_name
+            name = does[len(SCRIPT):]
+            try:
+                if check_name(name) == name:
+                    return does
+            except RoutineError as e:
+                raise ShortcutError(str(e)) from None
+    raise ShortcutError("a shortcut can only make one of the desktop's moves, open an app, start a script, or be off")
 
 
 def _move(does: str) -> tuple:
+    if does.startswith(SCRIPT):
+        return ("script", does[len(SCRIPT):])
     return ("open", does[len(OPEN):]) if does.startswith(OPEN) else ACTIONS[does].move
 
 
 def title_of(does: str) -> str:
     if does == OFF:
         return "Off: the key goes to the app"
+    if does.startswith(SCRIPT):
+        return f"Run the script '{does[len(SCRIPT):]}'"
     return f"Open the app '{does[len(OPEN):]}'" if does.startswith(OPEN) else ACTIONS[does].title
 
 
@@ -377,6 +391,10 @@ def on_change(fn) -> None:
     _desktop = fn
 
 
+def desktop_running() -> bool:
+    return _desktop is not None
+
+
 def _changed(p: Profile, own: dict) -> None:
     if _desktop is not None:
         _desktop(desktop_moves(p, own))
@@ -404,6 +422,10 @@ def set_own(paths: Paths, authority: Authority, key: str, does: str, installed=N
     with authority.authorize("shortcuts.change", f"{pretty(c, p)}: {title_of(does)}") as grant:
         if installed is not None and does.startswith(OPEN) and does[len(OPEN):] not in installed():
             raise ShortcutError(f"no app called '{does[len(OPEN):]}' is installed")
+        if does.startswith(SCRIPT):
+            from .routine import catalog
+            if does[len(SCRIPT):] not in {r.name for r in catalog(paths, grant)}:
+                raise ShortcutError(f"there is no script called '{does[len(SCRIPT):]}'")
         own = load_own(paths, grant)
         if c not in own and len(own) >= MAX_OWN:
             raise ShortcutError(f"at most {MAX_OWN} keys of your own")
@@ -515,7 +537,8 @@ def add_parser(sub) -> None:
     s.add_argument("os", nargs="?", default="", metavar="OS|KEY",
                    help="windows, debian, macos, chromeos, android, ios or kos; for set and clear, a key: Win+B")
     s.add_argument("does", nargs="?", default="", metavar="DOES",
-                   help="for set: files, settings, home ... (one of the desktop's moves), open:APP, or off")
+                   help="for set: files, settings, home ... (one of the desktop's moves), open:APP, "
+                        "'script:NAME' (a kos routine), or off")
 
 
 def cmd_shortcuts(args, paths: Paths, authority_factory) -> int:
@@ -543,7 +566,7 @@ def cmd_shortcuts(args, paths: Paths, authority_factory) -> int:
     if action == "set":
         if not args.os or not args.does:
             raise ShortcutError("usage: kos shortcuts set KEY DOES   (DOES: "
-                                + ", ".join(a.id for a in ACTIONS.values() if a.move) + ", open:APP or off)")
+                                + ", ".join(a.id for a in ACTIONS.values() if a.move) + ", open:APP, 'script:NAME' or off)")
         from .store import AppStore
         c, _ = set_own(paths, authority_factory(), args.os, args.does,
                        lambda: {a.name for a in AppStore(paths).installed()})

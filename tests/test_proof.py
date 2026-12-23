@@ -1,4 +1,4 @@
-"""The proof gate and the no-decimals rule (kos/proof.py)."""
+"""The proof gate (kos/proof.py): what an app may not do, and that it may use decimals."""
 
 import io
 import json
@@ -34,12 +34,21 @@ def v(code: str) -> list:
     return proof.violations(code.encode(), "app.py")
 
 
-class TestNoDecimals(unittest.TestCase):
-    def test_each_way_to_make_a_decimal_is_found(self):
-        for code in ("x = 1.5", "x = 1e3", "x = 2j", "x = a / b", "x /= 2", "x = float(3)",
-                     "x = complex(1)", "import decimal", "from fractions import Fraction",
-                     "import math\nx = math.sqrt(4)", "from math import pi", "import time\nx = time.time()",
-                     "import random\nx = random.random()", "import statistics"):
+class TestRules(unittest.TestCase):
+    def test_an_app_may_use_decimals(self):
+        for code in ("x = 1.5", "x = 1e3", "x = 2j", "x = 1 / 3", "x = 4\nx /= 2", "x = float(3)",
+                     "x = complex(1)", "from decimal import Decimal\nx = Decimal('0.1')",
+                     "from fractions import Fraction\nx = Fraction(1, 3)", "import cmath\nx = cmath.sqrt(-1)",
+                     "import math as m\nx = m.sqrt(4)", "from math import *", "import time\nx = time.time()",
+                     "import random\nx = random.gauss(0, 1)", "import statistics\nx = statistics.mean([1, 2])",
+                     "import operator\nx = operator.truediv(1, 2)", "x = (1).__truediv__(2)", "x = 2 ** -1",
+                     "import os\nt = os.stat('.').st_mtime"):
+            self.assertEqual(v(code), [], code)
+
+    def test_the_number_modules_are_not_a_way_to_the_interpreter(self):
+        for code in ("import fractions\nx = fractions.sys.modules", "import statistics as s\nx = s.sys",
+                     "from fractions import sys", "from statistics import sys as q", "import fractions\nx = fractions.operator",
+                     "import statistics\nx = getattr(statistics, 'sys')", "from fractions import *"):
             self.assertTrue(v(code), code)
 
     def test_whole_number_code_is_clean(self):
@@ -61,13 +70,11 @@ class TestVerifier2Holes(unittest.TestCase):
     """Ways past verifier 1 that verifier 2 refuses. Each was a real miss before (2026-12-12)."""
 
     HOLES = {
-        "import alias": "import math as m\nx = m.sqrt(4)",
-        "time alias": "import time as t\nx = t.time()",
-        "from-import alias": "from math import sqrt as s\nx = s(4)",
+        "import alias": "import os as o\no.system('x')",
+        "from-import alias": "from os import system as s\ns('x')",
         "__builtins__": "e = __builtins__['ev' + 'al']",
-        "dunder truediv": "x = (1).__truediv__(2)",
-        "operator.truediv": "import operator\nx = operator.truediv(1, 2)",
-        "operator alias": "import operator as o\nx = o.truediv(1, 2)",
+        "operator.attrgetter": "import operator\nx = operator.attrgetter('a')",
+        "operator alias": "import operator as o\nx = o.methodcaller('a')",
         "__class__": "c = ().__class__",
         "module __dict__": "import json\nd = json.__dict__",
         "__getattribute__": "x = object.__getattribute__(1, 'real')",
@@ -82,14 +89,12 @@ class TestVerifier2Holes(unittest.TestCase):
         "frame": "import sys\nf = sys._getframe()",
         "tb_frame": "try:\n    pass\nexcept Exception as e:\n    f = e.__traceback__",
         "gi_frame": "def g():\n    yield 1\nf = g().gi_frame",
-        "negative power": "x = 2 ** -1",
-        "float stat time": "import os\nt = os.stat('.').st_mtime",
         "format reads attribute": "s = '{0.__globals__}'",
         "format_map": "s = 'x'.format_map({})",
         "timeit runs text": "import timeit",
         "gc reaches objects": "import gc",
         "inspect reaches frames": "import inspect",
-        "star import of math": "from math import *",
+        "star import of os": "from os import *",
     }
 
     def test_each_hole_is_refused(self):
@@ -128,7 +133,7 @@ class TestProofGate(Env):
             self.assertEqual(store.load_verified("p", g).manifest.name, "p")
 
     def test_pack_refuses_code_it_cannot_prove(self):
-        d = tree(Path(self.tmp.name) / "src-bad", "def main():\n    return 1 / 2\n")
+        d = tree(Path(self.tmp.name) / "src-bad", "def main():\n    return eval('1')\n")
         with self.assertRaises(proof.ProofError):
             pack(d, Path(self.tmp.name) / "bad.kapp")
 
@@ -171,9 +176,9 @@ class TestProofGate(Env):
         with self.assertRaises(proof.ProofError):
             proof.require(KApp(buf.getvalue()))
 
-    def test_a_hand_made_proof_for_code_with_a_decimal_is_still_refused(self):
+    def test_a_hand_made_proof_for_code_that_breaks_a_rule_is_still_refused(self):
         import hashlib
-        code = b"def main():\n    return 1.5\n"
+        code = b"def main():\n    return eval('1')\n"
         fake = json.dumps({"format": 1, "verifier": proof.VERIFIER,
                            "files": {"app.py": hashlib.sha256(code).hexdigest()}})
         buf = io.BytesIO()
@@ -226,9 +231,38 @@ class TestWireHasNoDecimals(unittest.TestCase):
                 self.feed(raw)
 
 
+class TestAppsRoundBeforeTheySend(unittest.TestCase):
+    """Decimals stay inside the app: the SDK names the one that would have ended the session."""
+
+    def app(self):
+        import socket
+        from kos.sdk import App
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        return App(sock=a), b
+
+    def test_a_float_is_refused_with_its_place_and_nothing_is_sent(self):
+        app, os_side = self.app()
+        for value, where in ((1.5, "service.args.n"), ([1, {"a": float("nan")}], "service.args.n[1].a")):
+            with self.assertRaises(TypeError) as cm:
+                app.service("x.y", n=value)
+            self.assertIn(where, str(cm.exception))
+        os_side.setblocking(False)
+        with self.assertRaises(BlockingIOError):
+            os_side.recv(1)
+
+    def test_a_canvas_drawn_with_floats_reaches_the_os_as_whole_numbers(self):
+        from kos.sdk import Canvas
+        app, os_side = self.app()
+        app.present(Canvas().rect(1.9, 100 / 3, 2.0, 4.5, "#ffffff"))
+        got = Channel(os_side).receive()
+        self.assertEqual(got[0]["ops"], [["rect", 1, 33, 2, 4, "#ffffff"]])
+
+
 class TestTheOsRatchet(unittest.TestCase):
     """The OS's own code still uses decimals in places (clocks, throttle delays, the office packs).
-    That is a known gap. It may only shrink: no file may gain a use, and no clean file may start."""
+    That is a known gap (exact numbers are the rule for OS code, not for apps). It may only shrink: no file may gain a use, and no clean file may start."""
 
     def test_no_file_gains_a_decimal(self):
         baseline = json.loads((ROOT / "kos" / "nodecimal_baseline.json").read_text())

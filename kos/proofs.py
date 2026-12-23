@@ -135,9 +135,20 @@ def levels_match_the_code() -> bool:
     return True
 
 
+def lens_stays_inside_itself(strongest=None) -> bool:
+    """The bend around the mouse pointer only ever looks inward: the pixel d from the middle is taken from
+    between 0 and d, so no picture is read from outside the lens and nothing is mirrored."""
+    from . import pointer
+    k = z3.Q(pointer.BEND_NUM * pointer.Motion.LEVELS, pointer.BEND_DEN) if strongest is None else strongest
+    d, t = z3.Reals("d t")              # t: how far out, squared, as a part of the radius squared
+    source = d * (1 - k * (1 - t) * (1 - t))
+    return _proved(z3.And(source >= 0, source <= d), d >= 0, t >= 0, t <= 1)
+
+
 PROOFS: dict[str, Callable[[], bool]] = {
     "levels_never_flow_down": levels_never_flow_down,
     "levels_match_the_code": levels_match_the_code,
+    "lens_stays_inside_itself": lens_stays_inside_itself,
     "nonce_is_injective": nonce_is_injective,
     "header_round_trips": header_round_trips,
     "record_size_fits_header": record_size_fits_header,

@@ -61,7 +61,7 @@ class TestWholeNumbers(unittest.TestCase):
         self.assertEqual(proof.violations(src, "atlas_core.py"), [])
 
     def test_the_gate_would_catch_a_decimal_in_it(self):
-        self.assertTrue(proof.violations(b"x = 1 / 2\n", "bad.py"))      # the negative control
+        self.assertTrue(proof.violations(b"eval('1')\n", "bad.py"))      # the negative control
 
 
 class TestTrig(unittest.TestCase):
