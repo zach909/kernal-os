@@ -158,7 +158,7 @@ def open_background(paths: Paths, authority: Authority, name: str, mode: str = "
 
 
 def _start_background(paths: Paths, passage: layers.Passage, address: str, spawner: Callable,
-                      release: Optional[Callable[[], None]], wait: float) -> Instance:
+                      release: Optional[Callable[[], None]], wait) -> Instance:
     app, policy, run = passage.app, passage.policy, passage.admin_run
     name, mode = passage.request.target, passage.request.mode
     if release:

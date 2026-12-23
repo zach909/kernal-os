@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import termios
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -32,6 +33,7 @@ from kos.registry import Registry  # noqa: E402
 from kos.store import AppStore  # noqa: E402
 from kos.system import SystemBridge, bridge_for, open_background  # noqa: E402
 from test_elevate import leader_alive  # noqa: E402
+import test_kos as tk  # noqa: E402
 from test_kos import PW, AdminEnv  # noqa: E402
 
 KOS = f"{sys.executable} -m kos.cli"
@@ -317,6 +319,26 @@ class TestAsking(RunEnv):
         self.assertEqual(interpret("open graphical hello as admin").argv, ("open", "--admin", "graphical", "hello"))
         self.assertEqual(interpret("run admin").argv, ("run", "admin"))
         self.assertNotIn("--admin", interpret('run "hello as admin"').argv)
+
+
+class TestFromTheAppLibrary(tk.DesktopSessionEnv):
+    def test_a_asks_for_it_and_the_password_is_typed_in_the_os_prompt(self):
+        AppStore(self.paths).install(self.kapp, self.authority(PW))
+        PermitStore(self.paths).grant("hello")
+        s = self.start(tk.SYSTEM_DIR / "app-library", "app-library", bridge=SystemBridge(self.paths))
+        self.boot_both()
+        threading.Timer(3, lambda: self.devices.push(*tk._keys("a"))).start()
+        self.when_modal("Password to run app as administrator 'hello'", [*tk._keys(PW), tk.ENTER])
+        stop = threading.Timer(25, lambda: self.devices.push({"type": "interrupt"}))
+        stop.start()
+        self.addCleanup(stop.cancel)
+        s.run(first_frame_timeout=1)
+        self.assertIsNotNone(self.outcome["switch"], self.output()[-1500:])
+        inst = Registry(self.paths).get(self.outcome["switch"][1])
+        self.addCleanup(lambda: os.kill(inst.broker_pid, signal.SIGTERM))
+        with leader_alive(os.getsid(0)):
+            self.assertTrue(elevate.app_run(self.paths, "hello", inst.admin_run))
+        elevate.end(self.paths)
 
 
 class TestOnARealTerminal(RunEnv):
