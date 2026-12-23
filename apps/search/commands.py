@@ -67,6 +67,6 @@ COMMANDS = (
     ('spaces', 'list shared folders, their owner and who has access', 'kos spaces [-h]', 'look', 'permissions'),
     ('update', 'update an app (or all of them): update APP.kapp | update all --from DIR', 'kos update [-h] [--from FROM_DIR] file', 'change', 'software-updates'),
     ('usb', 'boot KOS from a USB stick: list | check IMG | write IMG /dev/sdX | test IMG', 'kos usb [-h] {list,check,write,test} ...', 'lasting', ''),
-    ('view', 'view a file (asks for the password)', 'kos view [-h] file', 'look', 'files'),
+    ('view', 'view a file (asks for the password)', 'kos view [-h] file', 'look', 'text-opener'),
     ('write', 'write a file (admin keyboard, security scan, disk optimize)', 'kos write [-h] [--text TEXT] [--stdin] path', 'change', ''),
 )

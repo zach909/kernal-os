@@ -1,0 +1,15 @@
+{
+  "name": "text-opener",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:files"
+  ],
+  "description": "Text Opener - Opens any Unix text file by its path: scripts, logs, settings, files with no ending, any size. Line numbers, find, wrap, end of file. Reads only. Replaces `kos view`."
+}
