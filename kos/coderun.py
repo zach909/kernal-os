@@ -141,7 +141,7 @@ def run_code(paths: Paths, get_authority: Callable[[], Authority], code: str, la
     proc = loader.launch(loader.plan(app, theirs.fileno(), "cmd", cache_dir), policy,
                          paths.logs.joinpath("codeline.log"))
     theirs.close()
-    channel = Channel(mine)
+    channel = Channel(mine, "cmd")
     channel.send({"cmd": "hello", "mode": "cmd", "width": 80, "height": 24})
     code_out, deadline = 0, _now_ms() + timeout * 1000
     try:

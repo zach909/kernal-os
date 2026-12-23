@@ -3,6 +3,7 @@
 #   kos-core launch SPECFD ARGV0 [ARG...]    sandbox this process, then become the app (launch.s)
 #   kos-core password                        check a password, give back the master key (check.s, scrypt.s)
 #   kos-core seal FD                         check an app against its seal (check.s)
+#   kos-core messages                        check and rebuild what apps send (messages.s)
 #   kos-core sha256 FD                       print the SHA-256 of an open file (sha256.s; for tests)
 #
 # No C library, no dynamic linker, no heap: it talks to the kernel with `syscall` and nothing else,
@@ -58,6 +59,13 @@ _start:
     jne     1f
     cmp     r12, 2
     je      cmd_password
+    jmp     usage
+1:  mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_messages]
+    call    same
+    jne     1f
+    cmp     r12, 2
+    je      cmd_messages
     jmp     usage
 1:  cmp     r12, 3
     jne     usage
@@ -165,5 +173,6 @@ parse_fd:
 .include "hmac.s"
 .include "scrypt.s"
 .include "check.s"
+.include "messages.s"
 
 .section .note.GNU-stack, "", @progbits             # the stack is never executable

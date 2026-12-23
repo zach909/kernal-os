@@ -44,7 +44,7 @@ The proof part is shown at real speed.)
 
 ## `core/native`: kos-core, the compiled part of the core
 
-`kos-core` is x86-64 assembly, about 1,800 lines with its comments, with no C library, no dynamic linker and no heap.
+`kos-core` is x86-64 assembly, about 2,800 lines with its comments, with no C library, no dynamic linker and no heap.
 Every app starts through it: Python writes the facts (paths, limits, the image's SHA-256) into a sealed memory file,
 and `kos-core` checks every byte of that file, hashes the app image again, applies the whole sandbox to itself in a
 fixed order and becomes the app. The facts have no way to ask for a weaker sandbox, and one failed step means nothing
@@ -54,6 +54,12 @@ It also answers the two yes-or-no questions the OS rests on: is this the passwor
 verifier), and is this app the one that was sealed. `kos/corecheck.py` asks; a crash, a missing program or a broken
 request is an error and never a yes. The hash, HMAC and scrypt are written out here from FIPS 180-4, RFC 2104 and
 RFC 7914 and tested against the published vectors and hashlib. No encryption cipher is written here.
+
+And it reads what apps send. `kos-core messages` runs as one helper per app connection (`kos/corewire.py`). Before its
+first byte it enters strict seccomp, so whatever a hostile message did to it, it could only read, write and exit. It
+parses the JSON, checks it, and writes a new message; Python never parses the app's bytes. It is stricter than
+Python's json on purpose: UTF-8 only, no key twice, at most 64 keys, 16 levels and 18 digits. `tests/test_corewire.py`
+compares it with the Python checker on 24,000 random and damaged messages.
 
 ```
 make -C store/core/native        # needs only make, as and ld; writes kos/corebin/kos-core
@@ -71,9 +77,9 @@ binaries, use the Python sandbox); it has not been run on the KOS kernel, only o
 
 ## What is not done (said plainly)
 
-- **Most of the core is still Python.** Only the sandbox launch and the password and seal checks are compiled
-  (`store/core/native`, above). The protocol, proof gate, devices and display are still Python run by the
-  interpreter; `kos-boot` only checks them and starts them. Python still holds the typed password and the master key. Python also still decides *which* paths, limits and image an app gets.
+- **Most of the core is still Python.** Only the sandbox launch, the password and seal checks and the reading of
+  app messages are compiled (`store/core/native`, above). What `request`, `vault` and `service` messages mean, the
+  proof gate, devices and display are still Python run by the interpreter; `kos-boot` only checks them and starts them. Python still holds the typed password and the master key. Python also still decides *which* paths, limits and image an app gets.
 - **Enforcement is not an app.** The password overlay, sandbox, device reading and command validation are
   still OS code. Making them apps is against README rules 2 and 6 (an app could cover or fake the overlay); it was
   asked for and needs the owner to change those rules first, so nothing here does it.

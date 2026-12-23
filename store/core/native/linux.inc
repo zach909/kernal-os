@@ -10,6 +10,7 @@
 .equ SYS_munmap, 11
 .equ SYS_pread64, 17
 .equ SYS_execve, 59
+.equ SYS_exit, 60
 .equ SYS_exit_group, 231
 .equ SYS_fcntl, 72
 .equ SYS_umask, 95
@@ -45,6 +46,7 @@
 .equ PR_SET_NO_NEW_PRIVS, 38
 .equ PR_KOS_CONFINE, 0x4B4F5302         # kernel/patches/0001-kos-lsm.patch
 .equ KOS_APP_MAX, 0x3FFFFFFF
+.equ SECCOMP_MODE_STRICT, 1
 .equ SECCOMP_MODE_FILTER, 2
 
 .equ CLONE_NEWUTS, 0x04000000
