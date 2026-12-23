@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from . import corecheck
 from .paths import Paths, atomic_write
 from .secret import SecretBytes
 
@@ -158,6 +159,8 @@ ACTIONS: dict[str, str] = {
     "movein.look": "look at the folders on a disk or phone from another system",
     "movein.copy": "copy your folders from another system into your home",
     "shortcuts.profile": "choose which keyboard shortcuts the desktop answers",
+    "shortcuts.read": "see your keyboard shortcuts",
+    "shortcuts.change": "change a keyboard shortcut",
     "agent.run": "run a local AI agent",
     "agent.tool": "let a local AI agent use a tool",
     "ai.audit": "read what the AI assistant did and why",
@@ -231,13 +234,21 @@ class KdfParams:
 
 def derive_master(password: bytes, params: KdfParams, chip_secret: Optional[bytes] = None) -> SecretBytes:
     """scrypt(password); with a security chip enrolled, mixed with the chip's secret (kos/chip.py)."""
-    maxmem = 256 * params.r * params.n * max(1, params.p) + (1 << 24)
-    key = hashlib.scrypt(password, salt=params.salt, n=params.n, r=params.r,
-                         p=params.p, maxmem=maxmem, dklen=32)
-    if chip_secret is not None:
-        from .chip import mix
-        key = mix(chip_secret, key)
-    return SecretBytes(key)
+    return _check(password, params, chip_secret, None)
+
+
+def _check(password: bytes, params: KdfParams, chip_secret: Optional[bytes],
+           verifier: Optional[bytes]) -> Optional[SecretBytes]:
+    """Ask the compiled core (kos/corecheck.py): the master key, or None if ``verifier`` says no."""
+    try:
+        key = corecheck.master_key(password, params.salt, params.n, params.r, params.p, chip_secret, verifier)
+    except corecheck.CheckError as e:
+        raise AuthError(str(e)) from None
+    if key is None:
+        return None
+    master = SecretBytes(key)
+    key[:] = bytes(len(key))
+    return master
 
 
 def subkey(master: SecretBytes, label: str) -> bytes:
@@ -331,11 +342,7 @@ class PasswordStore:
         if isinstance(doc.get("chip"), dict):
             from .chip import unseal_for
             chip_secret = unseal_for(doc["chip"])       # ChipError (an AuthError) if the chip says no
-        master = derive_master(password, params, chip_secret)
-        if hmac.compare_digest(subkey(master, "verifier"), expected):
-            return master
-        master.wipe()
-        return None
+        return _check(password, params, chip_secret, expected)
 
     def throttle_base(self) -> float:
         return float(self._load().get("throttle_base", 1.0))

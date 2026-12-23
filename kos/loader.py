@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from . import corelaunch
 from .address import check_launch
 from .kapp import KApp, wire_mode
 from .sandbox import SandboxPolicy
@@ -190,6 +191,8 @@ class LaunchPlan:
     pass_fds: list[int]
     owned_fds: list[int] = field(default_factory=list)
     app: str = ""
+    image_fd: int = -1               # the sealed app image: the compiled launcher hashes it again
+    image_sha256: str = ""           # and refuses to start anything unless it is this
     breach_fd: int = -1              # the OS's end of the breach line (kos/breach.py); -1: none
 
     def close(self) -> None:
@@ -237,7 +240,8 @@ def plan(app: KApp, channel_fd: int, mode: str, cache_dir: Optional[Path] = None
         exe = f"/proc/self/fd/{exe_fd}"
         argv = [m.name]
     return LaunchPlan(argv=argv, executable=exe, env=env,
-                      pass_fds=[channel_fd, *owned], owned_fds=owned, app=m.name, breach_fd=breach_r)
+                      pass_fds=[channel_fd, *owned], owned_fds=owned, app=m.name,
+                      image_fd=kapp_fd, image_sha256=app.sha256, breach_fd=breach_r)
 
 
 def launch(p: LaunchPlan, policy: SandboxPolicy, log_path: Optional[Path],
@@ -247,10 +251,11 @@ def launch(p: LaunchPlan, policy: SandboxPolicy, log_path: Optional[Path],
     that is recorded (default: ``Paths.from_env()``)."""
     log = open(log_path, "ab") if log_path else subprocess.DEVNULL
     try:
-        proc = subprocess.Popen(
-            p.argv, executable=p.executable, env=p.env, pass_fds=p.pass_fds,
+        proc = corelaunch.popen(
+            p.argv, policy, executable=p.executable, env=p.env, pass_fds=p.pass_fds,
+            image_fd=p.image_fd, image_sha256=p.image_sha256,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
-            cwd="/", start_new_session=True, preexec_fn=policy.preexec())
+            cwd="/", start_new_session=True)
     except BaseException:
         if p.breach_fd >= 0:
             os.close(p.breach_fd)
@@ -298,10 +303,11 @@ def probe(app: KApp, job: dict, policy: SandboxPolicy, timeout: int = PROBE_SECO
     breach_fd, p.breach_fd = p.breach_fd, -1
     data = (json.dumps({**job, "nonce": nonce}) + "\n").encode()
     try:
-        proc = subprocess.Popen(
-            p.argv, executable=p.executable, env=p.env, pass_fds=p.pass_fds,
+        proc = corelaunch.popen(
+            p.argv, policy, executable=p.executable, env=p.env, pass_fds=p.pass_fds,
+            image_fd=p.image_fd, image_sha256=p.image_sha256,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            cwd="/", start_new_session=True, preexec_fn=policy.preexec())
+            cwd="/", start_new_session=True)
     finally:
         p.close()
         theirs.close()

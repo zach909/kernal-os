@@ -26,10 +26,14 @@ app --screen/frame--> protocol.py (validated) --> surface --> backend --> screen
 | Piece | File |
 |---|---|
 | Framebuffer, pointer, overlay (`Modal`), backends | `kos/display.py` |
+| The same drawing in assembly, used when `kos-core` is built | `store/core/native/draw.s`, `font.s`, `kos/coredraw.py` |
 | Text page surface (`run NAME`) | `kos/tui.py` |
 | Raw command stream, no drawing (`run cmd NAME`) | `kos/cmdsurface.py` |
 | Built-in bitmap font | `kos/font.py` |
 | What an app may send | `kos/protocol.py` |
+
+The two versions must give the same pixels (`tests/test_coredraw.py`): change the drawing, the font, the pointer or
+the password box in both. `Scene` in `display.py` is the fallback; `Painter` in `coredraw.py` asks `kos-core draw`.
 
 Backends: `FbdevBackend` (real `/dev/fb0`), `TerminalBackend` (truecolor
 terminal, two pixels per cell), `HeadlessBackend` (memory; tests).
