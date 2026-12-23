@@ -6,6 +6,8 @@
 .equ SYS_open, 2
 .equ SYS_close, 3
 .equ SYS_fstat, 5
+.equ SYS_mmap, 9
+.equ SYS_munmap, 11
 .equ SYS_pread64, 17
 .equ SYS_execve, 59
 .equ SYS_exit_group, 231
@@ -15,6 +17,7 @@
 .equ SYS_setgroups, 116
 .equ SYS_setresuid, 117
 .equ SYS_setresgid, 119
+.equ SYS_mlock, 149
 .equ SYS_prctl, 157
 .equ SYS_setrlimit, 160
 .equ SYS_unshare, 272
@@ -32,6 +35,12 @@
 .equ F_GET_SEALS, 1034
 .equ ALL_SEALS, 0xF                     # SEAL | SHRINK | GROW | WRITE
 
+.equ PROT_READ, 1
+.equ PROT_WRITE, 2
+.equ MAP_PRIVATE, 2
+.equ MAP_ANONYMOUS, 0x20
+
+.equ PR_SET_DUMPABLE, 4
 .equ PR_SET_SECCOMP, 22
 .equ PR_SET_NO_NEW_PRIVS, 38
 .equ PR_KOS_CONFINE, 0x4B4F5302         # kernel/patches/0001-kos-lsm.patch

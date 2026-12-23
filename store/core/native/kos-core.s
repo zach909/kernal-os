@@ -1,6 +1,8 @@
 # kos-core: the part of the KOS trusted core that is compiled code, in x86-64 assembly.
 #
 #   kos-core launch SPECFD ARGV0 [ARG...]    sandbox this process, then become the app (launch.s)
+#   kos-core password                        check a password, give back the master key (check.s, scrypt.s)
+#   kos-core seal FD                         check an app against its seal (check.s)
 #   kos-core sha256 FD                       print the SHA-256 of an open file (sha256.s; for tests)
 #
 # No C library, no dynamic linker, no heap: it talks to the kernel with `syscall` and nothing else,
@@ -51,13 +53,25 @@ _start:
     mov     rdx, r14
     jmp     cmd_launch
 1:  mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_password]
+    call    same
+    jne     1f
+    cmp     r12, 2
+    je      cmd_password
+    jmp     usage
+1:  cmp     r12, 3
+    jne     usage
+    mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_seal]
+    call    same
+    mov     rdi, qword ptr [r13 + 16]
+    je      cmd_seal
+    mov     rdi, qword ptr [r13 + 8]
     lea     rsi, [rip + word_sha256]
     call    same
     jne     usage
 
 cmd_sha256:
-    cmp     r12, 3
-    jne     usage
     mov     rdi, qword ptr [r13 + 16]
     call    parse_fd
     test    eax, eax
@@ -67,21 +81,10 @@ cmd_sha256:
     call    sha256_fd
     test    rax, rax
     js      refuse
-    xor     ecx, ecx
     lea     rsi, [rip + digest]
     lea     rdi, [rip + hexline]
-    lea     r8, [rip + hexdigits]
-1:  movzx   eax, byte ptr [rsi + rcx]
-    mov     edx, eax
-    shr     eax, 4
-    and     edx, 15
-    mov     al, byte ptr [r8 + rax]
-    mov     dl, byte ptr [r8 + rdx]
-    mov     byte ptr [rdi + rcx*2], al
-    mov     byte ptr [rdi + rcx*2 + 1], dl
-    inc     ecx
-    cmp     ecx, 32
-    jb      1b
+    call    to_hex
+    lea     rdi, [rip + hexline]
     mov     byte ptr [rdi + 64], '\n'
     mov     rsi, rdi
     mov     edi, 1
@@ -106,6 +109,23 @@ exit_refused:
     mov     eax, SYS_exit_group
     syscall
     ud2
+
+# The 32 bytes at rsi as 64 hex digits at rdi.
+to_hex:
+    xor     ecx, ecx
+    lea     r8, [rip + hexdigits]
+1:  movzx   eax, byte ptr [rsi + rcx]
+    mov     edx, eax
+    shr     eax, 4
+    and     edx, 15
+    mov     al, byte ptr [r8 + rax]
+    mov     dl, byte ptr [r8 + rdx]
+    mov     byte ptr [rdi + rcx*2], al
+    mov     byte ptr [rdi + rcx*2 + 1], dl
+    inc     ecx
+    cmp     ecx, 32
+    jb      1b
+    ret
 
 # ZF set when the strings at rdi and rsi are the same.
 same:
@@ -142,5 +162,8 @@ parse_fd:
 
 .include "sha256.s"
 .include "launch.s"
+.include "hmac.s"
+.include "scrypt.s"
+.include "check.s"
 
 .section .note.GNU-stack, "", @progbits             # the stack is never executable

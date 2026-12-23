@@ -345,8 +345,9 @@ is pinned by hash in the signed image like `kos-boot`.
 
 **Changed 2026-12-20: the owner asked for x86 assembly instead of Rust.** Built so far, in
 `store/core/native` (`kos-core`): the sandbox launch, and the check that the sealed image that runs is
-the approved one. Still Python: the password check and key derivation, the seal check, the proof gate
-and command-message validation. What assembly costs, plainly: no memory safety, so every input it reads
+the approved one, the password check with its key derivation, and the seal check. Still Python: the proof
+gate and command-message validation. On 2026-12-23 the owner chose to move everything to assembly, apps
+included. The proof gate still refuses compiled apps until the first one is ready and something replaces it. What assembly costs, plainly: no memory safety, so every input it reads
 is a small fixed binary format checked in full before use, and is tested with damaged and random input;
 and it is Intel/AMD only. What it buys: no compiler and no runtime library to trust, only the assembler.
 

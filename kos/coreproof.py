@@ -59,6 +59,7 @@ POWER = frozenset({"subprocess", "ctypes", "importlib", "runpy", "code", "codeop
 # Which OS file may use which power, and why. Keep it short: every line is trust.
 CAPABILITIES = {
     "kos/corelaunch.py": ({"subprocess"}, "starts kos-core (compiled), which sandboxes itself and becomes the app"),
+    "kos/corecheck.py": ({"subprocess"}, "asks kos-core (compiled) whether a password or an app's seal is right"),
     "kos/loader.py": ({"subprocess"}, "starts an app, sandboxed, from its sealed memfd"),
     "kos/coderun.py": ({"subprocess", "compile"}, "syntax-checks a typed line, then runs it as a sandboxed app"),
     "kos/cells.py": ({"subprocess"}, "starts a kernel cell (QEMU/KVM)"),
