@@ -1,0 +1,146 @@
+# kos-core: the part of the KOS trusted core that is compiled code, in x86-64 assembly.
+#
+#   kos-core launch SPECFD ARGV0 [ARG...]    sandbox this process, then become the app (launch.s)
+#   kos-core sha256 FD                       print the SHA-256 of an open file (sha256.s; for tests)
+#
+# No C library, no dynamic linker, no heap: it talks to the kernel with `syscall` and nothing else,
+# and all its memory is fixed at build time. Any other command line is refused.
+#
+# Exit status 126 means refused. On success `launch` never exits: the process is the app.
+
+.intel_syntax noprefix
+.include "linux.inc"
+
+.section .rodata
+msg_refused:
+    .ascii  "kos-core: refused\n"
+.equ msg_refused_len, . - msg_refused
+word_launch:
+    .asciz  "launch"
+word_sha256:
+    .asciz  "sha256"
+hexdigits:
+    .ascii  "0123456789abcdef"
+
+.section .bss
+hexline:
+    .skip 65
+
+.text
+.globl _start
+_start:
+    cld
+    xor     ebp, ebp
+    mov     rdi, qword ptr [rsp]                    # argc
+    lea     rsi, [rsp + 8]                          # argv
+    lea     rdx, [rsi + rdi*8 + 8]                  # envp
+    and     rsp, -16
+    cmp     rdi, 2
+    jb      usage
+    cmp     rdi, 0x7FFFFFFF
+    ja      usage
+    mov     r12, rdi
+    mov     r13, rsi
+    mov     r14, rdx
+    mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_launch]
+    call    same
+    jne     1f
+    mov     edi, r12d
+    mov     rsi, r13
+    mov     rdx, r14
+    jmp     cmd_launch
+1:  mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_sha256]
+    call    same
+    jne     usage
+
+cmd_sha256:
+    cmp     r12, 3
+    jne     usage
+    mov     rdi, qword ptr [r13 + 16]
+    call    parse_fd
+    test    eax, eax
+    js      usage
+    mov     edi, eax
+    lea     rsi, [rip + digest]
+    call    sha256_fd
+    test    rax, rax
+    js      refuse
+    xor     ecx, ecx
+    lea     rsi, [rip + digest]
+    lea     rdi, [rip + hexline]
+    lea     r8, [rip + hexdigits]
+1:  movzx   eax, byte ptr [rsi + rcx]
+    mov     edx, eax
+    shr     eax, 4
+    and     edx, 15
+    mov     al, byte ptr [r8 + rax]
+    mov     dl, byte ptr [r8 + rdx]
+    mov     byte ptr [rdi + rcx*2], al
+    mov     byte ptr [rdi + rcx*2 + 1], dl
+    inc     ecx
+    cmp     ecx, 32
+    jb      1b
+    mov     byte ptr [rdi + 64], '\n'
+    mov     rsi, rdi
+    mov     edi, 1
+    mov     edx, 65
+    mov     eax, SYS_write
+    syscall
+    cmp     rax, 65
+    jne     refuse
+    xor     edi, edi
+    mov     eax, SYS_exit_group
+    syscall
+
+usage:
+refuse:
+    mov     edi, 2
+    lea     rsi, [rip + msg_refused]
+    mov     edx, msg_refused_len
+    mov     eax, SYS_write
+    syscall
+exit_refused:
+    mov     edi, 126
+    mov     eax, SYS_exit_group
+    syscall
+    ud2
+
+# ZF set when the strings at rdi and rsi are the same.
+same:
+    mov     al, byte ptr [rdi]
+    cmp     al, byte ptr [rsi]
+    jne     1f
+    inc     rdi
+    inc     rsi
+    test    al, al
+    jnz     same
+1:  ret
+
+# The decimal descriptor number at rdi: eax = 0..99999, or -1 for anything else.
+parse_fd:
+    xor     eax, eax
+    xor     ecx, ecx
+1:  movzx   edx, byte ptr [rdi + rcx]
+    test    edx, edx
+    jz      2f
+    sub     edx, '0'
+    cmp     edx, 9
+    ja      3f
+    cmp     ecx, 5
+    jae     3f
+    imul    eax, eax, 10
+    add     eax, edx
+    inc     ecx
+    jmp     1b
+2:  test    ecx, ecx
+    jz      3f
+    ret
+3:  mov     eax, -1
+    ret
+
+.include "sha256.s"
+.include "launch.s"
+
+.section .note.GNU-stack, "", @progbits             # the stack is never executable

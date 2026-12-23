@@ -1370,6 +1370,8 @@ def cmd_doctor(args, paths: Paths) -> int:
     print(f"Landlock ABI          : {r['landlock_abi'] or 'NOT AVAILABLE (apps will refuse to run)'}")
     print(f"seccomp filter (apps) : {ok(r['seccomp_filter'])}" if r["seccomp_filter"]
           else "seccomp filter (apps) : not built for this CPU architecture (Landlock + namespaces still apply)")
+    print("sandbox launcher      : " + ("compiled (kos-core)" if r["compiled_launcher"]
+                                        else "Python (kos-core is not built: make -C store/core/native)"))
     print(f"user namespaces       : {ok(r['user_namespaces'])}")
     print(f"KVM (kernel cells)    : {ok(r['kvm'])}")
     print(f"vhost-vsock (cells)   : {ok(r['vhost_vsock'])}")

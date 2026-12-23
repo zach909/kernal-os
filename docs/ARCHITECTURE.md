@@ -60,7 +60,7 @@ Limits, stated plainly:
 KOS runs on its own patched Linux (docs/KERNEL.md). PID 1 claims the **core** once per boot
 (`init.kernel_gate`); every app launch then gets a never-reused id from `kernel.AppIds` and its
 firewall rules from `firewall.prepare_launch` *before the fork*, and the child confines itself first
-thing in `SandboxPolicy.preexec` (one way: inherited, survives `exec`). On exit the owner's rules for
+thing in `kos-core launch`, or `SandboxPolicy.preexec` where kos-core is not built (one way: inherited, survives `exec`). On exit the owner's rules for
 that id are revoked and the kernel's log is copied into the audit log (`SandboxPolicy.on_exit`, run by
 whoever owns the process: `cmd_run` or the broker). On a boot with `kos.require_kernel=1` a missing
 module stops `init` and makes `SandboxPolicy.probe` refuse every app.

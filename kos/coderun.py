@@ -36,7 +36,7 @@ import zipfile
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import cache, loader, runtimes
+from . import cache, corelaunch, loader, runtimes
 from .auth import Authority
 from .kapp import KApp
 from .paths import Paths
@@ -188,9 +188,9 @@ def _confined(argv: list[str], exe: str, env: dict, cache_dir: Path, policy: San
     """Run one program under ``policy`` in ``cache_dir``: (status or None if it ended by itself, its output)."""
     reader, writer = os.pipe()
     try:
-        proc = subprocess.Popen(
-            argv, executable=exe, env=env, stdin=subprocess.DEVNULL, stdout=writer, stderr=writer,
-            cwd=str(cache_dir), start_new_session=True, close_fds=True, preexec_fn=policy.preexec())
+        proc = corelaunch.popen(
+            argv, policy, executable=exe, env=env, stdin=subprocess.DEVNULL, stdout=writer, stderr=writer,
+            cwd=str(cache_dir), start_new_session=True)
     except BaseException:
         os.close(reader)
         raise

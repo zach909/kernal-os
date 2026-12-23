@@ -343,6 +343,13 @@ library only, no packages. **Language: Rust with only `std`, no crates** (the ow
 memory safety by construction; the Rust toolchain is needed at build time only, and the built monitor
 is pinned by hash in the signed image like `kos-boot`.
 
+**Changed 2026-12-20: the owner asked for x86 assembly instead of Rust.** Built so far, in
+`store/core/native` (`kos-core`): the sandbox launch, and the check that the sealed image that runs is
+the approved one. Still Python: the password check and key derivation, the seal check, the proof gate
+and command-message validation. What assembly costs, plainly: no memory safety, so every input it reads
+is a small fixed binary format checked in full before use, and is tested with damaged and random input;
+and it is Intel/AMD only. What it buys: no compiler and no runtime library to trust, only the assembler.
+
 **P4 - Proofs on the monitor.** The monitor is small enough for real proofs: its message parser and
 state machine modelled and proved in Z3 (as `kos/proofs.py` does for the record layer today), with
 differential tests that run the model and the binary on the same random inputs. Full seL4-style

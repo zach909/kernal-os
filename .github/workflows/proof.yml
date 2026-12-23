@@ -30,8 +30,9 @@ jobs:
           stat -L -c '%U %a %n' "$py"
           sudo chown root:root "$py" && sudo chmod 0755 "$py"
           stat -L -c '%U %a %n' "$py"
-      - name: Build kos-boot (libc only) and run the proof tests
+      - name: Build kos-boot (libc only) and kos-core (assembly), run the proof and launcher tests
         run: |
           make -C store/core/boot OUT=/tmp/kos-boot
+          make -C store/core/native
           python -m unittest tests.test_proof.TestNoDecimals tests.test_proof.TestVerifier2Holes \
-            tests.test_runtime_guard tests.test_coreproof tests.test_core_boot
+            tests.test_runtime_guard tests.test_coreproof tests.test_core_boot tests.test_corelaunch

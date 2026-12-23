@@ -42,12 +42,33 @@ if a write to the console fails. It reads nothing and decides nothing, so it can
 (In the preview the hash part is slowed down so you can see it; on an SSD it takes a fraction of a second.
 The proof part is shown at real speed.)
 
+## `core/native`: kos-core, the compiled sandbox launcher
+
+`kos-core` is x86-64 assembly, about 950 lines with its comments, with no C library, no dynamic linker and no heap.
+Every app starts through it: Python writes the facts (paths, limits, the image's SHA-256) into a sealed memory file,
+and `kos-core` checks every byte of that file, hashes the app image again, applies the whole sandbox to itself in a
+fixed order and becomes the app. The facts have no way to ask for a weaker sandbox, and one failed step means nothing
+starts. It replaces Python code that ran between `fork` and `exec`.
+
+```
+make -C store/core/native        # needs only make, as and ld; writes kos/corebin/kos-core
+kos doctor                       # "sandbox launcher      : compiled (kos-core)"
+```
+
+`image/mkimage.sh` builds it and adds `kos/corebin/required`, which makes a missing `kos-core` refuse apps instead of
+falling back to Python. `make -C store/core/boot seal` builds it first, so the manifest covers it.
+
+`tests/test_corelaunch.py` starts the same probe program from both launchers and compares what it can see and do,
+reads the seccomp table out of the binary and compares it with the Python one, and feeds the launcher cut, damaged
+and random specs. **Limits:** assembly has no memory safety, so those tests and its small size are what stand behind
+it, not the language; it runs on Intel and AMD 64-bit only (other machines, and the Debian package, which ships no
+binaries, use the Python sandbox); it has not been run on the KOS kernel, only on a stock one.
+
 ## What is not done (said plainly)
 
-- **The core is still Python.** `kos/` (auth, seals, sandbox launch, protocol, devices, display) is about 21,000
-  lines of Python run by the interpreter; `kos-boot` only checks it and starts it. Rewriting it in C or Rust is not
-  started: it is many pieces, each needing the same tests the Python version has, and a kernel-facing piece cannot
-  be checked without hardware.
+- **Most of the core is still Python.** Only the sandbox launch is compiled (`store/core/native`, above). The
+  password check, seals, protocol, devices and display are still Python run by the interpreter; `kos-boot` only
+  checks them and starts them. Python also still decides *which* paths, limits and image an app gets.
 - **Enforcement is not an app.** The password overlay, sandbox, device reading and command validation are
   still OS code. Making them apps is against README rules 2 and 6 (an app could cover or fake the overlay); it was
   asked for and needs the owner to change those rules first, so nothing here does it.
