@@ -73,6 +73,24 @@ class Permissions:
         e = self.get(app, resource)
         return bool(e) and LEVELS.get(e["level"], -1) >= LEVELS[need]
 
+    def data_level(self, resource: str) -> int:
+        """The encryption level of a shared folder (kos/capability.py), recorded on its owner's entry
+        when the owner created it. A folder made before levels existed is level 0."""
+        e = next((e for e in self._load() if e["resource"] == resource and e["level"] == "own"), None)
+        lvl = e.get("data_level", 0) if e else 0
+        return lvl if type(lvl) is int and 0 <= lvl <= 7 else 7      # a damaged entry is treated as the top level
+
+    def set_data_level(self, app: str, resource: str, level: int) -> None:
+        if type(level) is not int or not 0 <= level <= 7:
+            raise PermissionError_("data level must be a whole number from 0 to 7")
+        entries = self._load()
+        for e in entries:
+            if e["app"] == app and e["resource"] == resource and e["level"] == "own":
+                e["data_level"] = level
+                self._save(entries)
+                return
+        raise PermissionError_(f"{app} does not own {resource}")
+
     def owner_of(self, resource: str) -> Optional[str]:
         return next((e["app"] for e in self._load() if e["resource"] == resource and e["level"] == "own"), None)
 

@@ -418,7 +418,7 @@ def cmd_run(args, paths: Paths) -> int:
     prompter.close()
     try:
         bridge = bridge_for(paths, name, app.manifest.permissions)
-        vault = _vault_for(paths, name, app.manifest.permissions) if not args.cell else None
+        vault = _vault_for(paths, name, app.manifest.permissions, app) if not args.cell else None
         code = _run_session(name, mode, Channel(sock), proc, authority, open(log_path, "a"),
                             bridge=bridge, vault=vault, extensions=_extensions_for(paths, name),
                             allow_network=policy.allow_network,
@@ -484,9 +484,10 @@ def _attach_session(paths: Paths, authority: Authority, inst, **session_kwargs) 
         raise KAppError(f"could not attach to {inst.id}: {e}") from None
     log = open(inst.log_path, "a") if os.path.exists(inst.log_path) else None
     # what the bridge allows was recorded by the OS at open time, from the verified manifest
-    perms = ()
+    perms, stored = (), None
     try:
-        perms = KApp.from_file(paths.apps / f"{inst.name}.kapp").manifest.permissions
+        stored = KApp.from_file(paths.apps / f"{inst.name}.kapp")
+        perms = stored.manifest.permissions
     except (KAppError, OSError):
         pass
     # 'system', 'ask:*' and 'admin' were recorded by the OS at open time, from the verified manifest; the
@@ -496,7 +497,7 @@ def _attach_session(paths: Paths, authority: Authority, inst, **session_kwargs) 
     bridge = bridge_for(paths, inst.name, granted)
     return _run_session(inst.name, inst.mode, Channel(sock), None, authority, log,
                         detach_on_interrupt=True, bridge=bridge, app_pid=inst.app_pid or None,
-                        vault=_vault_for(paths, inst.name, perms),
+                        vault=_vault_for(paths, inst.name, perms, stored),
                         extensions=_extensions_for(paths, inst.name),
                         status_ok=inst.system or _may_status(perms),
                         services=_services_for(paths, inst.name, perms), **session_kwargs)
@@ -795,9 +796,18 @@ def _services_for(paths: Paths, name: str, permissions):
     return ServiceHost(paths, name, frozenset(groups)) if groups else None
 
 
-def _vault_for(paths: Paths, name: str, permissions):
+def _vault_for(paths: Paths, name: str, permissions, app=None):
+    """``app``: the verified KApp. If it ships permissions.json (kos/capability.py), storage follows it;
+    a file that does not parse means no storage at all (the proof gate refuses such an app anyway)."""
+    from . import capability
     from .spaces import AppStorage
-    st = AppStorage(paths, name, permissions)
+    policy = None
+    if app is not None and capability.PERMISSIONS_FILE in app.names():
+        try:
+            policy = capability.parse(app.read(capability.PERMISSIONS_FILE, limit=1 << 20))
+        except (capability.CapabilityError, KAppError):
+            return None
+    st = AppStorage(paths, name, permissions, policy)
     return st if st.usable() else None
 
 

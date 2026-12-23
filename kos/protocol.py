@@ -74,7 +74,7 @@ app -> OS
     {"cmd": "request", "action": "ask", "text": str, "context": str?, "source": str?}
                                          ask the AI (needs the 'ai' permission; the OS asks for the
                                          password and says what leaves the computer). The answer is text.
-    {"cmd": "vault", "id": N, "op": "put"|"get"|"list"|"delete"|"spaces", "key": str?, "value": str?, "space": str?, "store": "cookies"|"passwords"?}
+    {"cmd": "vault", "id": N, "op": "put"|"get"|"list"|"delete"|"spaces", "key": str?, "value": str?, "space": str?, "store": "cookies"|"passwords"?, "command": str?}
                                          durable storage: the app's private data ('storage' permission) or a
                                          shared space (manifest 'owns:NAME'/'uses:NAME' + the owner's grant)
     {"cmd": "service", "id": N, "name": "audit.tail", "args": {..}}
@@ -153,7 +153,7 @@ def _int(v: Any, lo: int = -MAX_COORD, hi: int = MAX_COORD) -> int:
 
 @functools.lru_cache(maxsize=4096)
 def _color_str(v: str) -> str:
-    if not _COLOR_RE.match(v):
+    if not _COLOR_RE.fullmatch(v):
         raise ProtocolError("expected a color like '#1e90ff'")
     return v.lower()
 
@@ -202,20 +202,20 @@ def _request(msg: dict) -> dict:
             app, launch, mode = addr.app, addr.launch, addr.mode or mode
         else:
             app = msg.get("app")
-        if not isinstance(app, str) or not _APP_NAME_RE.match(app):
+        if not isinstance(app, str) or not _APP_NAME_RE.fullmatch(app):
             raise ProtocolError("request.app must be an app name")
         if mode not in REQUEST_MODES:
             raise ProtocolError("request.mode must be tui, text, graphical, chars or cmd")
         out = {"cmd": "request", "action": "open", "app": app, "mode": mode, "address": launch}
         if "command" in msg:            # the command palette: which `kos` command this open runs (kos/cmdtiers.py)
             command = msg["command"]
-            if not isinstance(command, str) or not _APP_NAME_RE.match(command):
+            if not isinstance(command, str) or not _APP_NAME_RE.fullmatch(command):
                 raise ProtocolError("request.command must be a command name")
             out["command"] = command
         return out
     if action in ("focus", "close"):
         ident = msg.get("id")
-        if not isinstance(ident, str) or not _INSTANCE_RE.match(ident):
+        if not isinstance(ident, str) or not _INSTANCE_RE.fullmatch(ident):
             raise ProtocolError("request.id must be an open instance id")
         return {"cmd": "request", "action": action, "id": ident}
     if action == "ask":
@@ -280,6 +280,7 @@ def _request(msg: dict) -> dict:
 VAULT_OPS = ("put", "get", "list", "delete", "spaces")
 VAULT_STORES = ("cookies", "passwords")
 _SPACE_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+_COMMAND_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")          # kos/capability.COMMAND_RE
 _VAULT_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 MAX_VAULT_VALUE = 400_000
 
@@ -291,16 +292,22 @@ def _vault(msg: dict) -> dict:
     ident = _int(ident, 0, 2**31)
     out = {"cmd": "vault", "op": op, "id": ident}
     if msg.get("space") is not None:
-        if not isinstance(msg["space"], str) or not _SPACE_RE.match(msg["space"]) or op == "spaces":
+        if not isinstance(msg["space"], str) or not _SPACE_RE.fullmatch(msg["space"]) or op == "spaces":
             raise ProtocolError("vault.space must be a plain space name (and not used with 'spaces')")
         out["space"] = msg["space"]
+    if msg.get("command") is not None:
+        # Which of the app's own commands this request belongs to (kos/capability.py). Data, checked
+        # against the app's permissions.json by the OS; it can only narrow what the app may do.
+        if not isinstance(msg["command"], str) or not _COMMAND_RE.fullmatch(msg["command"]):
+            raise ProtocolError("vault.command must be a plain command name")
+        out["command"] = msg["command"]
     if msg.get("store") is not None:
         if msg["store"] not in VAULT_STORES or op == "spaces" or "space" in out:
             raise ProtocolError(f"vault.store must be one of {VAULT_STORES} (not used with 'space' or 'spaces')")
         out["store"] = msg["store"]
     if op not in ("list", "spaces"):
         key = msg.get("key")
-        if not isinstance(key, str) or not _VAULT_KEY_RE.match(key):
+        if not isinstance(key, str) or not _VAULT_KEY_RE.fullmatch(key):
             raise ProtocolError("vault.key must be a plain lowercase name")
         out["key"] = key
     if op == "put":

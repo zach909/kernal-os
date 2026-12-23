@@ -349,7 +349,7 @@ class Session:
                 reply["spaces"] = self.vault.visible_spaces()
             else:
                 store = msg.get("store")
-                v = self.vault.vault(msg.get("space"), msg["op"], store)
+                v = self.vault.vault(msg.get("space"), msg["op"], store, msg.get("command"))
                 if store:       # cookies and passwords are sensitive: every use is logged (never the value)
                     self._log(f"{store}: {msg['op']} {msg.get('key', '')}".rstrip())
                 if msg["op"] == "put":
