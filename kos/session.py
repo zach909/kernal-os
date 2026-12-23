@@ -187,6 +187,7 @@ class Session:
         self.exit_code: Optional[int] = None
         self.notice = ""
         self._notice_until = 0.0
+        self._admin_check, self._admin_on = 0, False
         self.detach_on_interrupt = detach_on_interrupt
         self.detached = False
         self.pending: deque = deque()
@@ -208,12 +209,23 @@ class Session:
     def render(self) -> None:
         devs = " ".join(f"{d}:{'ON' if d in self.booted else 'off'}" for d in self.device_names)
         notice = self.notice if time.monotonic() < self._notice_until else ""
-        self.surface.set_status(f" {self.name} [{self.mode}] {devs} | Ctrl-C quits"
+        admin = " ADMINISTRATOR" if self._as_admin() else ""
+        self.surface.set_status(f" {self.name} [{self.mode}]{admin} {devs} | Ctrl-C quits"
                                 + (f" | {notice}" if notice else ""))
         self.surface.render()
         # a surface that held a change back (the text layer prints a page at most every 250 ms)
         # says so, and is asked again on the next turn of the loop
         self.surface_dirty = bool(getattr(self.surface, "deferred", False))
+
+    def _as_admin(self) -> bool:
+        """Is this app running as administrator, now? Asked again every two seconds at most."""
+        run = getattr(self.authority, "elevation", None)
+        if not getattr(run, "app", ""):
+            return False
+        now = time.monotonic_ns()
+        if now >= self._admin_check:
+            self._admin_check, self._admin_on = now + 2_000_000_000, run.status() is not None
+        return self._admin_on
 
     def flash(self, text: str) -> None:
         self.notice = text

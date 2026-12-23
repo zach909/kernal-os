@@ -15,6 +15,7 @@
     run chars NAME                  run the graphical version drawn with characters (no framebuffer, mouse works)
     run cmd NAME                    run it with no drawing: raw command stream
     run [graphical|text|chars|cmd] NAME --cell C   run it inside kernel cell C
+    kos run --admin NAME            run one app as administrator: one password, then yes/no questions
     kos open [graphical|text|chars|cmd] NAME   open an app in the background, return immediately
     kos go kos://NAME[/path][?q]    open an address, like a browser's address bar (run/open take them too)
     kos extend NAME                 switch an extension or mod on for the app it extends (password)
@@ -394,11 +395,18 @@ def cmd_run(args, paths: Paths) -> int:
     explicit, target = _parse_run_target(args.target)
     addr, mode = _address_and_mode(None if explicit == "tui" else explicit, target)
     name = addr.app
+    if args.admin and args.cell:
+        raise KAppError("an app in a kernel cell cannot run as administrator")
     # gui -> app -> kernel (layers.py). An app with no permit stops at "app": no terminal, no password.
     get, made = _lazy_authority(paths)
-    passage = layers.traverse(paths, get, layers.Request("run", name, mode, sandbox_prompt=not args.cell))
+    passage = layers.traverse(paths, get, layers.Request("run", name, mode, admin=args.admin,
+                                                       sandbox_prompt=not args.cell))
     app, policy = passage.app, passage.policy
     authority, prompter = made["a"]
+    permissions = app.manifest.permissions
+    if passage.admin_run is not None:            # it ends with this process, and at the latest below
+        authority.elevation = passage.admin_run
+        permissions = (*permissions, "admin")
     paths.ensure()
     from .appdirs import AppDirs
     log_path = AppDirs(paths, name).ensure().run / f"{name}.log"
@@ -418,6 +426,8 @@ def cmd_run(args, paths: Paths) -> int:
         child.close()
     prompter.close()
     try:
+        bridge = bridge_for(paths, name, permissions)
+        vault = _vault_for(paths, name, app.manifest.permissions) if not args.cell else None
         bridge = bridge_for(paths, name, app.manifest.permissions)
         vault = _vault_for(paths, name, app.manifest.permissions, app) if not args.cell else None
         code = _run_session(name, mode, Channel(sock), proc, authority, open(log_path, "a"),
@@ -426,6 +436,8 @@ def cmd_run(args, paths: Paths) -> int:
                             status_ok=_may_status(app.manifest.permissions),
                             services=_services_for(paths, name, app.manifest.permissions))
     finally:
+        if passage.admin_run is not None:
+            passage.admin_run.end()
         if cache_dir is not None:
             cache.wipe(cache_dir)
         if policy.on_exit is not None:
@@ -452,8 +464,8 @@ def cmd_open(args, paths: Paths) -> int:
     addr, mode = _address_and_mode(args.mode, args.name)
     get, made = _lazy_authority(paths)
     inst = open_background(paths, get, addr.app, mode, address=addr.launch,
-                           release=lambda: made["a"][1].close())
-    print(f"opened {addr.app} [{mode}] as {inst.id}" + (f" at {addr.launch}" if addr.launch else ""))
+                           release=lambda: made["a"][1].close(), admin=args.admin)
+    print(f"opened {addr.app} [{mode}]{' as administrator,' if args.admin else ''} as {inst.id}" + (f" at {addr.launch}" if addr.launch else ""))
     print(f"  kos attach {inst.id}   (or: kos boot desktop)")
     return 0
 
@@ -461,7 +473,7 @@ def cmd_open(args, paths: Paths) -> int:
 def cmd_go(args, paths: Paths) -> int:
     """`kos go kos://web/page` - the address bar. The same as `kos open`, any address."""
     import argparse as _a
-    return cmd_open(_a.Namespace(mode=None, name=args.address), paths)
+    return cmd_open(_a.Namespace(mode=None, name=args.address, admin=False), paths)
 
 def cmd_ps(args, paths: Paths) -> int:
     from .registry import Registry
@@ -470,7 +482,8 @@ def cmd_ps(args, paths: Paths) -> int:
     if not insts:
         print("no apps open")
     for i in insts:
-        print(f"{i.id:24} {i.name:14} {i.mode:9} {i.status:9} pid={i.app_pid or '-'}")
+        print(f"{i.id:24} {i.name:14} {i.mode:9} {i.status:9} pid={i.app_pid or '-'}"
+              + ("  as administrator" if i.admin_run and elevate.app_run(paths, i.name, i.admin_run) else ""))
     return 0
 
 
@@ -494,7 +507,10 @@ def _attach_session(paths: Paths, authority: Authority, inst, **session_kwargs) 
     # 'system', 'ask:*' and 'admin' were recorded by the OS at open time, from the verified manifest; the
     # stored manifest adds only 'ai' (it is never what grants a power over the machine)
     granted = ["system"] if inst.system else [f"ask:{a}" for a in inst.asks]
-    granted += (["admin"] if inst.admin else []) + (["ai"] if "ai" in perms else [])
+    run = elevate.app_run(paths, inst.name, inst.admin_run)
+    if run is not None:                    # opened as administrator, in this terminal, and still so
+        authority.elevation = run
+    granted += (["admin"] if inst.admin or run is not None else []) + (["ai"] if "ai" in perms else [])
     bridge = bridge_for(paths, inst.name, granted)
     return _run_session(inst.name, inst.mode, Channel(sock), None, authority, log,
                         detach_on_interrupt=True, bridge=bridge, app_pid=inst.app_pid or None,
@@ -1860,9 +1876,13 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("run", help="run an app: run [graphical|text|chars|cmd] NAME")
     s.add_argument("target", nargs="+")
     s.add_argument("--cell", help="run inside this kernel cell")
+    s.add_argument("--admin", action="store_true",
+                   help="run as administrator: the password once, then yes/no questions until it ends")
     s = sub.add_parser("open", help="open an app in the background: open [graphical|text|chars|cmd] NAME")
     s.add_argument("mode", nargs="?", choices=["graphical", "text", "chars", "cmd"], default=None)
     s.add_argument("name")
+    s.add_argument("--admin", action="store_true",
+                   help="run as administrator: the password once, then yes/no questions until it closes")
     s = sub.add_parser("go", help="open an address, like a browser's address bar: go kos://NAME[/path][?query]")
     s.add_argument("address")
     s = sub.add_parser("extend", help="switch an extension or a mod on (or --revoke / --list)")

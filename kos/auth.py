@@ -41,6 +41,7 @@ from typing import Callable, Optional
 
 from .paths import Paths, atomic_write, hand_over
 from . import corecheck
+from .paths import Paths, atomic_write, hand_over
 from .secret import SecretBytes
 
 # Every action the system knows about. Anything not listed here is refused.
@@ -55,6 +56,7 @@ ACTIONS: dict[str, str] = {
     "file.view": "view file",
     "app.run": "run app",
     "app.graphical": "run app graphically",
+    "app.admin": "run app as administrator",
     "app.network": "give app network access",
     "device.mouse": "boot mouse",
     "device.keyboard": "boot keyboard",
@@ -742,6 +744,7 @@ class Authority:
             return None
         from . import elevate
         app = self.asking_app
+        kind = self.elevation.decide(action, bool(app))
         kind = elevate.decide(action, bool(app))
         if kind == elevate.NEEDS_PASSWORD:
             return None
