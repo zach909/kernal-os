@@ -135,9 +135,9 @@ def check(args, paths, out=print) -> int:
     try:
         breach.refuse_if_blocked(paths, app)
         derived, found = proof.derive(app)
-    except proof.ProofError as e:
-        out(f"REFUSED {e}")
-        return 1
+    except KAppError as e:          # a ProofError, or the VirusFoundError for an app that tried to break it
+        out(f"{'VIRUS' if 'proof-breach' in str(e) else 'REFUSED'} {e}")
+        return 3 if "proof-breach" in str(e) else 1
     if found:
         out(f"REFUSED {name}: {len(found)} proof rule(s) broken, so it does not run:")
         for v in found:
@@ -289,6 +289,8 @@ def report(args, paths, authority_factory, out=print) -> int:
 
 
 def incidents(args, paths, out=print) -> int:
+    for name, d in sorted(breach.viruses(paths).items()):
+        out(f"VIRUS: {name}: {d['reason']}")
     rows = breach.incidents(paths)
     for r in rows[-50:]:
         f = r.get("finding", {})
@@ -303,12 +305,13 @@ def incidents(args, paths, out=print) -> int:
 
 
 def release(args, paths, authority_factory, out=print) -> int:
-    if args.app not in breach.quarantined(paths):
-        out(f"{args.app} is not quarantined")
+    if args.app not in breach.quarantined(paths) and args.app not in breach.viruses(paths):
+        out(f"{args.app} is not quarantined or declared a virus")
         return 1
     with authority_factory().authorize("proof.release", args.app):
         breach.release(paths, args.app)
-    out(f"{args.app} released. Statements the OS learned from it stay refused in every app.")
+    out(f"{args.app} released: no longer declared a virus. Statements the OS learned from it stay "
+        "refused in every app, and its quarantined copy stays where it is: install it again to use it.")
     return 0
 
 

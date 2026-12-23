@@ -140,7 +140,7 @@ def checker_fix(event: str, code: str) -> str:
 def breach_finding(app: str, event: str, kind: str, meaning: str, where: str, code: str,
                    seen: str = "runtime") -> Finding:
     file_, _, line = where.rpartition(":")
-    return make("proof-breach", f"Proof bypass: app code tried to {meaning}", app, kind, seen,
+    return make("proof-breach", f"Virus: app code tried to break its proof ({meaning})", app, kind, seen,
                 file=file_ or where, line=int(line) if line.isdigit() else 0,
                 detail=f"The proof said this app cannot {meaning}; the runtime guard caught it trying "
                        f"('{event}'). The guard refused it and the sandbox was still in place.",
@@ -521,6 +521,9 @@ def run_fuzz(app, sources: dict, paths=None, policy=None) -> list:
     try:
         res = loader.probe(app, job, policy, timeout=min(900, 60 + calls // 4))
     except loader.ProbeError as e:
+        if e.forged:
+            inc = breach.forged_probe(paths, app, str(e))
+            return [Finding.from_dict(inc["finding"])]
         return [make("fuzz-failed", f"Fuzzing did not finish: {e}", name, "dos", "fuzz")]
     out = fuzz_findings(name, targets, res.get("crashes", []))
     if "error" in res:
