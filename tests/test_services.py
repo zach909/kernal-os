@@ -558,6 +558,9 @@ class TestARealAppAsksTheOS(Base):
                 if m is not None and "authorization log" in m.title:
                     self.titles.append(m.title)
                     time.sleep(wait)
+                    if answer and m.title.startswith("Password"):
+                        self.devices.push({"type": "interrupt"})       # the wrong prompt: fail, never hang
+                        return
                     self.devices.push(*(answer or (*keys(PW), ENTER)))
                     return
                 time.sleep(0.02)
@@ -578,6 +581,11 @@ class TestARealAppAsksTheOS(Base):
 
     def test_in_an_admin_session_the_same_app_gets_a_yes_or_no_question(self):
         from kos import elevate
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_elevate import leader_alive
+        alive = leader_alive(os.getsid(0))
+        alive.start()
+        self.addCleanup(alive.stop)
         for key, want in (("y", "RESULT ok=True"), ("n", "RESULT ok=False")):
             with self.authority(PW).authorize("admin.session") as g:
                 elevate.start(self.paths, g.raw_master(), os.getsid(0), 5)

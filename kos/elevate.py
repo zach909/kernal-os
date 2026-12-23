@@ -54,6 +54,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from . import layers
 from .auth import (ACTIONS, AUDIT_KEY_LABEL, AuditLog, AuthError, AuthorizationDenied, Grant, PasswordStore,
                    subkey)
 from .paths import Paths
@@ -81,8 +82,8 @@ LOOK = frozenset({
 })
 
 CHANGE = frozenset({
-    "app.install", "app.pack", "app.update", "app.remove", "app.run", "app.graphical", "app.open", "app.close",
-    "app.permit", "app.revoke", "app.update.all", "app.install.all", "app.convert", "app.extend", "app.unextend",
+    "app.install", "app.pack", "app.update", "app.remove",
+    "app.permit", "app.revoke", "app.update.all", "app.install.all", "app.convert",
     "device.mouse", "device.keyboard", "device.desktop", "device.control", "space.grant", "space.revoke",
     "scan.watch", "scan.protect", "fs.move", "fs.verify", "disk.optimize", "autonomy.revoke", "cell.start",
     "cell.stop", "file.write", "code.run", "zip.run", "runtime.add", "runtime.remove", "backup.add",
@@ -91,10 +92,11 @@ CHANGE = frozenset({
     "compute.choose", "link.remove", "link.scope", "sync.run", "movein.copy", "shortcuts.profile", "ai.undo",
     "search.index", "autofill.remember", "autofill.change", "credential.add", "model.fetch", "model.start",
     "model.stop", "model.remove", "norestart.refresh", "norestart.stop",
+    *layers.USE_ACTIONS,
 })
 
 ASK = frozenset({
-    "app.network", "app.mod", "scan.unprotect", "firewall.change", "ai.ask", "ai.config", "agent.run", "agent.tool",
+    "app.network", layers.MOD, "scan.unprotect", "firewall.change", "ai.ask", "ai.config", "agent.run", "agent.tool",
     "link.connect", "link.listen", "sync.apply", "camera.capture", "norestart.auto",
 })
 
@@ -108,7 +110,7 @@ PASSWORD = frozenset({
 
 # Fine when the owner types the command, but an app asking for it still needs the password: these give an app
 # (perhaps the one asking) more power than it had, or write any file as the administrator.
-APP_PASSWORD = frozenset({"file.write", "firewall.change", "app.permit", "app.mod", "space.grant"})
+APP_PASSWORD = frozenset({"file.write", "firewall.change", "app.permit", layers.MOD, "space.grant"})
 
 
 def decide(action: str, for_app: bool) -> str:

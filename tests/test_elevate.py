@@ -49,10 +49,20 @@ class TestGroups(unittest.TestCase):
         self.assertLessEqual(Authority.OWNER_ONLY, elevate.PASSWORD)
 
 
+def leader_alive(sid):
+    """The test runner may have outlived the shell that started it (nohup, some CI). A real admin session then ends
+    at once, as it should; the tests that are not about that pretend the leader is still there."""
+    real = elevate._started
+    return mock.patch.object(elevate, "_started", lambda pid: real(pid) or ("0" if pid == sid else ""))
+
+
 class ElevatedEnv(Env):
     def setUp(self):
         super().setUp()
         self.sid = os.getsid(0)
+        alive = leader_alive(self.sid)
+        alive.start()
+        self.addCleanup(alive.stop)
 
     def tearDown(self):
         elevate.end(self.paths)
@@ -382,6 +392,7 @@ class TestAdminLogin(AdminEnv):
                 return 0
 
             with mock.patch.object(kinit, "TTYPrompter", lambda c: ScriptedPrompter([typed])), \
+                    leader_alive(os.getsid(0)), \
                     mock.patch.object(kinit, "AdminKeyboard", lambda paths: self.kb()), \
                     mock.patch.object(kinit, "start_shell", shell), \
                     mock.patch.object(kinit.time, "sleep", lambda s: None):
