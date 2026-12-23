@@ -1,4 +1,4 @@
-"""The Shortcuts app and the owner's own keys (kos/shortcuts.py, the shortcuts.* services, apps/shortcuts).
+"""The Shortcuts app, its scripts, and the owner's own keys (kos/shortcuts.py, the shortcuts.* services, apps/shortcuts).
 Run with: python3 -m unittest tests.test_shortcuts_app
 
 What is checked: a key of the owner's can only make a move the desktop already has, open an app, or be off; it can
@@ -13,14 +13,16 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from kos import crypto, servicespec, shortcuts  # noqa: E402
+from kos import cli, crypto, routine, servicespec, shortcuts  # noqa: E402
 from kos.auth import AuthorizationDenied  # noqa: E402
 from kos.autonomy import RedeemedGrant  # noqa: E402
+from kos.desktop import Desktop  # noqa: E402
 from kos.devices import _NAMED, _US, EvdevTranslator  # noqa: E402
 from kos.guard import Guard  # noqa: E402
 from kos.kapp import pack  # noqa: E402
@@ -314,11 +316,126 @@ class TestTheApp(Env):
     def test_every_line_fits_the_screen(self):
         for name in shortcuts.PROFILES:
             shortcuts.choose(self.paths, self.auth(), name)
-            for frame in self.drive(["r", "i", "escape", "n", "escape", "p"]).frames:
+            for frame in self.drive(["r", "i", "escape", "n", "escape", "s", "escape", "p"]).frames:
                 self.assertLessEqual(max(map(len, [*frame[1], frame[2]])), 80, frame)
 
     def test_the_two_lists_of_profiles_agree(self):
         self.assertEqual(servicespec.SHORTCUT_PROFILES, tuple(shortcuts.PROFILES))
+
+    # ---- scripts ----
+    def scripts(self):
+        return {r.name: r.lines() for r in routine.listing(self.paths, self.auth())}
+
+    def test_write_a_script_change_it_and_delete_it(self):
+        h = self.drive(["r", "s", "n", *"my day", "enter", *"open calculator", "enter", *"backup list", "ctrl-s"])
+        self.assertNotIn("Refused", h.text)
+        self.assertEqual(self.scripts(), {"my day": ["kos open calculator", "kos backup list"]})
+        self.assertIn("2 step(s): open calculator | backup list", h.text)
+        self.drive(["r", "s", "e", "end", *" -h" , "ctrl-u", "escape", "n"])                # left without saving
+        self.assertEqual(len(self.scripts()["my day"]), 2)
+        self.drive(["r", "s", "e", *"ps", "enter", "ctrl-s"])
+        self.assertEqual(self.scripts()["my day"][0], "kos ps")
+        self.drive(["r", "s", "x", "n"])
+        self.assertEqual(len(self.scripts()), 1)
+        self.assertIn("no scripts yet", self.drive(["r", "s", "x", "y"]).text)
+        self.assertEqual(self.scripts(), {})
+
+    def test_a_script_is_saved_only_with_the_password(self):
+        h = self.drive(["r", "s", "n", "a", "enter", *"ps", "ctrl-s"], answers=(PW, "no", "no", "no"))
+        self.assertIn("Not saved", h.text)
+        self.assertEqual(self.scripts(), {})
+
+    def test_a_step_that_is_not_allowed_is_refused_and_the_text_is_kept(self):
+        for step in ("passwd", "rm -rf /", "routine run x", "chip remove", "snapshot restore x", "setup"):
+            h = self.drive(["r", "s", "n", "a", "enter", *step, "ctrl-s", "enter"])
+            self.assertIn(step, h.text)                                                    # back in the editor
+            self.assertEqual(self.scripts(), {}, step)
+
+    def test_a_key_for_a_script(self):
+        routine.add(self.paths, self.auth(), "my day", ["ps"])
+        h = self.drive(["r", "s", "k", "super-m", "enter", "enter", "escape"])
+        self.assertEqual(self.own(), {"super-m": "script:my day"})
+        self.assertRegex(h.text, r"Win \+ M +yours +Run the script 'my day'")
+        self.assertEqual(self.boot()[0]["super-m"], ("script", "my day"))
+        with self.assertRaisesRegex(shortcuts.ShortcutError, "no script"):
+            shortcuts.set_own(self.paths, self.auth(), "Win + N", "script:nope")
+        for bad in ("script:", "script: x", "script:a\nb", "script:" + "a" * 61):
+            with self.assertRaises(shortcuts.ShortcutError, msg=bad):
+                shortcuts.check_does(bad)
+
+    def test_starting_from_the_app_only_asks_the_desktop(self):
+        routine.add(self.paths, self.auth(), "my day", ["ps"])
+        self.assertIn("kos boot desktop", self.drive(["r", "s", "enter"]).text)             # no desktop here
+        shortcuts.on_change(lambda moves: None)
+        door = ServiceHost(self.paths, "shortcuts", frozenset({"shortcuts"}))
+        call = {"cmd": "service", "id": 1, "name": "shortcuts.run-script", "args": {"name": "my day"}}
+        self.assertTrue(door.call(call, self.dev.authority())["ok"])
+        self.assertEqual(door.go, ("script", "my day"))
+        self.assertFalse(ServiceHost(self.paths, "x", frozenset()).call(call, self.dev.authority())["ok"])
+
+    def test_damaged_scripts_are_said_and_the_keys_still_show(self):
+        routine.add(self.paths, self.auth(), "my day", ["ps"])
+        self.paths.routines_file.write_bytes(b"junk")
+        h = self.drive(["r"])
+        self.assertIn("scripts can not be read", h.text)
+        self.assertIn("Alt + Tab", h.text)
+
+
+class TestTheDesktopRunsAScript(Env):
+    """cli._desktop_script: what the key, or the app, starts."""
+
+    def run_it(self, name, *answers, code=0, ran=None):
+        prompter = SimpleNamespace(close=lambda: None)
+        auth = self.dev.authority(*answers)
+        ran = [] if ran is None else ran
+        out = io.StringIO()
+        with mock.patch.object(cli, "_authority", lambda p: (auth, prompter)), \
+                mock.patch.object(cli, "_execute_line", lambda argv: ran.append(argv) or code), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            where = cli._desktop_script(self.paths, name, pause=lambda text: None)
+        return where, ran, out.getvalue()
+
+    def test_no_password_no_step(self):
+        routine.add(self.paths, self.auth(), "my day", ["ps", "backup list"])
+        where, ran, text = self.run_it("my day", "no", "no", "no")
+        self.assertEqual((where, ran), (None, []))
+        self.assertIn("not authorized", text)
+        self.assertEqual(self.run_it("my day", PW)[1], [["ps"], ["backup", "list"]])
+
+    def test_it_stops_at_a_failure_and_never_starts_a_second_desktop(self):
+        routine.add(self.paths, self.auth(), "my day", ["ps", "backup list"])
+        self.assertEqual(self.run_it("my day", PW, code=1)[1], [["ps"]])
+        routine.add(self.paths, self.auth(), "again", ["boot desktop", "ps"])
+        self.assertEqual(self.run_it("again", PW)[1], [])
+        self.assertIn("no routine called", self.run_it("gone", PW)[2])
+
+    def test_every_step_asks_its_own_password(self):
+        """Through the real command line: the password that starts the script does not pay for its steps."""
+        routine.add(self.paths, self.auth(), "my day", ["ps"])
+        auth = self.dev.authority(PW, "no", "no", "no")
+        with mock.patch.object(cli, "_authority", lambda p: (auth, SimpleNamespace(close=lambda: None))), \
+                mock.patch.dict("os.environ", {"KOS_ROOT": str(self.paths.root)}), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+            cli._desktop_script(self.paths, "my day", pause=lambda text: None)
+        self.assertIn("0 of 1 step(s) done", out.getvalue())
+        self.assertNotIn("no apps open", out.getvalue())
+        self.assertEqual([(e["action"], e["outcome"]) for e in self.dev.audit()][-2:],
+                         [("state.view", "bad-password"), ("state.view", "denied")])
+
+    def test_the_desktop_goes_to_what_it_opened_or_stays(self):
+        calls, went = [], {"a": "calc-1", "b": None}
+
+        def attach(target, ctx):
+            calls.append((target, ctx["shortcuts"].get("super-m")))
+            return script.pop(0)
+        script = [{"switch": ("script", "a")}, {"switch": ("script", "b")}, {"switch": ("home", "")}, {"exit_code": 0}]
+        Desktop("home-1", "lib-2", attach, shortcuts={"super-m": ("script", "a")}, run_script=went.get).run()
+        self.assertEqual([c[0] for c in calls], ["home-1", "calc-1", "calc-1", "home-1"])
+        self.assertEqual(calls[0][1], ("script", "a"))
+        calls.clear()
+        script = [{"exit_code": 0}]
+        Desktop("home-1", "lib-2", attach, shortcuts={"super-m": ("script", "a")}).run()
+        self.assertIsNone(calls[0][1])                       # nothing to run it with: the key goes to the app
 
 
 if __name__ == "__main__":

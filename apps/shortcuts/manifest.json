@@ -11,5 +11,5 @@
     "storage",
     "service:shortcuts"
   ],
-  "description": "Shortcuts - See, find and change the keyboard shortcuts of the desktop, or use the keys of Windows, macOS, Debian or ChromeOS. A key makes a desktop move or opens an app; it cannot run steps."
+  "description": "Shortcuts - See, find and change the keyboard shortcuts of the desktop, or use the keys of Windows, macOS, Debian or ChromeOS. A key moves the desktop, opens an app or runs a script."
 }

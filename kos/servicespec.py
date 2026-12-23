@@ -267,8 +267,14 @@ SPECS: dict[str, Spec] = _specs(
     # keyboard shortcuts (kos/shortcuts.py): only the Shortcuts app asks for this group
     Spec("shortcuts.view", {}, "every shortcut profile, the owner's own keys, and which apps a key could open"),
     Spec("shortcuts.use", {"profile": one_of(*SHORTCUT_PROFILES, required=True)}, "choose the shortcut profile"),
-    Spec("shortcuts.set", {"key": text(60), "does": text(40)},
-         "make one key do one of the desktop's moves, open an installed app (open:APP), or nothing (off)"),
+    Spec("shortcuts.set", {"key": text(60), "does": text(80)},
+         "make one key do one of the desktop's moves, open an app (open:APP), start a script (script:NAME), or nothing (off)"),
+    # scripts are the routines of kos/routine.py: a saved list of commands
+    Spec("shortcuts.save-script", {"name": text(60), "steps": text(6200), "replace": flag(False)},
+         "save a script: one KOS command on each line"),
+    Spec("shortcuts.remove-script", {"name": text(60)}, "delete a script"),
+    Spec("shortcuts.run-script", {"name": text(60)},
+         "leave the app and have the desktop start a script (the OS asks the password before the first step)"),
     Spec("shortcuts.clear", {"key": text(60, required=False, default="")},
          "put one key, or every key, back to what the profile says"),
     Spec("code.run", {"code": text(20_000), "lang": name(default="python", required=False)},

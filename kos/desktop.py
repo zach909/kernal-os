@@ -14,6 +14,8 @@ attaches your terminal to one of them at a time:
 * the shortcut profile the owner chose (kos/shortcuts.py: Win+E, Alt+Tab, Cmd+Space...) -> one of the same
   moves: an instance above, home, the app you were in before, or open an installed app (password, as any
   open). A chord the profile takes never reaches the app.
+* a key of the owner's, or the Shortcuts app, that starts a script -> its steps run here, between two apps, each
+  as if typed; then on to the last app it opened, or back to where you were.
 
 The devices (mouse, keyboard) are booted once, with your password, in the
 first session; they carry over as you move, so switching apps is free. Opening
@@ -49,6 +51,8 @@ class Desktop:
     # chord -> move, from shortcuts.desktop_moves: ("search"|"library"|"home"|"back", "") or ("open", APP)
     shortcuts: dict = field(default_factory=dict)
     open_app: Optional[Callable[[str], str]] = None   # APP -> instance id (opens it, password, if not running)
+    # NAME of a script (kos/routine.py) -> where to go after it (None: stay). Asks the password itself, before it starts.
+    run_script: Optional[Callable[[str], Optional[str]]] = None
     """attach(instance_id, ctx) runs one attached session and returns its
     outcome: {"switch": ("instance", id) | ("home"|"back"|"open", ...) | None, "booted": [...], "exit_code": n}"""
 
@@ -63,7 +67,8 @@ class Desktop:
                     out[key] = ("instance", inst)
             elif kind == "home" and target != self.home:
                 out[key] = ("home", "")
-            elif kind == "back" or (kind == "open" and self.open_app is not None):
+            elif kind == "back" or (kind == "open" and self.open_app is not None) \
+                    or (kind == "script" and self.run_script is not None):
                 out[key] = (kind, arg)
         return out
 
@@ -104,6 +109,8 @@ class Desktop:
             return self.home
         if kind == "back":
             return before or target
+        if kind == "script" and self.run_script is not None:
+            return self.run_script(arg) or target
         if kind == "open" and self.open_app is not None:
             try:
                 return self.open_app(arg)

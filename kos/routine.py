@@ -40,6 +40,10 @@ a wrong key, a flipped byte or a swapped file is the one uniform error ``cannot 
 Relation to Studio (apps/studio): Studio finds the steps you keep repeating from the audit log and keeps its
 own routines inside the app, where it can only open apps. ``kos routine`` is the OS command you write
 yourself, and a step can be any command the command line has.
+
+The Shortcuts app (apps/shortcuts) calls a routine a script: it lists, writes and removes them through the
+``shortcuts`` services, and starts one from the app or from a key. The desktop runs it, between two apps, in
+exactly the way ``kos routine run`` does: the password to start it, then each step's own.
 """
 
 from __future__ import annotations
@@ -172,14 +176,24 @@ def _routine(name: str, r: dict) -> Routine:
 
 
 # --------------------------------------------------------------------------------------------- verbs ----
-def add(paths: Paths, authority: Authority, name: str, steps: list[str], replace: bool = False) -> Routine:
+def catalog(paths: Paths, grant) -> list[Routine]:
+    """Every routine, inside a password-granted block (the Shortcuts app lists them with the keys)."""
+    if not paths.routines_file.exists():
+        return []
+    with _opened(paths, grant) as dek:
+        return [_routine(n, r) for n, r in sorted(_load(paths, dek)["routines"].items())]
+
+
+def add(paths: Paths, authority: Authority, name: str, steps: list[str], replace: bool = False,
+        then: Optional[Callable] = None) -> Routine:
+    """Save a routine. ``then(grant)`` runs last, under the same password (to list them again)."""
     name = check_name(name)
     if not steps:
         raise RoutineError("a routine needs at least one --step")
     if len(steps) > MAX_STEPS:
         raise RoutineError(f"a routine has at most {MAX_STEPS} steps")
     argvs = [check_step(s) for s in steps]                 # every refusal before the password
-    with authority.authorize("routine.add", name) as grant, _opened(paths, grant, create=True) as dek:
+    with authority.authorize("routine.add", name, shown=f"{len(argvs)} step(s)") as grant, _opened(paths, grant, create=True) as dek:
         doc = _load(paths, dek)
         if name in doc["routines"] and not replace:
             raise RoutineError(f"there is already a routine called '{_show(name)}' (add --replace to change it)")
@@ -187,19 +201,17 @@ def add(paths: Paths, authority: Authority, name: str, steps: list[str], replace
             raise RoutineError(f"at most {MAX_ROUTINES} routines")
         doc["routines"][name] = {"steps": argvs}
         _save(paths, dek, doc)
+        if then is not None:
+            then(grant)
         return _routine(name, doc["routines"][name])
 
 
 def listing(paths: Paths, authority: Authority) -> list[Routine]:
     with authority.authorize("routine.list") as grant:
-        if not paths.routines_file.exists():
-            return []
-        with _opened(paths, grant) as dek:
-            doc = _load(paths, dek)
-            return [_routine(n, r) for n, r in sorted(doc["routines"].items())]
+        return catalog(paths, grant)
 
 
-def remove(paths: Paths, authority: Authority, name: str) -> None:
+def remove(paths: Paths, authority: Authority, name: str, then: Optional[Callable] = None) -> None:
     name = check_name(name)
     with authority.authorize("routine.remove", name) as grant:
         if not paths.routines_file.exists():
@@ -209,6 +221,8 @@ def remove(paths: Paths, authority: Authority, name: str) -> None:
             if doc["routines"].pop(name, None) is None:
                 raise RoutineError(f"no routine called '{_show(name)}'")
             _save(paths, dek, doc)
+        if then is not None:
+            then(grant)
 
 
 def get(paths: Paths, authority: Authority, name: str) -> Routine:

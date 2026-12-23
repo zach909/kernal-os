@@ -375,6 +375,9 @@ class Session:
             return
         self._send(self.services.call(msg, self.authority))
         self.surface_dirty = True
+        go, self.services.go = self.services.go, None
+        if go:                      # the app asked for a script: the desktop starts it (and asks the password)
+            self._switch(go)
 
     def _on_request(self, msg: dict) -> None:
         if msg["action"] == "status":
