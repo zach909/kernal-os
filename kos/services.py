@@ -966,6 +966,26 @@ def _fillcard_forget(ctx: Ctx, kind: str, value: str, who: str) -> dict:
     return {"forgotten": gone, "entries": rows}
 
 
+# ---- the keyboard's layout and typing settings (kos/keylayout.py) ----------------------------------------
+
+@service("keyboard.show")
+def _keyboard_show(ctx: Ctx) -> dict:
+    """No password: a layout's name is not private, and the app shows it before there is anything to change."""
+    from . import keylayout
+    problem = ""
+    try:
+        now = keylayout.current(ctx.paths)
+    except keylayout.KeyboardError as e:
+        now, problem = keylayout.Settings(), f"{e}; using the US layout"
+    return {**now.as_dict(), "problem": problem, "layouts": keylayout.describe(), "accents": keylayout.ACCENTS}
+
+
+@service("keyboard.change")
+def _keyboard_change(ctx: Ctx, layout: str, repeat: str, caps: str) -> dict:
+    from . import keylayout
+    return keylayout.choose(ctx.paths, ctx.authority, keylayout.Settings(layout, repeat, caps)).as_dict()
+
+
 # ---- senses, folder trees and zips ----------------------------------------------------------------------
 # The reading is in kos/camera.py, kos/sensors.py, kos/filewalk.py and kos/ziprun.py. Here is only the door:
 # the password is asked first, and a domain error becomes a refusal the app can show.

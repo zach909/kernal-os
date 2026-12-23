@@ -35,6 +35,7 @@ COMMANDS = (
     ('hardware', 'map every device and connection into the permission store: scan | show | links', 'kos hardware [-h] [{scan,show,links}] [match]', 'change', ''),
     ('help', 'list the commands, or explain one', 'kos help [-h] [topic]', 'look', 'kos-help'),
     ('install', 'install a .kapp, or every .kapp in a folder (each asks for the password)', 'kos install [-h] [--privileged-token PRIVILEGED_TOKEN] file', 'change', 'software-updates'),
+    ('keyboard', 'the on-screen keyboard, your layout, repeat speed and Caps Lock', 'kos keyboard [-h]', 'change', 'keyboard'),
     ('line', 'the line shell: every line you type is a command', 'kos line [-h] [--explain]', 'look', 'terminal'),
     ('list', 'list installed apps', 'kos list [-h]', 'look', 'software-updates'),
     ('ls', 'list a directory or a zip, without extracting', 'kos ls [-h] path', 'look', 'files'),

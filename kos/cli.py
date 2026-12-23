@@ -63,6 +63,7 @@
     kos backup unlink APP           forget a link
     kos movein [OS]                 where your Windows/Debian/macOS/ChromeOS/Android/iPhone folders go in KOS
     kos movein OS --from DIR [--copy]   look at (or copy) an old home into /home/owner (password)
+    kos keyboard                    the Keyboard app: layout, key repeat, Caps Lock, on-screen keyboard
     kos shortcuts [show|list|use OS]    the keyboard shortcuts you know from another system (use: password)
     kos shortcuts mine|set KEY DOES|clear [KEY]   your own keys on top of them (password); app: shortcuts
     kos snapshot create [NAME]      record the whole OS (not /home) so it can be rolled back (password)
@@ -756,6 +757,16 @@ def _on_console_vt() -> bool:
     return name.startswith("/dev/tty") and name[8:].isdigit()
 
 
+def _keyboard_settings():
+    """The owner's keyboard layout and typing settings for a real keyboard; US if the file is unusable."""
+    from . import keylayout
+    try:
+        return keylayout.current(Paths.from_env())
+    except keylayout.KeyboardError as e:
+        eprint(f"keyboard: {e}; using the US layout")
+        return keylayout.Settings()
+
+
 def _build_surface(mode, name, term):
     from .cmdsurface import CmdSurface
     from .devices import EvdevDevices, TerminalDevices
@@ -778,7 +789,7 @@ def _build_surface(mode, name, term):
     if use_fb:
         backend = FbdevBackend(tty_fd=0)
         return (GraphicalSurface(backend, status_in_frame=True),
-                EvdevDevices(backend.width, backend.height))
+                EvdevDevices(backend.width, backend.height, _keyboard_settings()))
     return GraphicalSurface(TerminalBackend(1, cols, rows)), TerminalDevices(term, cell_to_pixels=True)
 
 
@@ -1847,6 +1858,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("desktop", help="set up the desktop apps")
     s.add_argument("desktop_cmd", choices=["install"])
     s.add_argument("--from", dest="src", help="directory holding taskbar/ and app-library/")
+    sub.add_parser("keyboard", help="the on-screen keyboard, your layout, repeat speed and Caps Lock")
     s = sub.add_parser("ls", help="list a directory or a zip, without extracting")
     s.add_argument("path")
     s = sub.add_parser("cat", help="view a file, including one inside a zip")

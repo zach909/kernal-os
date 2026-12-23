@@ -2129,7 +2129,8 @@ class TestSystemApps(Env):
     def test_system_apps_pack_scan_clean_and_ask_for_the_system_permission(self):
         for name in SYSTEM_APPS:
             out = Path(self.tmp.name) / f"{name}.kapp"
-            m = pack(SYSTEM_DIR / name, out)
+            home = SYSTEM_DIR / name if (SYSTEM_DIR / name).is_dir() else SYSTEM_DIR.parent.parent / "apps" / name
+            m = pack(home, out)
             self.assertEqual(m.name, name)
             self.assertIn("system", m.permissions)
             self.assertTrue(scan_bytes(out.read_bytes(), name).clean)

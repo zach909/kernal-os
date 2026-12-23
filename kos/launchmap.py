@@ -18,6 +18,7 @@ APP_FOR_COMMAND = {
     "security": "security-check",
     "doctor": "system-info",
     "firmware": "system-info",
+    "keyboard": "keyboard",
     "ls": "files",
     "cat": "files",
     "explore": "files",
