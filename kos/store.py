@@ -203,7 +203,7 @@ class AppStore:
         The seal is checked *before* the archive is parsed, so a tampered zip
         never reaches the zip parser.
         """
-        if grant.action not in ("app.run", "app.graphical", "app.open", "app.extend", "app.mod") \
+        if grant.action not in ("app.run", "app.graphical", "app.open", "app.admin", "app.extend", "app.mod") \
                 or grant.target != name:
             raise TamperedError("grant does not cover running this app")
         app = self._read_sealed(name, grant.key(SEAL_KEY_LABEL))

@@ -479,6 +479,11 @@ def _tokens(line: str) -> list[Tok]:
 # Verbs whose argument is an app name or instance id: those are lowercase-only,
 # so "Run Hello" means "run hello". File paths are never touched.
 _TAKES_APP_NAME = {"run", "open", "close", "permit", "revoke", "remove", "attach"}
+# "run hello as administrator", and Windows' own word order, "run as administrator hello". Whole words, normalized.
+_AS_ADMIN = tuple(tuple(_norm(w) for w in p.split()) for p in (
+    "as admin", "as administrator", "as an admin", "as an administrator", "as the administrator",
+    "como administrador", "en tant qu'administrateur", "en tant qu’administrateur", "als administrator",
+    "als admin", "come amministratore", "от имени администратора"))
 _APP_WORD_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]*$")
 _ELISION_RE = re.compile(r"^(?:l|d|un|dell|nell|all)['’](.+)$", re.I)
 
@@ -515,6 +520,19 @@ def _split_verb(tokens: list[Tok]) -> tuple[str, str, str, list[Tok]] | None:
             rest = [Tok(first[len(word):])] if len(first) > len(word) else []
             return verb, lang, first[:len(word)], rest + tokens[i + 1:]
     return None
+
+
+def _as_admin(tokens: list[Tok]) -> tuple[bool, list[Tok]]:
+    """(said "as administrator"?, the other tokens). Only right after the verb or at the very end; never in quotes."""
+    words = [None if t.quoted else _norm(_clean(t.text)) for t in tokens]
+    for phrase in _AS_ADMIN:
+        n = len(phrase)
+        if len(words) > n:
+            if tuple(words[-n:]) == phrase:
+                return True, tokens[:-n]
+            if tuple(words[:n]) == phrase:
+                return True, tokens[n:]
+    return False, tokens
 
 
 def _arguments(tokens: list[Tok]) -> list[str]:
@@ -569,6 +587,7 @@ def interpret(line: str) -> Line:
     if verb == "write":
         return Line("command", argv=tuple(_write_argv(rest)), verb=verb,
                     language=language, word=word)
+    admin, rest = _as_admin(rest) if verb in ("run", "open") else (False, rest)
     args = _arguments(rest)
     if verb in ("help", "exit"):
         return Line(verb, verb=verb, language=language, word=word)
@@ -578,7 +597,7 @@ def interpret(line: str) -> Line:
         mode = []
         if len(args) > 1 and _norm(args[0]) in _MODES:    # a lone word is the app's name, never a mode
             mode = [_MODES[_norm(args.pop(0))]]
-        argv = [verb, *mode, *args]
+        argv = [verb, *(["--admin"] if admin else []), *mode, *args]
     elif verb == "list":
         argv = ["list"]
     elif verb == "ps":
@@ -627,6 +646,7 @@ Every line you type is a command. Say what you want, in your own language:
   run hello            start an app            (also: abre / lance / starte / 运行 ...)
   run graphical hello  start it graphically
   open hello           start it in the background
+  run hello as administrator   your password once, then yes/no questions until it ends
   list                 installed apps          ps   what's open
   scan FILE            security-scan a file
   write FILE TEXT      write a file (needs the admin keyboard; scanned + disk optimized)

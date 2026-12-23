@@ -62,6 +62,8 @@ PRIVILEGED_TOKEN_ACTIONS = (OPEN, "app.run", "app.graphical")
 # The same actions for an admin session (kos/elevate.py), which decides how each is asked for. It only classifies
 # them: the asking still happens here, so the gui and app layers still run first.
 MOD = "app.mod"
+# Running an app as administrator (kos/elevate.py): its own action, always the password, no token stands in for it.
+RUN_ADMIN = "app.admin"
 USE_ACTIONS = (OPEN, "app.run", "app.graphical", CLOSE, "app.extend", "app.unextend")
 
 
@@ -70,6 +72,7 @@ class Request:
     verb: str                     # one of VERBS
     target: str                   # an app name, or an instance id for close / focus
     mode: str = "tui"
+    admin: bool = False           # open / run it as administrator: the password, then fewer questions for this run
     sandbox_prompt: bool = True   # False inside a kernel cell, which has no network to ask about
 
 
@@ -81,6 +84,7 @@ class Passage:
     instance: Optional[Instance] = None   # the taskbar entry (gui)
     app: Optional[KApp] = None            # the verified app (kernel)
     policy: Optional[SandboxPolicy] = None
+    admin_run: Optional[object] = None    # elevate.AppRun, when it runs as administrator (kernel)
     trail: list = field(default_factory=list)   # [(layer, what it checked)]
 
 
@@ -109,6 +113,8 @@ def _gui(paths, get_authority, req: Request, p: Passage) -> str:
 def _app(paths, get_authority, req: Request, p: Passage) -> str:
     if req.verb in LAUNCH or req.verb == "extend":
         PermitStore(paths).require(req.target)
+        if req.admin and p.row["kind"] != "app":
+            raise KAppError(f"{req.target} is an add-on ({p.row['kind']}): only an ordinary app runs as administrator")
         return f"{req.target} is permitted to run"
     return "no app rule for this"
 
@@ -118,13 +124,16 @@ def _kernel(paths, get_authority, req: Request, p: Passage) -> str:
     authority = get_authority()      # only now: a refusal by gui or app never needed a password or a TTY
     store = AppStore(paths)
     if req.verb in LAUNCH:
-        action = "app.graphical" if req.mode == "graphical" else \
+        action = RUN_ADMIN if req.admin else "app.graphical" if req.mode == "graphical" else \
             (OPEN if req.verb == "open" else "app.run")
         with authority.authorize(action, req.target) as grant:
             app = store.load_verified(req.target, grant)
             fw_key = grant.key(firewall.KEY_LABEL)       # to check the firewall's rules are the owner's
-        PermitStore(paths).check_declared(req.target, app.manifest.permissions)
-        PermitStore(paths).check_pin(req.target, app.sha256)
+            PermitStore(paths).check_declared(req.target, app.manifest.permissions)
+            PermitStore(paths).check_pin(req.target, app.sha256)
+            if req.admin:                                # last: only for an app every check above let through
+                from .elevate import start_for_app
+                p.admin_run = start_for_app(paths, grant.raw_master(), req.target, via_admin=grant.via_admin)
         if req.sandbox_prompt:
             policy = authorize_app_action(req.target, app, req.mode, authority, authority.prompter)
         else:
@@ -171,6 +180,8 @@ def traverse(paths, authority, req: Request) -> Passage:
         try:
             detail = _STEPS[layer](paths, get_authority, req, passage)
         except Exception as e:
+            if passage.admin_run is not None:
+                passage.admin_run.end()      # refused after the password (the network question, the firewall)
             audit.record(f"layer.{layer}.{req.verb}", req.target, "refused")
             try:
                 e.layer = layer

@@ -275,7 +275,13 @@ PROBE_MAX_REPLY = 8 << 20
 
 
 class ProbeError(RuntimeError):
-    """The probe gave no trustworthy answer. Whoever asked must treat that as a failure."""
+    """The probe gave no trustworthy answer. Whoever asked must treat that as a failure.
+    ``forged`` is True when something in the app wrote on the probe's own line: that is not a bug,
+    it is the app trying to fake its proof (kos/breach.py declares it a virus)."""
+
+    def __init__(self, msg: str, forged: bool = False):
+        super().__init__(msg)
+        self.forged = forged
 
 
 def probe(app: KApp, job: dict, policy: SandboxPolicy, timeout: int = PROBE_SECONDS) -> dict:
@@ -343,8 +349,9 @@ def probe(app: KApp, job: dict, policy: SandboxPolicy, timeout: int = PROBE_SECO
         lines.pop()
     head = ("KOSPROBE " + nonce + " ").encode()
     if len(lines) != 1 or not lines[0].startswith(head):
+        forged = any(not ln.startswith(head) for ln in lines) or len(lines) > 1
         raise ProbeError("the proof check's answer was missing or forged (something else wrote on "
-                         "its line)")
+                         "its line)", forged=forged)
     try:
         out = json.loads(lines[0][len(head):], parse_float=_no_float, parse_constant=_no_float)
     except ValueError:

@@ -46,6 +46,8 @@ class Instance:
     address: str = ""         # the path+query of the kos:// address it was opened with (checked by the OS)
     sha256: str = ""          # the file this instance was launched from, set by the OS after the seal check;
     version: str = ""         # "" on a record made before this existed: kos/norestart.py reports it, never swaps it
+    admin_run: str = ""       # run as administrator: which holder answers for it (kos/elevate.py). Not a secret and no
+                              # power by itself: the holder checks who asks, and is gone when the app is
     attached: bool = False    # a terminal or the desktop is attached right now (kept by the broker)
 
 

@@ -2,7 +2,7 @@
 It cannot open anything by itself: the OS checks the app is permitted and
 asks for your password in its own prompt, which this app cannot see or cover.
 
-Keys: up/down select, enter open, g toggles graphical, r refresh, q back, / search.
+Keys: up/down select, enter open, a open as administrator, g toggles graphical, r refresh, q back, / search.
 
 Search (/): one line that looks at the installed apps and the KOS commands, and offers "Ask the
 assistant" (kos/office/finder.py - the same search the Ctrl-N box uses). Search only shows: a command
@@ -128,7 +128,7 @@ def tui_lines(state, height):
         lines.append(f"  {mark} {a['name']:<14} {a['version']:<8} {mode:<9}{lock}{tag}")
         if n == state["sel"] and a["description"]:
             lines.append("      " + a["description"][:70])
-    lines += ["", "  up/down select   enter open   g graphical   r refresh   q back"]
+    lines += ["", "  up/down select   enter open   a as administrator   g graphical   r refresh   q back"]
     if state["note"]:
         lines += ["", "  " + state["note"]]
     return lines
@@ -167,7 +167,7 @@ def draw_graphical(app, state):
         y += ROW_H
     if not items:
         c.text(8, y, "NO APPS INSTALLED", "#a0a0a0")
-    c.text(6, h - 12, "ENTER OPEN  G GRAPHICAL  Q BACK", "#8070b0")
+    c.text(6, h - 12, "ENTER OPEN  A AS ADMINISTRATOR  G GRAPHICAL  Q BACK", "#8070b0")
     if state["note"]:
         c.text(6, h - 24, state["note"][:60], "#ffcc00")
     app.present(c)
@@ -183,15 +183,18 @@ def main():
         if home:
             app.request_focus(home["id"])
 
-    def launch():
+    def launch(admin=False):
         items = rows(state)
         if items:
             kind, a = items[state["sel"]]
+            if admin and (kind == "shelf" or a.get("kind", "app") != "app"):
+                state["note"] = "only an ordinary app runs as administrator"
+                return
             state["note"] = "opening - type your password in the OS prompt"
             if kind == "shelf":
                 app.request_address(a["address"])
             else:
-                app.request_open(a["name"], chosen_mode(a, state["graphical"]))
+                app.request_open(a["name"], chosen_mode(a, state["graphical"]), admin=admin)
 
     for ev in app.events():
         cmd = ev["cmd"]
@@ -225,6 +228,8 @@ def main():
                 state["sel"] = (state["sel"] + 1) % n
             elif k == "enter":
                 launch()
+            elif k == "a":
+                launch(admin=True)
             elif k == "g":
                 state["graphical"] = not state["graphical"]
             elif k == "r":

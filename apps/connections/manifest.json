@@ -1,0 +1,16 @@
+{
+  "name": "connections",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:connections",
+    "service:link"
+  ],
+  "description": "Connections - Networks, radios, USB, linked devices and open connections. Switches Wi-Fi and Bluetooth on or off, pauses or unlinks a device. Cannot join Wi-Fi or pair Bluetooth. `kos connections`."
+}

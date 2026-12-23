@@ -20,7 +20,7 @@ import re
 
 from ..launchmap import STILL_THE_OS, app_for
 from .packkit import app
-from .ui import Confirm, ListNav, Message, Prompt, Screen, TextInput, TextView, wrap
+from .ui import Confirm, Editor, ListNav, Message, Prompt, Screen, TextInput, TextView, wrap
 
 
 class Refused(Exception):
@@ -320,6 +320,141 @@ def make_autofill(host, entry=None):
                    empty="(press r to read; add your email, phone and address with a)")
 
 
+PORT_NAMES = {22: "remote terminal (SSH)", 53: "name lookup (DNS)", 80: "web, not encrypted", 443: "web", 465: "mail", 587: "mail",
+              631: "printing", 853: "name lookup (DNS)", 993: "mail", 995: "mail"}
+RADIO_NAMES = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth"}
+NET_NAMES = {"wired": "Cable", "wifi": "Wi-Fi", "usb": "USB network", "virtual": "Made by software"}
+
+
+def _port(n) -> str:
+    return f"port {n}" + (f", {PORT_NAMES[n]}" if n in PORT_NAMES else "")
+
+
+def connection_rows(d) -> tuple[list, list]:
+    """The OS's answer as (lines, items), one item per line: None for a line that is only text."""
+    rows, items = [], []
+
+    def put(line, item=None):
+        rows.append(line)
+        items.append(item)
+
+    def head(text):
+        if rows:
+            put("")
+        put(text)
+    for p in d.get("problems", []):
+        put("PROBLEM: " + _s(p, 160))
+    nets = d.get("networks", [])
+    head("NETWORKS")
+    for n in nets:
+        more = [f"{n['mbit']} Mbit/s"] if n.get("mbit") else []
+        more += [f"signal {n['dbm']} dBm"] if n.get("dbm") else []
+        more += ["way to other networks"] if n.get("way_out") else []
+        put(f"  {NET_NAMES.get(n.get('kind'), '?'):<17} {_s(n.get('name') or '-', 15):<15} "
+            f"{'connected' if n.get('connected') else 'not connected':<14}{', '.join(more)}", ("network", n))
+    if not nets:
+        put("  No network card that KOS has a driver for.")
+    elif not any(n.get("way_out") for n in nets):
+        put("  No way out to other networks: this computer is not online.")
+    head("RADIOS")
+    radios = d.get("radios", [])
+    for r in radios:
+        state = "locked off by a switch on the computer" if r.get("locked") else "on" if r.get("on") else "off"
+        put(f"  {RADIO_NAMES.get(r.get('kind'), '?'):<17} {state}", ("radio", r))
+    if not radios:
+        put("  No Wi-Fi or Bluetooth radio that KOS can switch.")
+    blue = d.get("bluetooth") or {}
+    if blue.get("adapters"):
+        put(f"  Bluetooth devices connected: {blue.get('connected', 0)}")
+    head("LINKED DEVICES")
+    for p in d.get("peers", []):
+        put(f"  {_s(p.get('name'), 40)}  ({_s(p.get('platform'), 10)})  "
+            f"{'paused' if p.get('scope') == 'paused' else 'may ask'}  since {_s(p.get('since'), 10)}", ("peer", p))
+    if not d.get("peers"):
+        put("  None. Link one with the devices.pair app.")
+    folders = d.get("folders", [])
+    put("  Folders they can reach: " + (", ".join(_s(f, 40) for f in folders) if folders else "none"))
+    head("PLUGGED IN BY USB")
+    for u in d.get("usb", []):
+        put(f"  {_s(u.get('name') or 'no name given', 60)}" + (f"  ({_s(u['use'], 60)})" if u.get("use") else ""))
+    if not d.get("usb"):
+        put("  Nothing.")
+    head("OPEN RIGHT NOW")
+    t = d.get("traffic") or {}
+    for c in t.get("out", []):
+        put(f"  {c['count']} to other computers  ({_port(c['port'])})")
+    for c in t.get("in", []):
+        put(f"  {c['count']} from other computers  ({_port(c['port'])})")
+    if not t.get("out") and not t.get("in"):
+        put("  No connection with another computer.")
+    if t.get("waiting"):
+        put("  Waiting for others to connect: port " + ", ".join(str(p) for p in t["waiting"]))
+    if t.get("cut"):
+        put("  The list was too long to read whole: there are more than shown.")
+    return rows, items
+
+
+def make_connections(host, entry=None):
+    """What this computer is connected to (kos/connections.py), on one screen. w and b switch the radios; z pauses
+    or resumes the linked device under the cursor, k unlinks it. The OS asks the password for each."""
+    seen: dict = {}                                   # the OS's last answer; a change is put into it and drawn again
+
+    def fetch(h):
+        seen.clear()
+        seen.update(ask(h, "connections.list"))
+        return connection_rows(seen)
+
+    def redraw(screen, said):
+        screen.rows, screen.items = connection_rows(seen)
+        screen.msg = said + " Press r to read everything again."
+
+    def radio(kind):
+        def go(screen):
+            label = RADIO_NAMES[kind]
+            row = next((r for r in seen.get("radios", []) if r.get("kind") == kind), None)
+            if row is None:
+                return message(label, [f"No {label} radio to switch." if seen else "Press r first."])
+            try:
+                row.update(ask(screen.host, "connections.radio", kind=kind, on=not row.get("on")))
+            except Refused as e:
+                return message(label, [f"Refused: {e}"])
+            redraw(screen, f"{label} is {'on' if row.get('on') else 'off'}.")
+            return None
+        return go
+
+    def peer(screen):
+        item = screen.current()
+        return item[1] if item and item[0] == "peer" else None
+
+    def pause(screen):
+        p = peer(screen)
+        if p is None:
+            return message("Pause", ["Move to a linked device first."])
+        scope = "all" if p.get("scope") == "paused" else "paused"
+        try:
+            ask(screen.host, "link.scope", device=p["id"], scope=scope)
+        except Refused as e:
+            return message("Pause", [f"Refused: {e}", "", "Nothing was changed."])
+        p["scope"] = scope
+        redraw(screen, f"{_s(p.get('name'), 40)} {'is paused' if scope == 'paused' else 'may ask again'}.")
+        return None
+
+    def unlink(screen):
+        p = peer(screen)
+        if p is None:
+            return message("Unlink", ["Move to a linked device first."])
+
+        def yes():
+            return run_service(screen.host, "Unlink", "link.unlink", {"device": p["id"]},
+                               lambda d: [f"{_s(d.get('unlinked'), 40)} is unlinked.", "", "Press r to read the list again."])
+        return ("push", Confirm(f"Unlink {_s(p.get('name'), 40)}? Linking it again needs both devices.", yes, "Unlink"))
+
+    return Manager(host, "Connections", ["What this computer is connected to. KOS cannot join a Wi-Fi network or pair a Bluetooth",
+                                         "device yet; it can switch those radios on and off.",
+                                         "r read   w Wi-Fi   b Bluetooth   z pause a linked device   k unlink it"],
+                   fetch, {"w": radio("wifi"), "b": radio("bluetooth"), "z": pause, "k": unlink},
+                   "r read   w Wi-Fi on/off   b Bluetooth on/off   z pause device   k unlink   Esc quit",
+                   empty="(press r to read; it asks your password once)")
 class Pick(Screen):
     """Choose one of many: type to narrow the list, Enter takes the selected one. ``choices`` is [(text, value)]."""
 
@@ -384,6 +519,75 @@ class PressKey(Screen):
         return None
 
 
+class ScriptEdit(Editor):
+    """The steps of a script, one KOS command on each line. ``save(text)`` returns an Action, or None to go back."""
+
+    def __init__(self, name, text, save):
+        super().__init__(f"Script: {name}", text, hint="one command on each line, as after 'kos'")
+        self.keep = save
+
+    def key(self, k):
+        if k == "ctrl-s":
+            refused = self.keep(self.area.text)
+            return refused or ("pop", None)              # refused: the text is still here to put right
+        return super().key(k)
+
+
+def make_scripts(host, state, change, give_key):
+    """The scripts part of the Shortcuts app: saved lists of commands (kos/routine.py) you start with one key press."""
+    def scripts():
+        return state["data"].get("scripts", [])
+
+    def fetch(h):
+        rows = scripts()
+        return [f"{_s(s['name'], 30):<32}{len(s['steps'])} step(s): {_s(' | '.join(s['steps']), 200)}" for s in rows], rows
+
+    def save(name, replace):
+        def go(text):
+            refused = change("shortcuts.save-script", "Not saved", name=name, steps=text, replace=replace)
+            screen.load()
+            return refused
+        return go
+
+    def new(s):
+        def named(text):
+            name = text.strip()
+            return ("push", ScriptEdit(name, "", save(name, False))) if name else None
+        return ("push", Prompt("New script", "A name for it, for example: start my day", "", named))
+
+    def on_script(fn):
+        def go(s):
+            r = s.current()
+            return fn(r) if r else None
+        return go
+
+    def edit(r):
+        return ("push", ScriptEdit(r["name"], "\n".join(r["steps"]), save(r["name"], True)))
+
+    def delete(r):
+        def yes():
+            refused = change("shortcuts.remove-script", "Not deleted", name=r["name"])
+            screen.load()
+            return refused
+        return ("push", Confirm(f"Delete the script '{r['name']}'?", yes))
+
+    def start(r):
+        # the OS answers and then takes you out of this app: the desktop asks the password and starts it
+        return change("shortcuts.run-script", "Not started", name=r["name"])
+
+    screen = Manager(host, "Scripts", ["A script is a list of KOS commands that run one after another, each on its own line:",
+                                       "  open calculator", "  backup list",
+                                       "Starting one asks your password, and so does every step that needs it."],
+                     fetch, {"enter": on_script(start), "n": new, "e": on_script(edit), "x": on_script(delete),
+                             "k": on_script(lambda r: give_key("script:" + r["name"], r["name"]))},
+                     "Enter run   n new   e edit   k give it a key   x delete   Esc back",
+                     empty="(no scripts yet: press n to write one)")
+    back = screen.key
+    screen.key = lambda k: ("pop", None) if k == "escape" else (None if k == "r" else back(k))
+    screen.load()
+    return screen
+
+
 def make_shortcuts(host, entry=None):
     """Keyboard shortcuts (kos/shortcuts.py): see them, choose the system whose keys you know, and give any key
     something else to do. The OS keeps the list and takes the keys; this app only asks it to."""
@@ -407,12 +611,13 @@ def make_shortcuts(host, entry=None):
                         *([f"PROBLEM: {_s(d['problem'])}"] if d.get("problem") else [])]
         return [f"{_s(r['written'], 22):<23}{mark.get(r['state'], ''):<16}{_s(r['title'], 80)}" for r in rows], rows
 
-    def change(name, title="Not changed", **args):
+    def change(_service, _title="Not changed", /, **args):
         """One change: the OS asks for the password and answers with the whole list again."""
         try:
-            state["data"] = ask(host, name, **args)
+            state["data"].update(changed="")
+            state["data"].update(ask(host, _service, **args))
         except Refused as e:
-            return message(title, [f"Refused: {e}", "", "Nothing was changed."])
+            return message(_title, [f"Refused: {e}", "", "Nothing was changed."])
         state["fresh"] = True
         screen.load()
         for i, r in enumerate(screen.items):
@@ -440,8 +645,13 @@ def make_shortcuts(host, entry=None):
     def pick_job(key, shown):
         d = state["data"]
         jobs = [(a["title"], a["id"]) for a in d.get("actions", [])] + \
+               [(f"Run the script '{s['name']}'", "script:" + s["name"]) for s in d.get("scripts", [])] + \
                [(f"Open the app {a}", "open:" + a) for a in d.get("apps", [])] + [("Nothing: leave the key to the app", "off")]
         return ("push", Pick(f"{shown} does", jobs, lambda job: change("shortcuts.set", key=key, does=job)))
+
+    def give_key(job, name):
+        return ("push", PressKey(lambda key: change("shortcuts.set", key=key, does=job) or message(
+            name, ["It has a key now. The key works as soon as you leave this app, and starting the script asks your password."])))
 
     def off(r):
         if r["state"] in ("off", "missing"):
@@ -477,11 +687,11 @@ def make_shortcuts(host, entry=None):
     state["fresh"] = False
     screen = Manager(host, "Shortcuts", ["The keys that work everywhere in the KOS desktop. A key listed here goes",
                                          "to the desktop, never to the app you are in. Every change asks for your",
-                                         "password and works as soon as you leave this app."],
+                                         "password and works as soon as you leave this app. i: about these keys."],
                      fetch, {"enter": on_row(lambda r: pick_job(r["key"], r["written"])), "x": on_row(off), "u": on_row(back),
                              "n": loaded(lambda s: ("push", PressKey(lambda key: pick_job(key, key)))),
-                             "p": loaded(profiles), "/": loaded(find), "i": loaded(notes), "z": loaded(reset)},
-                     "r read  Enter change  n new  x off  u undo  z all back  p system  / find  i info",
+                             "p": loaded(profiles), "s": loaded(lambda s: ("push", make_scripts(host, state, change, give_key))), "/": loaded(find), "i": loaded(notes), "z": loaded(reset)},
+                     "r read  Enter change  n new  x off  u undo  z all  p system  s scripts  / find",
                      empty="(press r to read; nothing is changed until you choose)")
     return screen
 
@@ -1149,9 +1359,13 @@ ENTRIES: list = [
     app("Autofill", make_autofill, "full",
         "Your autofill card: names, emails, phones, addresses and dates any app may be offered for a field, plus "
         "what apps showed you. Sealed, local. `kos autofill`.", name="autofill", services=["fillcard", "autofill"]),
+    app("Connections", make_connections, "partial",
+        "Networks, radios, USB, linked devices and open connections. Switches Wi-Fi and Bluetooth on or off, pauses or "
+        "unlinks a device. Cannot join Wi-Fi or pair Bluetooth. `kos connections`.",
+        name="connections", services=["connections", "link"]),
     app("Shortcuts", make_shortcuts, "partial",
         "See, find and change the keyboard shortcuts of the desktop, or use the keys of Windows, macOS, Debian or "
-        "ChromeOS. A key makes a desktop move or opens an app; it cannot run steps.",
+        "ChromeOS. A key moves the desktop, opens an app or runs a script.",
         name="shortcuts", services=["shortcuts"]),
     app("Security Check", make_security, "full",
         "Everything KOS can verify about itself; changes nothing. Replaces `kos security`.",

@@ -15,6 +15,7 @@
     run chars NAME                  run the graphical version drawn with characters (no framebuffer, mouse works)
     run cmd NAME                    run it with no drawing: raw command stream
     run [graphical|text|chars|cmd] NAME --cell C   run it inside kernel cell C
+    kos run --admin NAME            run one app as administrator: one password, then yes/no questions
     kos open [graphical|text|chars|cmd] NAME   open an app in the background, return immediately
     kos go kos://NAME[/path][?q]    open an address, like a browser's address bar (run/open take them too)
     kos extend NAME                 switch an extension or mod on for the app it extends (password)
@@ -63,6 +64,7 @@
     kos backup unlink APP           forget a link
     kos movein [OS]                 where your Windows/Debian/macOS/ChromeOS/Android/iPhone folders go in KOS
     kos movein OS --from DIR [--copy]   look at (or copy) an old home into /home/owner (password)
+    kos keyboard                    the Keyboard app: layout, key repeat, Caps Lock, on-screen keyboard
     kos shortcuts [show|list|use OS]    the keyboard shortcuts you know from another system (use: password)
     kos shortcuts mine|set KEY DOES|clear [KEY]   your own keys on top of them (password); app: shortcuts
     kos snapshot create [NAME]      record the whole OS (not /home) so it can be rolled back (password)
@@ -393,11 +395,18 @@ def cmd_run(args, paths: Paths) -> int:
     explicit, target = _parse_run_target(args.target)
     addr, mode = _address_and_mode(None if explicit == "tui" else explicit, target)
     name = addr.app
+    if args.admin and args.cell:
+        raise KAppError("an app in a kernel cell cannot run as administrator")
     # gui -> app -> kernel (layers.py). An app with no permit stops at "app": no terminal, no password.
     get, made = _lazy_authority(paths)
-    passage = layers.traverse(paths, get, layers.Request("run", name, mode, sandbox_prompt=not args.cell))
+    passage = layers.traverse(paths, get, layers.Request("run", name, mode, admin=args.admin,
+                                                       sandbox_prompt=not args.cell))
     app, policy = passage.app, passage.policy
     authority, prompter = made["a"]
+    permissions = app.manifest.permissions
+    if passage.admin_run is not None:            # it ends with this process, and at the latest below
+        authority.elevation = passage.admin_run
+        permissions = (*permissions, "admin")
     paths.ensure()
     from .appdirs import AppDirs
     log_path = AppDirs(paths, name).ensure().run / f"{name}.log"
@@ -417,6 +426,8 @@ def cmd_run(args, paths: Paths) -> int:
         child.close()
     prompter.close()
     try:
+        bridge = bridge_for(paths, name, permissions)
+        vault = _vault_for(paths, name, app.manifest.permissions) if not args.cell else None
         bridge = bridge_for(paths, name, app.manifest.permissions)
         vault = _vault_for(paths, name, app.manifest.permissions, app) if not args.cell else None
         code = _run_session(name, mode, Channel(sock), proc, authority, open(log_path, "a"),
@@ -425,6 +436,8 @@ def cmd_run(args, paths: Paths) -> int:
                             status_ok=_may_status(app.manifest.permissions),
                             services=_services_for(paths, name, app.manifest.permissions))
     finally:
+        if passage.admin_run is not None:
+            passage.admin_run.end()
         if cache_dir is not None:
             cache.wipe(cache_dir)
         if policy.on_exit is not None:
@@ -451,8 +464,8 @@ def cmd_open(args, paths: Paths) -> int:
     addr, mode = _address_and_mode(args.mode, args.name)
     get, made = _lazy_authority(paths)
     inst = open_background(paths, get, addr.app, mode, address=addr.launch,
-                           release=lambda: made["a"][1].close())
-    print(f"opened {addr.app} [{mode}] as {inst.id}" + (f" at {addr.launch}" if addr.launch else ""))
+                           release=lambda: made["a"][1].close(), admin=args.admin)
+    print(f"opened {addr.app} [{mode}]{' as administrator,' if args.admin else ''} as {inst.id}" + (f" at {addr.launch}" if addr.launch else ""))
     print(f"  kos attach {inst.id}   (or: kos boot desktop)")
     return 0
 
@@ -460,7 +473,7 @@ def cmd_open(args, paths: Paths) -> int:
 def cmd_go(args, paths: Paths) -> int:
     """`kos go kos://web/page` - the address bar. The same as `kos open`, any address."""
     import argparse as _a
-    return cmd_open(_a.Namespace(mode=None, name=args.address), paths)
+    return cmd_open(_a.Namespace(mode=None, name=args.address, admin=False), paths)
 
 def cmd_ps(args, paths: Paths) -> int:
     from .registry import Registry
@@ -469,7 +482,8 @@ def cmd_ps(args, paths: Paths) -> int:
     if not insts:
         print("no apps open")
     for i in insts:
-        print(f"{i.id:24} {i.name:14} {i.mode:9} {i.status:9} pid={i.app_pid or '-'}")
+        print(f"{i.id:24} {i.name:14} {i.mode:9} {i.status:9} pid={i.app_pid or '-'}"
+              + ("  as administrator" if i.admin_run and elevate.app_run(paths, i.name, i.admin_run) else ""))
     return 0
 
 
@@ -493,7 +507,10 @@ def _attach_session(paths: Paths, authority: Authority, inst, **session_kwargs) 
     # 'system', 'ask:*' and 'admin' were recorded by the OS at open time, from the verified manifest; the
     # stored manifest adds only 'ai' (it is never what grants a power over the machine)
     granted = ["system"] if inst.system else [f"ask:{a}" for a in inst.asks]
-    granted += (["admin"] if inst.admin else []) + (["ai"] if "ai" in perms else [])
+    run = elevate.app_run(paths, inst.name, inst.admin_run)
+    if run is not None:                    # opened as administrator, in this terminal, and still so
+        authority.elevation = run
+    granted += (["admin"] if inst.admin or run is not None else []) + (["ai"] if "ai" in perms else [])
     bridge = bridge_for(paths, inst.name, granted)
     return _run_session(inst.name, inst.mode, Channel(sock), None, authority, log,
                         detach_on_interrupt=True, bridge=bridge, app_pid=inst.app_pid or None,
@@ -568,6 +585,40 @@ def _ensure_open(paths: Paths, name: str, mode: str) -> str:
     return open_background(paths, authority, name, mode, release=prompter.close).id
 
 
+def _desktop_script(paths: Paths, name: str, pause=input) -> Optional[str]:
+    """Run a script (kos/routine.py) for the desktop, on the plain terminal between two apps. The password to start
+    it comes first, then every step runs as if typed, with its own. Returns the last app it opened, to go there.
+    Nothing it does can end the desktop: a refusal or a failed step is shown, and you go back."""
+    from . import routine
+    from .crypto import CryptoError
+    from .registry import Registry
+
+    def step(argv: list[str]) -> int:
+        if argv[0] == "boot":
+            eprint("  the desktop is already running")
+            return 2
+        return _execute_line(argv)
+
+    before = {i.id for i in Registry(paths).list()}
+    try:
+        authority, prompter = _authority(paths)
+        try:
+            script = routine.get(paths, authority, name)
+        finally:
+            prompter.close()
+        print(routine.run(script, step).summary())
+    except (routine.RoutineError, CryptoError, AuthError) as e:
+        eprint(f"script '{name}': {e}")
+    except KeyboardInterrupt:
+        eprint(f"script '{name}': stopped")
+    try:
+        pause("Press Enter to go back to the desktop. ")
+    except (EOFError, KeyboardInterrupt):
+        pass
+    new = [i for i in Registry(paths).list() if i.id not in before and i.status == "running"]
+    return max(new, key=lambda i: i.started).id if new else None
+
+
 def cmd_boot(args, paths: Paths) -> int:
     """`kos boot desktop`: the desktop is just two apps - the taskbar and the
     App Library - and a way of moving between running apps (kos/desktop.py).
@@ -604,7 +655,8 @@ def cmd_boot(args, paths: Paths) -> int:
 
     try:
         desktop = Desktop(home, library, attach, search, shortcuts=moves,
-                          open_app=lambda name: _ensure_open(paths, name, mode))
+                          open_app=lambda name: _ensure_open(paths, name, mode),
+                          run_script=lambda name: _desktop_script(paths, name))
         # a key changed in the Shortcuts app works as soon as you leave that app
         shortcuts.on_change(lambda new: setattr(desktop, "shortcuts", new))
         return desktop.run()
@@ -756,6 +808,16 @@ def _on_console_vt() -> bool:
     return name.startswith("/dev/tty") and name[8:].isdigit()
 
 
+def _keyboard_settings():
+    """The owner's keyboard layout and typing settings for a real keyboard; US if the file is unusable."""
+    from . import keylayout
+    try:
+        return keylayout.current(Paths.from_env())
+    except keylayout.KeyboardError as e:
+        eprint(f"keyboard: {e}; using the US layout")
+        return keylayout.Settings()
+
+
 def _build_surface(mode, name, term):
     from .cmdsurface import CmdSurface
     from .devices import EvdevDevices, TerminalDevices
@@ -778,7 +840,7 @@ def _build_surface(mode, name, term):
     if use_fb:
         backend = FbdevBackend(tty_fd=0)
         return (GraphicalSurface(backend, status_in_frame=True),
-                EvdevDevices(backend.width, backend.height))
+                EvdevDevices(backend.width, backend.height, _keyboard_settings()))
     return GraphicalSurface(TerminalBackend(1, cols, rows)), TerminalDevices(term, cell_to_pixels=True)
 
 
@@ -1814,9 +1876,13 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("run", help="run an app: run [graphical|text|chars|cmd] NAME")
     s.add_argument("target", nargs="+")
     s.add_argument("--cell", help="run inside this kernel cell")
+    s.add_argument("--admin", action="store_true",
+                   help="run as administrator: the password once, then yes/no questions until it ends")
     s = sub.add_parser("open", help="open an app in the background: open [graphical|text|chars|cmd] NAME")
     s.add_argument("mode", nargs="?", choices=["graphical", "text", "chars", "cmd"], default=None)
     s.add_argument("name")
+    s.add_argument("--admin", action="store_true",
+                   help="run as administrator: the password once, then yes/no questions until it closes")
     s = sub.add_parser("go", help="open an address, like a browser's address bar: go kos://NAME[/path][?query]")
     s.add_argument("address")
     s = sub.add_parser("extend", help="switch an extension or a mod on (or --revoke / --list)")
@@ -1847,6 +1913,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("desktop", help="set up the desktop apps")
     s.add_argument("desktop_cmd", choices=["install"])
     s.add_argument("--from", dest="src", help="directory holding taskbar/ and app-library/")
+    sub.add_parser("keyboard", help="the on-screen keyboard, your layout, repeat speed and Caps Lock")
     s = sub.add_parser("ls", help="list a directory or a zip, without extracting")
     s.add_argument("path")
     s = sub.add_parser("cat", help="view a file, including one inside a zip")
@@ -1856,6 +1923,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("aiaudit", help="what the AI assistant did, why, what allowed it; undo an action or a run")
     sub.add_parser("searchfolders", help="choose which folders system search reads (local, sealed)")
     sub.add_parser("autofill", help="your autofill card: what any app may be offered for a field (local, sealed)")
+    sub.add_parser("connections", help="what this computer is connected to; switch Wi-Fi or Bluetooth on or off")
     s = sub.add_parser("activity", help="one feed: open apps + recent password decisions")
     s.add_argument("-n", type=int, default=30)
     s = sub.add_parser("permit", help="give (or revoke) an app permission to run at all")
