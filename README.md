@@ -27,7 +27,11 @@ These rules govern every change to KOS. A change that breaks one is wrong.
      gets its own grant and its own audit line (`granted-once`); the key is
      wiped when the command ends, an admin-slot password is never reused for an
      owner-only action, and a long-running session (an app asking the OS) never
-     opens `once`, so an app's asks still need the password every time. A second kind of verification (a `requires`
+     opens `once`. **The admin session is the one exception to "every time":**
+     `kos admin on` (or logging in with the admin password) asks once, then
+     everyday commands in that terminal run without asking until it ends; see
+     "Admin session" below for what still asks. A new action must be put in one
+     group of `kos/elevate.py`, or it always needs the password. A second kind of verification (a `requires`
      dependency, a security scan, a signed seal) adds to the password; it never
      replaces it.
    - In the work: nothing is called done until it has been run and checked.
@@ -264,6 +268,7 @@ Honest list, so nobody assumes these are covered:
 | Command palette (`kos/cmdtiers.py`, `apps/search`) | **Every `kos` command is named with a tier** (look, change, lasting, admin), checked complete by a test. Enter on a command that is an app now opens that app *as that command*: the OS checks the pair (`system.palette_check`) and writes `command.run kos NAME [tier] opens APP` in the authorization log before the open asks its password. **Not met:** a command that is still the OS's own (`setup`, `passwd`, `run`, ...) cannot be run from the palette, by design: the row shows the exact line and tier to type in the terminal. Tiers describe stakes; they do not replace the password (rule 1). |
 | Proof gate / no decimals | The "proof" is a **static check against a fixed rule set plus a successful compile, bound to the exact bytes**. It is not a formal proof that an app is secure or correct, and the sandbox is still what contains it. It cannot see: a float made by a standard-library call it does not list (`x ** -1`, `json.loads`, `os.stat` times), code reached by string tricks the banned names do not cover, or what an app imports from the `kos` package (OS code, not in the app's zip, not covered by its proof). Compiled binaries are refused outright, so `kos convert` output (a `.deb` binary) can no longer be installed, and an app installed before this change has no `proof.json` and must be re-packed. The OS's own code is **not** decimal-free: 1,106 uses remain in 64 files (clocks, throttle delays, the office packs). `tests/test_proof.py` holds that to a ratchet (`tests/nodecimal_baseline.json`): it may fall, never rise. OS-side modules are not proof-checked at all; they are what the proof gate is built from. |
 | Store layout and native boot binary | `store/apps/` holds the 16 OS apps (moved from the old top-level `apps/`); `store/core/boot/kos-boot.c` is a compiled C binary that checks every file under `kos/` and `bin/` against a sealed SHA-256 manifest (libcrypto) and only then starts the core with a clean environment; every failure gives one message. `tests/test_core_boot.py` (18 tests, hostile manifests, links, extra and missing files). **Not done:** the core itself is still Python (`kos/`, ~21,000 lines); no C or Rust rewrite of auth, seals, sandbox, protocol or devices exists; enforcement is still not an app (rules 2 and 6 stand until the owner changes them); about 150 suite/pack apps keep their code in the shared `kos/office/`; the manifest is only trustworthy inside the signed pre-boot image; a file can change between hashing and Python opening it; the interpreter is not hashed. Not tested on real hardware. See `store/README.md`. |
+| Admin session (`kos admin on`, `kos/elevate.py`, `tests/test_elevate.py`) | **Bound to the terminal session, not to you**, like `sudo`: any unconfined program started in that terminal while it is on can use it (sandboxed apps cannot; the holder checks their session and user namespace). The master key stays in the holder, but a derived key a program was given stays good until the password changes. Tested as root in a container, over a real pseudo-terminal; **not on a booted KOS**. `kos-init` is root and the owner's shell is not: what `kos-init` writes in KOS's state (the audit log, the failed-login counter, the administrator lease) is handed to the owner (`kos/paths.py`, `tests/test_boot_ownership.py`), or the owner could not authorize anything. So the log is protected from the owner's own programs by its hash chain and password anchors, not by file permissions, and cutting its end off is still not noticed. Files other commands create without `atomic_write` in an admin (root) shell may still be root's. |
 | Verification | `pack` needs the password too (`app.pack`, refused before anything is written). Still run with no password: `list`, `ps`, `dirs`, `help`. `attach` asks for no new password, and `setup` cannot (no password exists yet). What used to show private state without one - `audit`, `activity`, `security`, `doctor`, `firmware`, `owed`, `ls`, `scan file`, `cell list`, `spaces` - is an app now, and asks for the password in the OS's own prompt every time it reads (actions `audit.read`, `activity.read`, `security.check`, `system.read`, `file.view`, `cell.list`, `space.list`). Not tested on real hardware: the OS's prompt on a framebuffer. |
 | Connections blocked | **On the KOS kernel,** every connection of every confined app is denied (connect, bind, listen, send to an address) unless the owner added a rule: one app, protocol, direction, IP address and port, typed out, no wildcards. Every allowed and every blocked attempt is logged and copied into the audit log. **Not covered:** (1) a stock kernel enforces nothing - a boot with `kos.require_kernel=1` on the signed command line (the shipped `kernel/cmdline.txt` sets it) refuses to start, and refuses to run any app, without the KOS kernel; (2) only confined apps are covered - connections made by the OS itself, by anything outside the sandbox, and from inside a kernel cell (its guest kernel does not have the module) are not blocked or logged; (3) rules are IP addresses, never names (resolving a name is itself a connection), and a change reaches an app the next time it is opened; (4) the kernel cannot tell encrypted from plain traffic: an allowed address and port can carry anything, and encryption and certificate checks are still enforced only inside the `web` example (`check_url`, `fetch`); (5) the `network` yes/no and the rules are decided when the app is launched, not at first use; (6) the kernel keeps the newest 256 log lines until the core copies them into the audit log (when an app ends, or when the firewall app reads); a burst in between overwrites the oldest and the loss is counted and written. |
 | Pipeline encrypted | Nothing is encrypted. The command channel is plain JSON lines over a socket (`Channel` in `kos/protocol.py`). The real exposure is the broker socket (`kos open`/`attach`: any process running as you can connect) and cell vsock. The kernel module's rule and log files (`/sys/kernel/security/kos/`) are local files only the core can open; they are not encrypted either. Encrypting needs a vetted library; the standard library has no authenticated encryption and KOS has no third-party dependencies yet. |
@@ -663,7 +668,7 @@ kos autonomy grant-privileged ACTION TARGET   needs the ADMIN password - genuine
 kos install FILE --privileged-token GRANT     (also: kos optimize) - fully unattended, admin-authorized
 kos cell start NAME --kernel K --initrd I --cpus 2,3
 kos optimize                 opens the Storage and Disk Management app: recompress apps, prune dead state
-kos admin [status|boot|lock] the elevated administrator keyboard (boots at login)
+kos admin [status|on|off] | [boot|lock]  one password, then none for a while (see "Admin session"); the administrator keyboard
 kos convert                 opens the Package Converter app (static programs only)
 kos skills [--out DIR]       opens the Skill Maker app; --out DIR writes the files (a guarded write)
 kos write PATH --text T      write a file (needs the admin keyboard); owes a scan + optimize afterwards
@@ -822,6 +827,33 @@ nothing an app writes outlives it. `kos optimize` reclaims disk space:
 recompressing installed apps (re-sealed at the new bytes), dropping old
 quarantine files and dead background-app records, and trimming the audit
 log.
+
+## Admin session: one password, then work
+
+Typing a password for every action wears people out, and worn-out people pick weak passwords or stop reading
+the prompt. So:
+
+```
+kos admin on                  # the password once; everyday commands in this terminal ask for nothing
+kos admin on --minutes 120    # how long at most (default 60, up to 480)
+kos admin status              # is it on, and how long is left
+kos admin off                 # end it now (no password: giving power up is free)
+```
+
+Logging in at the console with the admin password (`kos adminslot`) starts one by itself. It ends after 15
+minutes without use, at the time limit, at `off`, when the terminal session ends or locks, when the password
+changes, and at a reboot. Every action is still logged and anchored (`granted-session`, `granted-yes`).
+
+| In an admin session | You type the command | An app asks the OS |
+|---|---|---|
+| Look at things (files, log, lists, status) | nothing | Y/N once per app and target |
+| Everyday changes (install, remove, open, close, write, back up, move) | nothing | Y/N every time; writing any file as admin, changing the firewall, permitting an app, switching on a mod and sharing a folder: **password** |
+| Sending out, opening up, AI agents (AI requests, network access, firewall, agent tools, cameras) | Y/N every time | Y/N every time (firewall: password) |
+| Keys, stored secrets, no way back (change password, admin account, security chip, firmware, show or delete a credential, delete a backup, restore a snapshot, autonomy grants, linking devices, migration) | **password** | **password** |
+
+A Y only counts after one second with no key pressed, so an app cannot slip a question under a key you were
+already pressing, and an app you refuse three times is not heard again in that session. Without `admin on`,
+everything asks for the password as before. The whole list is in `kos/elevate.py`.
 
 ## Addresses, extensions and mods
 

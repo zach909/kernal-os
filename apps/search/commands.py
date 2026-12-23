@@ -4,7 +4,7 @@ TIERS = {'look': 'reads and shows; changes nothing', 'change': 'changes somethin
 
 COMMANDS = (
     ('activity', 'one feed: open apps + recent password decisions', 'kos activity [-h] [-n N]', 'look', 'activity'),
-    ('admin', 'the elevated administrator keyboard', 'kos admin [-h] [{status,boot,lock}]', 'admin', ''),
+    ('admin', 'admin session (one password, then none for a while): on | off; and the administrator keyboard', 'kos admin [-h] [--minutes MINUTES] [{status,on,off,boot,lock}]', 'admin', ''),
     ('adminslot', 'a second, higher-privileged password (root at login)', 'kos adminslot [-h] {setup,remove,status} ...', 'admin', ''),
     ('ai', 'set up the AI connection: set, show, clear (password)', 'kos ai [-h] [--url URL] [--provider {openai,anthropic}] [--model MODEL] {set,show,clear}', 'change', ''),
     ('aiaudit', 'what the AI assistant did, why, what allowed it; undo an action or a run', 'kos aiaudit [-h]', 'change', 'ai-audit'),
