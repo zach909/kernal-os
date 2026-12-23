@@ -63,6 +63,7 @@
     kos movein [OS]                 where your Windows/Debian/macOS/ChromeOS/Android/iPhone folders go in KOS
     kos movein OS --from DIR [--copy]   look at (or copy) an old home into /home/owner (password)
     kos shortcuts [show|list|use OS]    the keyboard shortcuts you know from another system (use: password)
+    kos shortcuts mine|set KEY DOES|clear [KEY]   your own keys on top of them (password); app: shortcuts
     kos snapshot create [NAME]      record the whole OS (not /home) so it can be rolled back (password)
     kos snapshot [list]             the system snapshots (password)
     kos snapshot restore ID         roll the whole OS back; --dry-run shows what changes (owner's password)
@@ -577,18 +578,16 @@ def cmd_boot(args, paths: Paths) -> int:
     if getattr(args, "graphical", False) and getattr(args, "chars", False):
         raise KAppError("choose --graphical or --chars, not both")
     mode = "graphical" if args.graphical else ("chars" if getattr(args, "chars", False) else "tui")
-    _authorize_or_redeem(paths, args, "device.desktop", "").close()
+    from . import shortcuts
+    with _authorize_or_redeem(paths, args, "device.desktop", "") as grant:
+        moves, problem = shortcuts.boot_moves(paths, grant)
+    if problem:
+        eprint(f"shortcuts: {problem}")
     installed = {a.name for a in AppStore(paths).installed()}
     # The home screen is the desktop (wallpaper, icons, bar) when it is installed, else the plain taskbar.
     home = _ensure_open(paths, "desktop" if "desktop" in installed else "taskbar", mode)
     library = _ensure_open(paths, "app-library", mode)
     search = _ensure_open(paths, "search", mode) if "search" in installed else None
-    from . import shortcuts
-    try:
-        moves = shortcuts.desktop_moves(shortcuts.current(paths))
-    except shortcuts.ShortcutError as e:
-        eprint(f"shortcuts: {e}; using none")
-        moves = {}
 
     def attach(instance_id: str, ctx: dict) -> dict:
         from . import layers
@@ -602,8 +601,11 @@ def cmd_boot(args, paths: Paths) -> int:
         return outcome
 
     try:
-        return Desktop(home, library, attach, search, shortcuts=moves,
-                       open_app=lambda name: _ensure_open(paths, name, mode)).run()
+        desktop = Desktop(home, library, attach, search, shortcuts=moves,
+                          open_app=lambda name: _ensure_open(paths, name, mode))
+        # a key changed in the Shortcuts app works as soon as you leave that app
+        shortcuts.on_change(lambda new: setattr(desktop, "shortcuts", new))
+        return desktop.run()
     except DesktopError as e:
         raise KAppError(str(e)) from None
 
@@ -619,7 +621,9 @@ def cmd_desktop(args, paths: Paths) -> int:
     from . import sysapps
     from .permit import PermitStore
 
-    src = Path(args.src) if args.src else Path(loader.SDK_DIR) / "store" / "apps"
+    # the desktop's apps live in two folders: store/apps, and apps for the ones moved there
+    sdk = Path(loader.SDK_DIR)
+    places = [Path(args.src)] if args.src else [sdk.joinpath("store", "apps"), sdk.joinpath("apps")]
     authority, _ = _authority(paths)
     store, have = AppStore(paths), {a.name for a in AppStore(paths).installed()}
     with tempfile.TemporaryDirectory() as tmp:
@@ -628,7 +632,7 @@ def cmd_desktop(args, paths: Paths) -> int:
                 print(f"{name}: already installed")
                 continue
             kapp = Path(tmp) / f"{name}.kapp"
-            pack(src / name, kapp)
+            pack(next((d for d in (p.joinpath(name) for p in places) if d.is_dir()), places[0].joinpath(name)), kapp)
             m = store.install(kapp, authority)
             print(f"installed {m.name} {m.version}")
         todo = [e for e in sysapps.entries() if e.name not in have]
