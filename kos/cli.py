@@ -620,7 +620,9 @@ def cmd_desktop(args, paths: Paths) -> int:
     from . import sysapps
     from .permit import PermitStore
 
-    src = Path(args.src) if args.src else Path(loader.SDK_DIR) / "store" / "apps"
+    # the desktop's apps live in two folders: store/apps, and apps for the ones moved there
+    sdk = Path(loader.SDK_DIR)
+    places = [Path(args.src)] if args.src else [sdk.joinpath("store", "apps"), sdk.joinpath("apps")]
     authority, _ = _authority(paths)
     store, have = AppStore(paths), {a.name for a in AppStore(paths).installed()}
     with tempfile.TemporaryDirectory() as tmp:
@@ -629,10 +631,7 @@ def cmd_desktop(args, paths: Paths) -> int:
                 print(f"{name}: already installed")
                 continue
             kapp = Path(tmp) / f"{name}.kapp"
-            home = src.joinpath(name)
-            if not args.src and not home.is_dir():
-                home = Path(loader.SDK_DIR).joinpath("apps", name)      # desktop, search and app-builder live there
-            pack(home, kapp)
+            pack(next((d for d in (p.joinpath(name) for p in places) if d.is_dir()), places[0].joinpath(name)), kapp)
             m = store.install(kapp, authority)
             print(f"installed {m.name} {m.version}")
         todo = [e for e in sysapps.entries() if e.name not in have]
@@ -1821,6 +1820,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("desktop", help="set up the desktop apps")
     s.add_argument("desktop_cmd", choices=["install"])
     s.add_argument("--from", dest="src", help="directory holding taskbar/ and app-library/")
+    sub.add_parser("keyboard", help="the on-screen keyboard, your layout, repeat speed and Caps Lock")
     s = sub.add_parser("ls", help="list a directory or a zip, without extracting")
     s.add_argument("path")
     s = sub.add_parser("cat", help="view a file, including one inside a zip")
@@ -1830,7 +1830,6 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("aiaudit", help="what the AI assistant did, why, what allowed it; undo an action or a run")
     sub.add_parser("searchfolders", help="choose which folders system search reads (local, sealed)")
     sub.add_parser("autofill", help="your autofill card: what any app may be offered for a field (local, sealed)")
-    sub.add_parser("keyboard", help="the on-screen keyboard, your layout, repeat speed and Caps Lock")
     s = sub.add_parser("activity", help="one feed: open apps + recent password decisions")
     s.add_argument("-n", type=int, default=30)
     s = sub.add_parser("permit", help="give (or revoke) an app permission to run at all")
