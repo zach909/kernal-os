@@ -1,7 +1,7 @@
 from __future__ import annotations
 import qnum
 import re
-from ui import Confirm, ListNav, Message, Prompt, Screen, TextInput, wrap
+from ui import Confirm, Editor, ListNav, Message, Prompt, Screen, TextInput, wrap
 
 class Refused(Exception):
     """The OS said no (wrong password, no such file, not allowed): the reason is the message."""
@@ -117,6 +117,70 @@ class PressKey(Screen):
             self.inp.key(k)
         return None
 
+class ScriptEdit(Editor):
+    """The steps of a script, one KOS command on each line. ``save(text)`` returns an Action, or None to go back."""
+
+    def __init__(self, name, text, save):
+        super().__init__(f'Script: {name}', text, hint="one command on each line, as after 'kos'")
+        self.keep = save
+
+    def key(self, k):
+        if k == 'ctrl-s':
+            refused = self.keep(self.area.text)
+            return refused or ('pop', None)
+        return super().key(k)
+
+def make_scripts(host, state, change, give_key):
+    """The scripts part of the Shortcuts app: saved lists of commands (kos/routine.py) you start with one key press."""
+
+    def scripts():
+        return state['data'].get('scripts', [])
+
+    def fetch(h):
+        rows = scripts()
+        return ([f"{_s(s['name'], 30):<32}{len(s['steps'])} step(s): {_s(' | '.join(s['steps']), 200)}" for s in rows], rows)
+
+    def save(name, replace):
+
+        def go(text):
+            refused = change('shortcuts.save-script', 'Not saved', name=name, steps=text, replace=replace)
+            screen.load()
+            return refused
+        return go
+
+    def new(s):
+
+        def named(text):
+            name = text.strip()
+            return ('push', ScriptEdit(name, '', save(name, False))) if name else None
+        return ('push', Prompt('New script', 'A name for it, for example: start my day', '', named))
+
+    def on_script(fn):
+
+        def go(s):
+            r = s.current()
+            return fn(r) if r else None
+        return go
+
+    def edit(r):
+        return ('push', ScriptEdit(r['name'], '\n'.join(r['steps']), save(r['name'], True)))
+
+    def delete(r):
+
+        def yes():
+            refused = change('shortcuts.remove-script', 'Not deleted', name=r['name'])
+            screen.load()
+            return refused
+        return ('push', Confirm(f"Delete the script '{r['name']}'?", yes))
+
+    def start(r):
+        return change('shortcuts.run-script', 'Not started', name=r['name'])
+    screen = Manager(host, 'Scripts', ['A script is a list of KOS commands that run one after another, each on its own line:', '  open calculator', '  backup list', 'Starting one asks your password, and so does every step that needs it.'], fetch, {'enter': on_script(start), 'n': new, 'e': on_script(edit), 'x': on_script(delete), 'k': on_script(lambda r: give_key('script:' + r['name'], r['name']))}, 'Enter run   n new   e edit   k give it a key   x delete   Esc back', empty='(no scripts yet: press n to write one)')
+    back = screen.key
+    screen.key = lambda k: ('pop', None) if k == 'escape' else None if k == 'r' else back(k)
+    screen.load()
+    return screen
+
 def make_shortcuts(host, entry=None):
     """Keyboard shortcuts (kos/shortcuts.py): see them, choose the system whose keys you know, and give any key
     something else to do. The OS keeps the list and takes the keys; this app only asks it to."""
@@ -139,12 +203,13 @@ def make_shortcuts(host, entry=None):
         screen.intro = [f"Keys from: {p.get('title', '?')}" + (f"      showing only: {state['find']}" if state['find'] else ''), *([f"PROBLEM: {_s(d['problem'])}"] if d.get('problem') else [])]
         return ([f"{_s(r['written'], 22):<23}{mark.get(r['state'], ''):<16}{_s(r['title'], 80)}" for r in rows], rows)
 
-    def change(name, title='Not changed', **args):
+    def change(_service, _title='Not changed', /, **args):
         """One change: the OS asks for the password and answers with the whole list again."""
         try:
-            state['data'] = ask(host, name, **args)
+            state['data'].update(changed='')
+            state['data'].update(ask(host, _service, **args))
         except Refused as e:
-            return message(title, [f'Refused: {e}', '', 'Nothing was changed.'])
+            return message(_title, [f'Refused: {e}', '', 'Nothing was changed.'])
         state['fresh'] = True
         screen.load()
         for i, r in enumerate(screen.items):
@@ -173,8 +238,11 @@ def make_shortcuts(host, entry=None):
 
     def pick_job(key, shown):
         d = state['data']
-        jobs = [(a['title'], a['id']) for a in d.get('actions', [])] + [(f'Open the app {a}', 'open:' + a) for a in d.get('apps', [])] + [('Nothing: leave the key to the app', 'off')]
+        jobs = [(a['title'], a['id']) for a in d.get('actions', [])] + [(f"Run the script '{s['name']}'", 'script:' + s['name']) for s in d.get('scripts', [])] + [(f'Open the app {a}', 'open:' + a) for a in d.get('apps', [])] + [('Nothing: leave the key to the app', 'off')]
         return ('push', Pick(f'{shown} does', jobs, lambda job: change('shortcuts.set', key=key, does=job)))
+
+    def give_key(job, name):
+        return ('push', PressKey(lambda key: change('shortcuts.set', key=key, does=job) or message(name, ['It has a key now. The key works as soon as you leave this app, and starting the script asks your password.'])))
 
     def off(r):
         if r['state'] in ('off', 'missing'):
@@ -207,5 +275,5 @@ def make_shortcuts(host, entry=None):
     def reset(s):
         return ('push', Confirm('Put every key back to what the profile says?', lambda: change('shortcuts.clear', key='')))
     state['fresh'] = False
-    screen = Manager(host, 'Shortcuts', ['The keys that work everywhere in the KOS desktop. A key listed here goes', 'to the desktop, never to the app you are in. Every change asks for your', 'password and works as soon as you leave this app.'], fetch, {'enter': on_row(lambda r: pick_job(r['key'], r['written'])), 'x': on_row(off), 'u': on_row(back), 'n': loaded(lambda s: ('push', PressKey(lambda key: pick_job(key, key)))), 'p': loaded(profiles), '/': loaded(find), 'i': loaded(notes), 'z': loaded(reset)}, 'r read  Enter change  n new  x off  u undo  z all back  p system  / find  i info', empty='(press r to read; nothing is changed until you choose)')
+    screen = Manager(host, 'Shortcuts', ['The keys that work everywhere in the KOS desktop. A key listed here goes', 'to the desktop, never to the app you are in. Every change asks for your', 'password and works as soon as you leave this app. i: about these keys.'], fetch, {'enter': on_row(lambda r: pick_job(r['key'], r['written'])), 'x': on_row(off), 'u': on_row(back), 'n': loaded(lambda s: ('push', PressKey(lambda key: pick_job(key, key)))), 'p': loaded(profiles), 's': loaded(lambda s: ('push', make_scripts(host, state, change, give_key))), '/': loaded(find), 'i': loaded(notes), 'z': loaded(reset)}, 'r read  Enter change  n new  x off  u undo  z all  p system  s scripts  / find', empty='(press r to read; nothing is changed until you choose)')
     return screen

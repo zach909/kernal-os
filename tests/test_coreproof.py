@@ -107,7 +107,7 @@ class TestSeal(unittest.TestCase):
         self.assertNotIn("@interpreter", (self.out / "CORE.sha256").read_text())
 
     def test_one_app_that_fails_means_nothing_is_sealed(self):
-        (self.root / "apps" / "hello" / "app.py").write_text("def main():\n    return 7 / 2\n")
+        (self.root / "apps" / "hello" / "app.py").write_text("def main():\n    return eval('1')\n")
         with self.assertRaises(SystemExit) as e:
             self.seal(sys.executable)
         self.assertIn("not sealed", str(e.exception))

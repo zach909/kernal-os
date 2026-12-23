@@ -105,6 +105,7 @@ CHANGE = frozenset({
     "cell.stop", "file.write", "code.run", "zip.run", "runtime.add", "runtime.remove", "backup.add",
     "backup.restore", "applink.add", "applink.remove", "applink.fetch", "folders.create", "skill.make",
     "proof.write", "proof.fix", "snapshot.create", "routine.add", "routine.run", "routine.remove", "overlay.order",
+    "proof.write", "proof.fix", "snapshot.create", "overlay.order",
     "compute.choose", "link.remove", "link.scope", "sync.run", "movein.copy", "shortcuts.profile",
     "shortcuts.change", "ai.undo",
     "search.index", "autofill.remember", "autofill.change", "credential.add", "model.fetch", "model.start",
@@ -119,10 +120,13 @@ ASK = frozenset({
 
 PASSWORD = frozenset({
     "session.login", "admin.session", layers.RUN_ADMIN, "auth.change", "admin.create", "admin.remove", "admin.boot",
+    "session.login", "admin.session", "auth.change", "admin.create", "admin.remove", "admin.boot",
     "autonomy.grant", "autonomy.grant.privileged", "firmware.flash", "chip.enroll", "chip.remove", "chip.recover",
     "chip.allow.invite", "chip.allow.add", "chip.allow.remove", "snapshot.restore", "snapshot.remove",
     "backup.remove", "credential.get", "credential.delete", "proof.report", "proof.release", "link.add",
     "link.identity", "migrate.export", "migrate.import",
+    # scripts (kos/routine.py): the owner asked that they always need the password, admin session or not
+    "routine.add", "routine.run", "routine.remove",
 })
 
 # Fine when the owner types the command, but an app asking for it still needs the password: these give an app
@@ -145,6 +149,10 @@ def decide(action: str, for_app: bool, as_admin: bool = False) -> str:
         return NEEDS_PASSWORD
     if for_app and as_admin and action in LOOK - RUN_NOT_FREE:
         return FREE
+def decide(action: str, for_app: bool) -> str:
+    """FREE, ASKED or NEEDS_PASSWORD. Anything not classified needs the password."""
+    if action not in ACTIONS or action in PASSWORD or (for_app and action in APP_PASSWORD):
+        return NEEDS_PASSWORD
     if action in ASK:
         return ASKED
     if action in LOOK or action in CHANGE:
@@ -204,6 +212,8 @@ class Holder:
         # Of one app run as administrator: ``app`` is that app, and ``life`` the process it ends with.
         self.app, self.life, self.life_started = app, life, _started(life) if life else ""
         self.followed = False
+                 idle: int = IDLE_S, clock=_now):
+        self.paths, self.master, self.sid, self.via_admin = paths, master, sid, via_admin
         self.clock, self.idle = clock, idle
         self.id = os.urandom(8).hex()
         self.until = clock() + seconds
@@ -250,6 +260,7 @@ class Holder:
             with contextlib.suppress(OSError):
                 self.audit.record(layers.RUN_ADMIN if self.app else "admin.session",
                                   f"{self.app}: {why}" if self.app else why, "ended")
+                self.audit.record("admin.session", why, "ended")
         if at_once or not any(self.clients.values()):
             self.master.wipe()
 
@@ -279,6 +290,7 @@ class Holder:
                     "left": self.until - now, "idle_left": self.idle - (now - self.last), "app": self.app}
         if op == "follow":
             return self._follow(sock, msg.get("pid"))
+                    "left": self.until - now, "idle_left": self.idle - (now - self.last)}
         if op == "grant":
             return self._grant(sock, msg)
         return {"ok": False, "why": "malformed"}
@@ -300,6 +312,7 @@ class Holder:
         if self.app and app != self.app:
             return {"ok": False, "why": "not this app"}
         kind = decide(action, bool(app), bool(self.app))
+        kind = decide(action, bool(app))
         if kind == NEEDS_PASSWORD or (kind == ASKED and not said_yes):
             return {"ok": False, "why": "not covered"}
         self.audit.record(action, target, "granted-yes" if kind == ASKED else "granted-session",
@@ -358,6 +371,8 @@ def start_for_app(paths: Paths, master: bytes, app: str, *, via_admin: bool = Fa
 
 def _launch(paths: Paths, master: bytes, sid: int, minutes: int, via_admin: bool, name: str,
             app: str = "", life: int = 0) -> None:
+    name = f"{sid}.sock"
+    end(paths, sid)
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     try:
         with _address(paths, name, create=True) as addr:
@@ -369,6 +384,7 @@ def _launch(paths: Paths, master: bytes, sid: int, minutes: int, via_admin: bool
         pid = os.fork()
         if pid == 0:
             _become_holder(paths, master, sid, minutes, via_admin, listener, ready_w, app, life)
+            _become_holder(paths, master, sid, minutes, via_admin, listener, ready_w)
     finally:
         listener.close()
     os.close(ready_w)
@@ -382,6 +398,7 @@ def _launch(paths: Paths, master: bytes, sid: int, minutes: int, via_admin: bool
 
 
 def _become_holder(paths, master, sid, minutes, via_admin, listener, ready_w, app, life) -> None:
+def _become_holder(paths, master, sid, minutes, via_admin, listener, ready_w) -> None:
     """The child of ``start``: never returns, so nothing of the command it was forked from runs twice."""
     try:
         undumpable()
@@ -402,6 +419,7 @@ def _become_holder(paths, master, sid, minutes, via_admin, listener, ready_w, ap
         os.closerange(low, 1 << 16)
         holder = Holder(paths, SecretBytes(master), sid, minutes * 60, via_admin=via_admin, app=app, life=life,
                         idle=minutes * 60 if app else IDLE_S)         # an app's run ends with the app
+        holder = Holder(paths, SecretBytes(master), sid, minutes * 60, via_admin=via_admin)
         os.write(ready_w, b"1")
         os.close(ready_w)
         holder.serve(listener)
@@ -455,6 +473,7 @@ def _ask(sock: socket.socket, msg: dict) -> dict:
 
 def _connect(paths: Paths, sid, folder: Optional[Path] = None) -> Optional[socket.socket]:
     """``sid``: a terminal session, or the ``run-TOKEN`` of an app run as administrator."""
+def _connect(paths: Paths, sid: int, folder: Optional[Path] = None) -> Optional[socket.socket]:
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     sock.settimeout(10)
     try:
@@ -549,6 +568,11 @@ def end(paths: Paths, sid=None) -> bool:
     if sid is None:
         found_at = [(p.stem, p.parent) for p in paths.runtime.glob(f"{FOLDER}*/*.sock")
                     if p.stem.isdigit() or p.stem.startswith(RUN)]
+def end(paths: Paths, sid: Optional[int] = None) -> bool:
+    """End the admin session of one terminal, or of every terminal (``sid`` None). Giving power up needs no
+    password. True if one was running."""
+    if sid is None:
+        found_at = [(int(p.stem), p.parent) for p in paths.runtime.glob(f"{FOLDER}*/*.sock") if p.stem.isdigit()]
     else:
         found_at = [(sid, None)]
     found = False

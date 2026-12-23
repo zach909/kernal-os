@@ -23,6 +23,7 @@ cannot draw over the prompt.
 
 from __future__ import annotations
 
+import errno
 import os
 import select
 import signal
@@ -31,6 +32,7 @@ import time
 from collections import deque
 from typing import Optional
 
+from . import keylayout
 from .auth import AuthError, Authority, AuthorizationDenied
 from .display import Modal
 from .devices import DeviceError
@@ -53,7 +55,7 @@ class SessionPrompter:
             if self.s.surface_dirty:
                 self.s.render()
             if not self.s.pending:
-                self.s.pull_input(0.5, include_app=False)
+                self.s.pull_input(500, include_app=False)
             while self.s.pending:
                 yield self.s.pending.popleft()
 
@@ -102,7 +104,10 @@ class SessionPrompter:
 
     def password(self, prompt: str) -> Optional[bytes]:
         buf = bytearray()
-        modal = Modal(prompt, ["Type your password, then Enter. Esc cancels."], secret_len=0)
+        lines = ["Type your password, then Enter. Esc cancels."]
+        if getattr(self.s.devices, "reads_us_for_passwords", False):
+            lines.append("Here the keys are the US ones, as at start-up.")
+        modal = Modal(prompt, lines, secret_len=0)
         self.s.show_modal(modal)
         try:
             for ev in self._read_keys():
@@ -111,9 +116,10 @@ class SessionPrompter:
                         self.s.detached = True
                     self.s.stop_requested = True
                     return None
-                if ev["type"] != "key":
+                if ev["type"] not in ("key", "dead"):
                     continue
-                k = ev["key"]
+                # a password is always read as US keys, as at start-up (kos/keylayout.py)
+                k = ev.get("plain", ev.get("key", ""))
                 if k == "enter":
                     return bytes(buf)
                 if k == "escape":
@@ -361,7 +367,7 @@ class Session:
                 reply["spaces"] = self.vault.visible_spaces()
             else:
                 store = msg.get("store")
-                v = self.vault.vault(msg.get("space"), msg["op"], store)
+                v = self.vault.vault(msg.get("space"), msg["op"], store, msg.get("command"))
                 if store:       # cookies and passwords are sensitive: every use is logged (never the value)
                     self._log(f"{store}: {msg['op']} {msg.get('key', '')}".rstrip())
                 if msg["op"] == "put":
@@ -415,8 +421,15 @@ class Session:
             self._send({"cmd": "service", "id": msg["id"], "ok": False, "data": {},
                         "detail": "this app has no 'service:' permission in its manifest"})
             return
-        self._send(self.services.call(msg, self.authority))
+        reply = self.services.call(msg, self.authority)
+        if msg["name"] == "keyboard.change" and reply.get("ok") and hasattr(self.devices, "set_keyboard"):
+            # what the OS just wrote down (never what the app asked for) holds from the next key on
+            self.devices.set_keyboard(keylayout.Settings(**reply["data"]))
+        self._send(reply)
         self.surface_dirty = True
+        go, self.services.go = self.services.go, None
+        if go:                      # the app asked for a script: the desktop starts it (and asks the password)
+            self._switch(go)
 
     def _on_request(self, msg: dict) -> None:
         if msg["action"] == "status":
@@ -463,12 +476,16 @@ class Session:
             self.log.write(text + "\n")
             self.log.flush()
 
-    def pull_input(self, timeout: float, include_app: bool) -> None:
+    def pull_input(self, timeout_ms: int, include_app: bool) -> None:
         fds = list(self.devices.fds())
         if include_app and not self.channel.closed:
             fds.append(self.channel.fileno())
-        r, _, _ = select.select(fds, [], [], timeout)
-        for fd in r:
+        poller = select.poll()
+        for fd in fds:
+            poller.register(fd, select.POLLIN)
+        for fd, what in poller.poll(timeout_ms):
+            if what & select.POLLNVAL:
+                raise OSError(errno.EBADF, "an input device or the app's channel was closed under us")
             if include_app and fd == self.channel.fileno():
                 self.handle_app()
             else:
@@ -496,7 +513,9 @@ class Session:
                 if self.boot_queue and ready_for_boot:
                     self.boot_next_device()
                     continue
-                self.pull_input(0.25, include_app=True)
+                # normally a quarter second; sooner while the picture around the pointer is still settling
+                self.pull_input(getattr(self.surface, "REDRAW_MS", 250) if self.surface_dirty else 250,
+                                include_app=True)
                 # An interrupt that arrives before boot prompts have even started
                 # must still stop us; once boot_queue is empty the drain below finds
                 # it in order via route(), so this only needs to fire here.

@@ -64,6 +64,7 @@
     kos backup unlink APP           forget a link
     kos movein [OS]                 where your Windows/Debian/macOS/ChromeOS/Android/iPhone folders go in KOS
     kos movein OS --from DIR [--copy]   look at (or copy) an old home into /home/owner (password)
+    kos keyboard                    the Keyboard app: layout, key repeat, Caps Lock, on-screen keyboard
     kos shortcuts [show|list|use OS]    the keyboard shortcuts you know from another system (use: password)
     kos shortcuts mine|set KEY DOES|clear [KEY]   your own keys on top of them (password); app: shortcuts
     kos snapshot create [NAME]      record the whole OS (not /home) so it can be rolled back (password)
@@ -427,6 +428,8 @@ def cmd_run(args, paths: Paths) -> int:
     try:
         bridge = bridge_for(paths, name, permissions)
         vault = _vault_for(paths, name, app.manifest.permissions) if not args.cell else None
+        bridge = bridge_for(paths, name, app.manifest.permissions)
+        vault = _vault_for(paths, name, app.manifest.permissions, app) if not args.cell else None
         code = _run_session(name, mode, Channel(sock), proc, authority, open(log_path, "a"),
                             bridge=bridge, vault=vault, extensions=_extensions_for(paths, name),
                             allow_network=policy.allow_network,
@@ -495,9 +498,10 @@ def _attach_session(paths: Paths, authority: Authority, inst, **session_kwargs) 
         raise KAppError(f"could not attach to {inst.id}: {e}") from None
     log = open(inst.log_path, "a") if os.path.exists(inst.log_path) else None
     # what the bridge allows was recorded by the OS at open time, from the verified manifest
-    perms = ()
+    perms, stored = (), None
     try:
-        perms = KApp.from_file(paths.apps / f"{inst.name}.kapp").manifest.permissions
+        stored = KApp.from_file(paths.apps / f"{inst.name}.kapp")
+        perms = stored.manifest.permissions
     except (KAppError, OSError):
         pass
     # 'system', 'ask:*' and 'admin' were recorded by the OS at open time, from the verified manifest; the
@@ -510,7 +514,7 @@ def _attach_session(paths: Paths, authority: Authority, inst, **session_kwargs) 
     bridge = bridge_for(paths, inst.name, granted)
     return _run_session(inst.name, inst.mode, Channel(sock), None, authority, log,
                         detach_on_interrupt=True, bridge=bridge, app_pid=inst.app_pid or None,
-                        vault=_vault_for(paths, inst.name, perms),
+                        vault=_vault_for(paths, inst.name, perms, stored),
                         extensions=_extensions_for(paths, inst.name),
                         status_ok=inst.system or _may_status(perms),
                         services=_services_for(paths, inst.name, perms), **session_kwargs)
@@ -581,6 +585,40 @@ def _ensure_open(paths: Paths, name: str, mode: str) -> str:
     return open_background(paths, authority, name, mode, release=prompter.close).id
 
 
+def _desktop_script(paths: Paths, name: str, pause=input) -> Optional[str]:
+    """Run a script (kos/routine.py) for the desktop, on the plain terminal between two apps. The password to start
+    it comes first, then every step runs as if typed, with its own. Returns the last app it opened, to go there.
+    Nothing it does can end the desktop: a refusal or a failed step is shown, and you go back."""
+    from . import routine
+    from .crypto import CryptoError
+    from .registry import Registry
+
+    def step(argv: list[str]) -> int:
+        if argv[0] == "boot":
+            eprint("  the desktop is already running")
+            return 2
+        return _execute_line(argv)
+
+    before = {i.id for i in Registry(paths).list()}
+    try:
+        authority, prompter = _authority(paths)
+        try:
+            script = routine.get(paths, authority, name)
+        finally:
+            prompter.close()
+        print(routine.run(script, step).summary())
+    except (routine.RoutineError, CryptoError, AuthError) as e:
+        eprint(f"script '{name}': {e}")
+    except KeyboardInterrupt:
+        eprint(f"script '{name}': stopped")
+    try:
+        pause("Press Enter to go back to the desktop. ")
+    except (EOFError, KeyboardInterrupt):
+        pass
+    new = [i for i in Registry(paths).list() if i.id not in before and i.status == "running"]
+    return max(new, key=lambda i: i.started).id if new else None
+
+
 def cmd_boot(args, paths: Paths) -> int:
     """`kos boot desktop`: the desktop is just two apps - the taskbar and the
     App Library - and a way of moving between running apps (kos/desktop.py).
@@ -617,7 +655,8 @@ def cmd_boot(args, paths: Paths) -> int:
 
     try:
         desktop = Desktop(home, library, attach, search, shortcuts=moves,
-                          open_app=lambda name: _ensure_open(paths, name, mode))
+                          open_app=lambda name: _ensure_open(paths, name, mode),
+                          run_script=lambda name: _desktop_script(paths, name))
         # a key changed in the Shortcuts app works as soon as you leave that app
         shortcuts.on_change(lambda new: setattr(desktop, "shortcuts", new))
         return desktop.run()
@@ -769,6 +808,16 @@ def _on_console_vt() -> bool:
     return name.startswith("/dev/tty") and name[8:].isdigit()
 
 
+def _keyboard_settings():
+    """The owner's keyboard layout and typing settings for a real keyboard; US if the file is unusable."""
+    from . import keylayout
+    try:
+        return keylayout.current(Paths.from_env())
+    except keylayout.KeyboardError as e:
+        eprint(f"keyboard: {e}; using the US layout")
+        return keylayout.Settings()
+
+
 def _build_surface(mode, name, term):
     from .cmdsurface import CmdSurface
     from .devices import EvdevDevices, TerminalDevices
@@ -791,7 +840,7 @@ def _build_surface(mode, name, term):
     if use_fb:
         backend = FbdevBackend(tty_fd=0)
         return (GraphicalSurface(backend, status_in_frame=True),
-                EvdevDevices(backend.width, backend.height))
+                EvdevDevices(backend.width, backend.height, _keyboard_settings()))
     return GraphicalSurface(TerminalBackend(1, cols, rows)), TerminalDevices(term, cell_to_pixels=True)
 
 
@@ -809,9 +858,18 @@ def _services_for(paths: Paths, name: str, permissions):
     return ServiceHost(paths, name, frozenset(groups)) if groups else None
 
 
-def _vault_for(paths: Paths, name: str, permissions):
+def _vault_for(paths: Paths, name: str, permissions, app=None):
+    """``app``: the verified KApp. If it ships permissions.json (kos/capability.py), storage follows it;
+    a file that does not parse means no storage at all (the proof gate refuses such an app anyway)."""
+    from . import capability
     from .spaces import AppStorage
-    st = AppStorage(paths, name, permissions)
+    policy = None
+    if app is not None and capability.PERMISSIONS_FILE in app.names():
+        try:
+            policy = capability.parse(app.read(capability.PERMISSIONS_FILE, limit=1 << 20))
+        except (capability.CapabilityError, KAppError):
+            return None
+    st = AppStorage(paths, name, permissions, policy)
     return st if st.usable() else None
 
 
@@ -1855,6 +1913,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("desktop", help="set up the desktop apps")
     s.add_argument("desktop_cmd", choices=["install"])
     s.add_argument("--from", dest="src", help="directory holding taskbar/ and app-library/")
+    sub.add_parser("keyboard", help="the on-screen keyboard, your layout, repeat speed and Caps Lock")
     s = sub.add_parser("ls", help="list a directory or a zip, without extracting")
     s.add_argument("path")
     s = sub.add_parser("cat", help="view a file, including one inside a zip")
@@ -1864,6 +1923,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("aiaudit", help="what the AI assistant did, why, what allowed it; undo an action or a run")
     sub.add_parser("searchfolders", help="choose which folders system search reads (local, sealed)")
     sub.add_parser("autofill", help="your autofill card: what any app may be offered for a field (local, sealed)")
+    sub.add_parser("connections", help="what this computer is connected to; switch Wi-Fi or Bluetooth on or off")
     s = sub.add_parser("activity", help="one feed: open apps + recent password decisions")
     s.add_argument("-n", type=int, default=30)
     s = sub.add_parser("permit", help="give (or revoke) an app permission to run at all")

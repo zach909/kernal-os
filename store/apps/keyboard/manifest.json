@@ -1,6 +1,6 @@
 {
   "name": "keyboard",
-  "version": "1.0",
+  "version": "2.0",
   "runtime": "python",
   "entry": "app:main",
   "modes": [
@@ -8,7 +8,8 @@
     "graphical"
   ],
   "permissions": [
-    "ask:status"
+    "ask:status",
+    "service:keyboard"
   ],
-  "description": "Shows the keyboard: whether the OS forwards keys to the app, how it is read, what the OS keeps. Read-only; it asks the OS and cannot change anything."
+  "description": "Your keyboard on the screen: click or press keys, choose the layout, the repeat speed and what Caps Lock does. Saving asks for the password. It cannot type into other apps."
 }

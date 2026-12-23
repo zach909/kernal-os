@@ -38,9 +38,9 @@ TIER = {
     "debian": LASTING, "passwd": LASTING, "remove": LASTING, "setup": LASTING, "usb": LASTING, "chip": LASTING,
     "snapshot": LASTING,
     "prove": LASTING,      # check and scan only read, but report sends off this computer and cannot be undone
-    "autonomy": CHANGE, "searchfolders": CHANGE, "autofill": CHANGE, "aiaudit": CHANGE, "routine": CHANGE,
+    "autonomy": CHANGE, "searchfolders": CHANGE, "connections": CHANGE, "autofill": CHANGE, "aiaudit": CHANGE, "routine": CHANGE,
     "debian": LASTING, "snapshot": LASTING, "passwd": LASTING, "remove": LASTING, "setup": LASTING, "usb": LASTING, "chip": LASTING,
-    "autonomy": CHANGE, "searchfolders": CHANGE, "aiaudit": CHANGE, "movein": CHANGE, "shortcuts": CHANGE,
+    "autonomy": CHANGE, "searchfolders": CHANGE, "aiaudit": CHANGE, "movein": CHANGE, "shortcuts": CHANGE, "keyboard": CHANGE,
     "routine": CHANGE,
     "debian": LASTING, "passwd": LASTING, "remove": LASTING, "setup": LASTING, "usb": LASTING, "chip": LASTING, "snapshot": LASTING,
     "admin": ADMIN, "adminslot": ADMIN,

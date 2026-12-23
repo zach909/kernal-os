@@ -2,10 +2,11 @@
 
 Two rules, enforced here and nowhere else:
 
-1. **No decimals.** Code in an app uses whole numbers only: no float or complex
-   literals, no ``float``/``complex``/``Decimal``/``Fraction``, no ``/`` or ``/=``
-   (use ``//``), no float-returning ``math`` functions, no clock or random calls
-   that return a float.
+1. **No way out of the check.** An app may not make code at run time, reach the
+   interpreter's own tables, load native code or start programs. Ordinary maths is
+   not restricted: floats, ``/``, ``Decimal``, ``Fraction`` and all of ``math`` are
+   allowed (they were banned until 2026-12-23). Whole numbers are still what crosses
+   the command protocol (``kos/protocol.py``), so an app rounds before it asks.
 2. **Nothing runs unproven.** Every ``.kapp`` ships ``proof.json``. At install and
    again at every launch the OS re-derives the proof from the zip's own bytes and
    compares. Any difference, any missing file, any rule broken, any ``.py`` file
@@ -18,7 +19,7 @@ compile*, bound to the exact bytes. It is not a formal proof that an app is secu
 or correct. It proves "this code has none of the forbidden constructs and compiles",
 and the OS still sandboxes it. See the README gaps table for what it does not cover.
 
-This module uses whole numbers only, by its own rule.
+This module uses whole numbers only, by the rule for OS code (``kos/coreproof.py``).
 """
 
 from __future__ import annotations
@@ -33,7 +34,9 @@ from .kapp import KApp, KAppError
 PROOF_FILE = "proof.json"
 PERMISSIONS_FILE = "permissions.json"      # kos/capability.py; named here so the boot check imports nothing more
 CLAIMS_FILE = "claims.json"         # kos/claims.py: what the app proves about its own functions
-VERIFIER = 3                       # bump when the rules change: old proofs then stop being valid
+# Bump when a rule gets stricter: old proofs then stop being valid. Allowing decimals only took rules
+# away, so everything verifier 3 accepted before is still accepted and installed apps keep running.
+VERIFIER = 3
 MAX_SOURCE = 4 << 20
 
 # Verifier 2 (2026-12-12) closed ways around verifier 1 that a test now holds shut
@@ -41,16 +44,15 @@ MAX_SOURCE = 4 << 20
 # the ``__builtins__`` name, dunder attributes in general (``(1).__truediv__(2)``,
 # ``().__class__``), ``getattr`` with a built string, ``sys.modules['builtins'].eval``,
 # ``operator.truediv``, ``types.FunctionType`` (code made at run time), ``os.system`` and the
-# ``exec*``/``spawn*`` family (code run with no proof behind it), ``x ** -1``, the float
-# ``st_mtime`` fields, and a format string that reaches an attribute (``"{0.__globals__}".format(f)``).
+# ``exec*``/``spawn*`` family (code run with no proof behind it), and a format string that
+# reaches an attribute (``"{0.__globals__}".format(f)``). It also refused decimals; those are allowed again.
 # Verifier 3 (2026-12-15) adds claims (kos/claims.py): an app's claims.json is bound into the proof by
 # its hash and every claim must hold for every input of its domain, checked at pack, install and launch.
 # It also refuses any reach for the claims checker itself (``kos.probe``), which runs in the app's process.
-# Still not seen (README gaps table): ``json.loads`` of a number with a point, ``getattr`` with a
-# name built at run time, ``x ** n`` with n negative at run time.
+# Still not seen (README gaps table): ``getattr`` with a name built at run time.
 
-# Names that mean a decimal (or code made at run time, which no static check can see).
-BANNED_NAMES = frozenset({"float", "complex", "Decimal", "Fraction", "eval", "exec", "compile",
+# Names that make code at run time, which no static check can see, or reach the interpreter.
+BANNED_NAMES = frozenset({"eval", "exec", "compile",
                           "__import__", "breakpoint", "globals", "locals", "vars", "__builtins__",
                           "__loader__", "__spec__", "__build_class__"})
 # Attributes that reach out of the language's own guard rails. Every dunder attribute is refused
@@ -59,9 +61,8 @@ BANNED_ATTRS = frozenset({"__subclasses__", "__globals__", "__builtins__", "__co
                           "__mro__", "__bases__", "__loader__", "__spec__",
                           "f_globals", "f_locals", "f_builtins", "f_back", "f_code", "tb_frame", "tb_next",
                           "gi_frame", "gi_code", "cr_frame", "cr_code", "ag_frame", "ag_code",
-                          "co_code", "co_consts", "_getframe", "st_atime", "st_mtime", "st_ctime",
-                          "st_birthtime", "format_map"})
-# Dunder attributes and names an app may use: the ones that cannot make a decimal or reach code.
+                          "co_code", "co_consts", "_getframe", "format_map"})
+# Dunder attributes and names an app may use: the ones that cannot reach code.
 DUNDER_OK = frozenset({"__init__", "__name__", "__doc__", "__qualname__", "__module__", "__all__",
                        "__version__", "__file__", "__enter__", "__exit__", "__iter__", "__next__",
                        "__len__", "__repr__", "__str__", "__eq__", "__ne__", "__lt__", "__le__",
@@ -73,31 +74,30 @@ DUNDER_OK = frozenset({"__init__", "__name__", "__doc__", "__qualname__", "__mod
                        "__getattr__", "__radd__", "__rmul__", "__rsub__", "__rfloordiv__", "__rmod__",
                        "__pos__", "__invert__", "__and__", "__or__", "__xor__", "__lshift__",
                        "__rshift__", "__pow__", "__divmod__", "__round__", "__trunc__", "__floor__",
-                       "__ceil__", "__missing__", "__reversed__", "__sizeof__", "__class_getitem__"})
+                       "__ceil__", "__missing__", "__reversed__", "__sizeof__", "__class_getitem__",
+                       "__truediv__", "__rtruediv__", "__itruediv__", "__float__", "__complex__"})
 # ``__dict__`` reaches a module's globals (and so ``__builtins__``) when its owner is a module or a
 # function, so it is allowed only as ``self.__dict__`` in a file that never rebinds ``self``.
-# Modules that hold decimals, or load code by name, or leave the sandbox's rules behind.
-BANNED_MODULES = frozenset({"decimal", "fractions", "cmath", "statistics", "ctypes", "_ctypes",
+# Modules that load code by name, or leave the sandbox's rules behind.
+BANNED_MODULES = frozenset({"ctypes", "_ctypes",
                             "importlib", "imp", "marshal", "pickle", "shelve", "subprocess",
                             "multiprocessing", "code", "codeop", "runpy", "builtins",
                             "gc", "inspect", "zipimport", "pkgutil", "copyreg", "pty", "_thread",
                             "timeit", "trace", "pdb", "bdb", "cProfile", "profile", "_posixsubprocess",
                             "_xxsubinterpreters", "_interpreters"})
-MATH_WHOLE = frozenset({"gcd", "lcm", "isqrt", "comb", "perm", "factorial", "prod"})
-FLOAT_CALLS = {"time": frozenset({"time", "monotonic", "perf_counter", "process_time", "thread_time"}),
-               "random": frozenset({"random", "uniform", "gauss", "normalvariate", "triangular",
-                                    "betavariate", "expovariate", "lognormvariate", "vonmisesvariate",
-                                    "paretovariate", "weibullvariate"})}
-# Members of allowed modules that make a decimal, run code that carries no proof, or reach the
+# Members of allowed modules that run code that carries no proof, or reach the
 # interpreter's own tables. Checked through any import alias and through getattr with a literal.
 BANNED_MEMBERS = {
-    "operator": frozenset({"truediv", "itruediv", "attrgetter", "methodcaller"}),
+    "operator": frozenset({"attrgetter", "methodcaller"}),
+    # The number modules import these for themselves; an app must not reach them that way round.
+    "fractions": frozenset({"sys", "operator", "functools"}),
+    "statistics": frozenset({"sys"}),
     "sys": frozenset({"modules", "_getframe", "settrace", "setprofile", "meta_path", "path_hooks",
-                      "path_importer_cache", "addaudithook", "breakpointhook", "float_info"}),
+                      "path_importer_cache", "addaudithook", "breakpointhook"}),
     "os": frozenset({"system", "popen", "fork", "forkpty", "execl", "execle", "execlp", "execlpe",
                      "execv", "execve", "execvp", "execvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe",
                      "spawnv", "spawnve", "spawnvp", "spawnvpe", "posix_spawn", "posix_spawnp",
-                     "fexecve", "getloadavg", "times"}),
+                     "fexecve", "getloadavg"}),     # the machine's load comes from system.facts, with the password
     "types": frozenset({"FunctionType", "LambdaType", "CodeType", "MethodType", "ModuleType",
                         "BuiltinFunctionType", "FrameType", "TracebackType"}),
     "string": frozenset({"Formatter"}),
@@ -108,7 +108,7 @@ DYNAMIC_ATTR = frozenset({"getattr", "setattr", "delattr", "hasattr"})
 # getattr/hasattr with a name built at run time is allowed (proxies need it): the check cannot see
 # which attribute it reads, so the app's runtime guard (loader._BOOTSTRAP) stands behind it. A
 # literal name is checked like ``obj.name``.
-DECIMAL_TYPES = ("float", "complex")      # by name: this file may not name the types either
+DECIMAL_TYPES = ("float", "complex")      # by name: OS code (decimal_uses), and this file is OS code
 STDLIB = frozenset(sys.stdlib_module_names)
 TRUSTED_OS_PACKAGE = "kos"        # OS code the app imports; not covered by the app's proof (a gap)
 
@@ -140,10 +140,6 @@ def _format_reaches_attr(text: str) -> bool:
 def _member_banned(module: str, member: str) -> str:
     """Why ``module.member`` is refused, or ``""``."""
     top = module.split(".")[0]
-    if top == "math" and member not in MATH_WHOLE:
-        return f"math.{member} is not a whole-number function"
-    if member in FLOAT_CALLS.get(top, ()):
-        return f"{top}.{member} returns a decimal"
     if member in BANNED_MEMBERS.get(top, ()):
         return f"{top}.{member} is not allowed"
     return ""
@@ -204,25 +200,15 @@ def violations(source: bytes, filename: str, local_modules: frozenset = frozense
         if mod:
             # ``os.path.x`` is checked as a member of ``os``, ``math.x`` of ``math``.
             why = _member_banned(mod, attr) if "." not in mod else _member_banned(mod.split(".")[0], attr) \
-                if mod.split(".")[0] in ("math", "time", "random", "operator", "sys", "os", "types") \
+                if mod.split(".")[0] in ("operator", "sys", "os", "types") \
                 and mod.split(".")[1:2] != ["path"] else _member_banned(mod, attr)
             if why:
                 bad(node, why)
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant):
-            if type(node.value).__name__ in DECIMAL_TYPES:
-                bad(node, "decimal literal (use whole numbers)")
-            elif isinstance(node.value, str) and _format_reaches_attr(node.value):
+            if isinstance(node.value, str) and _format_reaches_attr(node.value):
                 bad(node, "a format field that reads an attribute by name is not allowed")
-        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            bad(node, "'/' makes a decimal (use '//')")
-        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow) \
-                and isinstance(node.right, ast.UnaryOp) and isinstance(node.right.op, ast.USub) \
-                and isinstance(node.right.operand, ast.Constant):
-            bad(node, "a negative power makes a decimal")
-        elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Div):
-            bad(node, "'/=' makes a decimal (use '//=')")
         elif isinstance(node, ast.Name):
             if node.id in BANNED_NAMES:
                 bad(node, f"'{node.id}' is not allowed")
@@ -254,8 +240,7 @@ def violations(source: bytes, filename: str, local_modules: frozenset = frozense
                 for a in node.names:
                     if a.name in BANNED_NAMES or (_dunder(a.name) and a.name not in DUNDER_OK):
                         bad(node, f"'{a.name}' is not allowed")
-                    elif a.name == "*" and node.module.split(".")[0] in ("math", "time", "random",
-                                                                       *BANNED_MEMBERS):
+                    elif a.name == "*" and node.module.split(".")[0] in BANNED_MEMBERS:
                         bad(node, f"'from {node.module} import *' hides what is used")
                     else:
                         why = _member_banned(node.module, a.name)

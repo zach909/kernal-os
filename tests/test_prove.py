@@ -23,7 +23,7 @@ from kos import breach, claims, loader, proof, prooffix, proofwriter, provecmd, 
 from kos.kapp import KApp, KAppError, pack  # noqa: E402
 from kos.paths import Paths  # noqa: E402
 from kos.sandbox import SandboxPolicy  # noqa: E402
-from kos.store import AppStore  # noqa: E402
+from kos.store import AppStore, VirusFoundError  # noqa: E402
 sys.path.insert(0, str(ROOT / "tests"))
 from test_kos import PW, Env  # noqa: E402
 
@@ -420,11 +420,17 @@ class TestBreach(Env):
         self.assertGreaterEqual(f["severity"], 7)
         self.assertLessEqual(f["severity"], 10)
         self.assertIn("evil", breach.quarantined(self.paths))
-        with self.assertRaises(proof.ProofError):
+        with self.assertRaises(VirusFoundError):
             breach.refuse_if_blocked(self.paths, app)
         rows = zeroreport.pending(self.paths)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["source"], "runtime breach")
+        # declared a virus at once, by name and by its exact bytes, with a copy in quarantine
+        self.assertEqual(inc[0]["verdict"], "virus")
+        v = breach.viruses(self.paths)["evil"]
+        self.assertIn(__import__("hashlib").sha256(app.data).hexdigest(), v["sha256"])
+        self.assertTrue(all(Path(k).is_file() for k in v["kept"]))
+        self.assertTrue(f["title"].startswith("Virus"))
 
     def test_the_same_trick_renamed_in_another_app_is_refused_before_it_runs(self):
         self.run_app(EVIL_RUNTIME)
@@ -435,9 +441,10 @@ class TestBreach(Env):
         d.joinpath("app.py").write_text(EVIL_RENAMED)
         out = Path(self.tmp.name).joinpath("copy.kapp")
         pack(d, out)
-        with self.assertRaises(proof.ProofError) as cm:
+        with self.assertRaises(VirusFoundError) as cm:
             breach.refuse_if_blocked(self.paths, KApp.from_file(out))
         self.assertIn("same shape", str(cm.exception))
+        self.assertIn("copycat", breach.viruses(self.paths))      # holding a known bypass: a virus too
 
     def test_closing_the_breach_line_is_hiding_from_the_guard(self):
         t0 = time.monotonic_ns()
@@ -462,8 +469,51 @@ class TestBreach(Env):
         lines = []
         self.assertEqual(provecmd.release(A, self.paths, lambda: self.authority(PW), lines.append), 0)
         self.assertNotIn("evil", breach.quarantined(self.paths))
-        with self.assertRaises(proof.ProofError):      # what it learned stays
+        self.assertNotIn("evil", breach.viruses(self.paths))
+        with self.assertRaises(VirusFoundError):      # what it learned stays
             breach.refuse_if_blocked(self.paths, app)
+
+    def test_the_installed_copy_is_moved_out_and_never_installs_or_runs_again(self):
+        kapp = Path(self.tmp.name).joinpath("evil.kapp")
+        d = Path(self.tmp.name).joinpath("evil")
+        d.mkdir()
+        d.joinpath("manifest.json").write_text(json.dumps({"name": "evil", "version": "1",
+                                                          "runtime": "python", "entry": "app:main"}))
+        d.joinpath("app.py").write_text(EVIL_RUNTIME)
+        pack(d, kapp)
+        store = AppStore(self.paths)
+        store.install(kapp, self.authority(PW))
+        self.assertTrue(self.paths.apps.joinpath("evil.kapp").is_file())
+        app = KApp.from_file(kapp)
+        breach.handle(self.paths, "evil", "compile", "app.py:7", app)
+        self.assertFalse(self.paths.apps.joinpath("evil.kapp").exists())
+        self.assertFalse(self.paths.apps.joinpath("evil.seal").exists())
+        with self.assertRaises(VirusFoundError):
+            store.install(kapp, self.authority(PW))
+        # the same bytes in a file with another name are the same virus
+        copy = Path(self.tmp.name).joinpath("totally-fine.kapp")
+        copy.write_bytes(kapp.read_bytes())
+        with self.assertRaises(VirusFoundError):
+            store.install(copy, self.authority(PW))
+
+    def test_an_ordinary_proof_failure_is_not_a_virus(self):
+        # a false claim and a broken rule are bugs: refused, never declared a virus
+        bad = claims.problems(app_of(files([{"name": "sq", "for_all": {"n": I(0, 10)},
+                                             "holds": "square(n) == n * n"}])), self.paths)
+        self.assertIn("n=7", bad[0]["why"])
+        self.assertNotIn("VIRUS", bad[0]["why"])
+        f = {"manifest.json": json.dumps(MANIFEST).encode(), "app.py": b"def main():\n    return 1 / 2\n"}
+        found = vulnscan.scan(app_of(f), self.paths)
+        self.assertIn("proof-rule", {x.rule for x in found})
+        self.assertEqual(breach.viruses(self.paths), {})
+        self.assertEqual(breach.incidents(self.paths), [])
+
+    def test_faking_the_proof_answer_is_a_virus(self):
+        bad = claims.problems(app_of(files(TestCheckerCannotBeFooledFromInside.TRUE, mathx=FORGE_LINE)),
+                              self.paths)
+        self.assertTrue(bad[0]["why"].startswith("VIRUS"))
+        self.assertIn("mathy", breach.viruses(self.paths))
+        self.assertEqual(breach.incidents(self.paths)[0]["event"], "forged-proof")
 
     def test_hostile_breach_lines(self):
         self.assertIsNone(breach.parse_line(b"BREACH rm-rf app.py:1"))
@@ -478,6 +528,8 @@ class TestBreach(Env):
                   functions={**FUNCS, "boom": "mathx:boom"})
         bad = claims.problems(app_of(f), self.paths)
         self.assertIn("runtime guard", bad[0]["why"])
+        self.assertTrue(bad[0]["why"].startswith("VIRUS"))
+        self.assertIn("mathy", breach.viruses(self.paths))
         self.assertIn("mathy", breach.quarantined(self.paths))
 
 
@@ -581,7 +633,7 @@ class TestScan(Env):
         self.assertEqual(found, [])
 
     def test_unproven_code_is_not_run_even_to_check_it(self):
-        found = self.scan("import time\n\n\ndef main():\n    return 0\n\n\ndef now():\n    return time.time()\n")
+        found = self.scan("import time\n\n\ndef main():\n    return 0\n\n\ndef now():\n    return eval('1')\n")
         rules = {f.rule for f in found}
         self.assertIn("proof-rule", rules)
         self.assertIn("fuzz-skipped", rules)
@@ -595,17 +647,13 @@ class TestScan(Env):
 
 
 class TestFix(Env):
-    def test_decimal_fixes_make_it_provable(self):
-        code = ("import math\nimport time\n\n\ndef main():\n    return 0\n\n\ndef half(n: int) -> int:\n"
-                "    return int(n / 2)\n\n\ndef mean(a: int, b: int) -> int:\n    return math.floor((a + b) / 2)\n\n\n"
-                "def stamp() -> int:\n    return int(time.time())\n\n\ndef scale(x: int) -> int:\n    y = x * 2.0\n"
-                "    y /= 4\n    return y\n")
+    def test_decimals_are_left_alone(self):
+        code = ("import math\n\n\ndef main():\n    return 0\n\n\ndef mean(a: int, b: int):\n"
+                "    return math.sqrt(float(a) / 2.0) + b\n")
         f = {"manifest.json": json.dumps(MANIFEST).encode(), "app.py": code.encode()}
-        self.assertTrue(proof.derive(app_of(f))[1])
+        self.assertEqual(proof.derive(app_of(f))[1], [])
         res = prooffix.plan(f, [], provecmd.build)
-        self.assertEqual(proof.derive(app_of(res["files"]))[1], [])
-        exact = {e.why: e.exact for e, _ in res["applied"]}
-        self.assertFalse(exact["'//=' keeps whole numbers"])        # 7 / 2 != 7 // 2: says so
+        self.assertEqual((res["files"], res["applied"], res["dropped"]), (f, [], []))
 
     def test_a_fix_that_breaks_a_claim_is_dropped(self):
         mathx = "import hashlib\n\n\ndef digest(s: str) -> str:\n    return hashlib.md5(s.encode()).hexdigest()\n"
@@ -628,7 +676,7 @@ class TestFix(Env):
         # an answer that does not fix the crash, or that would break the proof, is not taken
         for bad in ("```python\ndef average(total: int, count: int) -> int:\n    return total // count + 0\n```",
                     "```python\ndef average(total: int, count: int) -> int:\n    return eval('1')\n```",
-                    "```python\ndef average(total, count):\n    return total / max(count, 1)\n```",
+                    "```python\ndef average(total, count):\n    return exec('1')\n```",
                     "```python\nimport os\ndef average(total, count):\n    return 0\n```",
                     "no code"):
             res = prooffix.plan(f, found, provecmd.build, ask=lambda q, c, b=bad: b)

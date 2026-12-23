@@ -1,0 +1,9 @@
+# Written by suite/translators (write.py, build.py): review the source there, not the copies.
+apps/python-translator/** linguist-generated=true
+apps/javascript-translator/** linguist-generated=true
+apps/typescript-translator/** linguist-generated=true
+apps/java-translator/** linguist-generated=true
+apps/cpp-translator/** linguist-generated=true
+apps/csharp-translator/** linguist-generated=true
+apps/go-translator/** linguist-generated=true
+suite/translators/source/tr_runtime.py linguist-generated=true

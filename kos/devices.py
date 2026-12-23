@@ -25,12 +25,14 @@ import struct
 from pathlib import Path
 from typing import Optional
 
+from . import keylayout
 from .term import KeyParser, RawTerminal
 
 EV_SYN, EV_KEY, EV_REL = 0x00, 0x01, 0x02
 REL_X, REL_Y, REL_WHEEL = 0x00, 0x01, 0x08
 BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 0x110, 0x111, 0x112
 EVIOCGRAB = 0x40044590
+EVIOCSREP = 0x40084503       # set a keyboard's autorepeat: two unsigned ints, delay and period in ms
 INPUT_EVENT = struct.Struct("llHHi")  # struct input_event on 64-bit
 
 _US = {
@@ -48,7 +50,8 @@ _NAMED = {1: "escape", 14: "backspace", 15: "tab", 28: "enter", 96: "enter",
           68: "f10", 87: "f11", 88: "f12", 99: "print"}
 _SHIFT = {42, 54}
 _CTRL = {29, 97}
-_ALT = {56, 100}
+_LEFT_ALT, _RIGHT_ALT = 56, 100
+_CAPS = 58
 _META = {125, 126}        # KEY_LEFTMETA, KEY_RIGHTMETA: the Windows key (Command on a Mac keyboard, Search on a Chromebook)
 # a character key in a chord is named by the key, never by what shift makes of it (see kos/shortcuts.py)
 _CHORD_NAME = {" ": "space", ".": "period", ",": "comma", "/": "slash", "-": "minus", "=": "equal",
@@ -135,9 +138,18 @@ def find_evdev(kind: str, proc_text: Optional[str] = None) -> list[str]:
 
 
 class EvdevTranslator:
-    """Turns raw ``struct input_event`` records into KOS input events."""
+    """Turns raw ``struct input_event`` records into KOS input events.
 
-    def __init__(self, width: int, height: int):
+    ``keyboard`` is the owner's ``keylayout.Settings``. Without it every key is read as US and Caps Lock does
+    nothing: that is how passwords are always read. With it, an event whose meaning differs from the US one also
+    carries ``plain``, the US one, for the OS's password prompt; ``{"type": "dead"}`` is a key that types nothing
+    yet (an accent waiting for its letter) or nothing at all. The input guard lets neither reach an app."""
+
+    def __init__(self, width: int, height: int, keyboard: Optional[keylayout.Settings] = None):
+        self.keyboard = keyboard
+        self.caps = False          # Caps Lock is on
+        self.accent = ""           # a dead key waiting for its letter
+        self.left_alt = self.right_alt = False
         self.w, self.h = width, height
         self.x, self.y = width // 2, height // 2
         self.moved = False
@@ -168,8 +180,14 @@ class EvdevTranslator:
                     self.shift = value != 0
                 elif code in _CTRL:
                     self.ctrl = value != 0
-                elif code in _ALT:
-                    self.alt = value != 0
+                elif code in (_LEFT_ALT, _RIGHT_ALT):
+                    if code == _LEFT_ALT:
+                        self.left_alt = value != 0
+                    else:
+                        self.right_alt = value != 0
+                    self.alt = self.left_alt or self.right_alt
+                elif code == _CAPS:
+                    out.extend(self._caps(value))
                 elif code in _META:
                     # Alone (pressed and let go with nothing else) it is the search popup; with another key it
                     # is the super part of a chord (super-e). Autorepeat is nothing.
@@ -182,20 +200,85 @@ class EvdevTranslator:
                 elif value in (1, 2):  # press or autorepeat
                     if self.meta:
                         self.meta_used = True
-                    ev = self._key(code)
-                    if ev:
-                        out.append(ev)
+                    if self.keyboard is None:
+                        ev = self._key(code)
+                        if ev:
+                            out.append(ev)
+                    elif value == 1 or self.keyboard.repeat != "off":
+                        out.extend(self._laid_out(code))
             elif etype == EV_SYN and self.moved:
                 self.moved = False
                 out.append({"type": "pointer", "x": self.x, "y": self.y})
         return out
 
-    def _key(self, code: int) -> Optional[dict]:
-        if self.alt or self.meta or (self.ctrl and self.shift):
-            return self._chord(code)
+    def set_keyboard(self, keyboard: keylayout.Settings) -> None:
+        self.keyboard, self.caps, self.accent = keyboard, False, ""
+
+    def _caps(self, value: int) -> list[dict]:
+        use = self.keyboard.caps if self.keyboard else "off"
+        if use == "ctrl":
+            self.ctrl = value != 0
+        elif use == "lock" and value == 1:
+            self.caps = not self.caps
+        elif use == "escape" and value == 1:
+            self.accent = ""
+            return [{"type": "key", "key": "escape", "plain": ""}]
+        return []
+
+    def _laid_out(self, code: int) -> list[dict]:
+        """One key press read with the owner's layout: no event, one, or two (an accent that did not fit its
+        letter, then the letter)."""
+        lay = keylayout.LAYOUTS[self.keyboard.layout]
+        us = self._key(code)                                   # what a password prompt would take it for
+        plain = us["key"] if us and us["type"] == "key" else ""
+        alt = self.left_alt or (self.right_alt and not lay.altgr)
+        base = lay.levels(code)[0]
+        if code in _NAMED or not base or alt or self.meta or self.ctrl:
+            # a named key, the space bar or a chord. A chord is named by what the key types if that has a plain
+            # name (Ctrl-C is the key that types c), else by the US key in the same place
+            if not (base.isascii() and base.isalnum()) and base not in _CHORD_NAME:
+                base = _US.get(code, " ")[0]
+                if base == " " and code != 57 and code not in _NAMED:
+                    return []                                  # the extra key beside the left shift: no chord name
+            ev = self._key(code, alt, base)
+            if ev is None or ev["type"] != "key":
+                return [ev] if ev else []
+            accent, self.accent = self.accent, ""
+            if accent and ev["key"] in ("backspace", "escape"):
+                return [{"type": "dead", "plain": plain}]      # it takes back the accent, and nothing else
+            if accent and ev["key"] == " ":
+                return [self._typed(keylayout.ACCENTS[accent], plain)]
+            first = [self._typed(keylayout.ACCENTS[accent], "")] if accent else []
+            return first + [self._typed(ev["key"], plain)]
+        ch = lay.char(code, self.shift, self.caps, self.right_alt)
+        if not ch:
+            return [{"type": "dead", "plain": plain}]
+        accent, self.accent = self.accent, ""
+        if ch in keylayout.ACCENTS:
+            if accent == ch:                                   # twice: the accent itself
+                return [self._typed(keylayout.ACCENTS[ch], plain)]
+            self.accent = ch
+            first = [self._typed(keylayout.ACCENTS[accent], "")] if accent else []
+            return first + [{"type": "dead", "plain": plain}]
+        if accent:
+            both = keylayout.compose(accent, ch)
+            if both is None:
+                return [self._typed(keylayout.ACCENTS[accent], ""), self._typed(ch, plain)]
+            ch = both
+        return [self._typed(ch, plain)]
+
+    @staticmethod
+    def _typed(key: str, plain: str) -> dict:
+        return {"type": "key", "key": key} if key == plain else {"type": "key", "key": key, "plain": plain}
+
+    def _key(self, code: int, alt: Optional[bool] = None, base: str = "") -> Optional[dict]:
+        """One key press read as US, or (``base``) as the key that types ``base``. ``alt``: is Alt held."""
+        alt = self.alt if alt is None else alt
+        if alt or self.meta or (self.ctrl and self.shift):
+            return self._chord(code, alt, base)
         if code in _NAMED:
             return {"type": "key", "key": _NAMED[code]}
-        pair = _US.get(code)
+        pair = base * 2 if base and code != 57 else _US.get(code)
         if not pair:
             return None
         ch = pair[1] if self.shift else pair[0]
@@ -205,20 +288,19 @@ class EvdevTranslator:
             return {"type": "key", "key": "ctrl-" + ch.lower()}
         return {"type": "key", "key": ch}
 
-
-    def _chord(self, code: int) -> Optional[dict]:
+    def _chord(self, code: int, alt: bool, base: str = "") -> Optional[dict]:
         """A key with alt or super (or ctrl and shift) held: ``ctrl-shift-escape``, ``alt-tab``, ``super-e``.
         Modifiers in the order ctrl, alt, shift, super. Ctrl-C stays the interrupt in every form."""
         if code in _NAMED:
             key = _NAMED[code]
-        elif code in _US:
-            base = _US[code][0]
+        elif base.strip() or code in _US:
+            base = base.strip() or _US[code][0]
             key = _CHORD_NAME.get(base, base)
         else:
             return None
         if key == "c" and self.ctrl:
             return {"type": "interrupt"}
-        mods = [m for m, on in (("ctrl", self.ctrl), ("alt", self.alt), ("shift", self.shift),
+        mods = [m for m, on in (("ctrl", self.ctrl), ("alt", alt), ("shift", self.shift),
                                 ("super", self.meta)) if on]
         return {"type": "key", "key": "-".join(mods + [key])}
 
@@ -229,14 +311,35 @@ class EvdevDevices:
 
     kind = "evdev"
 
-    def __init__(self, width: int, height: int):
-        self.tr = EvdevTranslator(width, height)
+    def __init__(self, width: int, height: int, keyboard: Optional[keylayout.Settings] = None):
+        self.tr = EvdevTranslator(width, height, keyboard)
         self._fds: list[int] = []
         kbds = find_evdev("keyboard")
         if not kbds:
             raise DeviceError("no keyboard found")
         for path in kbds:
             self._open(path)
+        self._keyboards = list(self._fds)
+        if keyboard is not None:
+            self._set_repeat(keyboard)
+
+    @property
+    def reads_us_for_passwords(self) -> bool:
+        """Is the owner's layout another one than the password prompt's?"""
+        return self.tr.keyboard is not None and self.tr.keyboard.layout != "us"
+
+    def set_keyboard(self, keyboard: keylayout.Settings) -> None:
+        """The owner changed the layout, repeat or Caps Lock: from the next key on."""
+        self.tr.set_keyboard(keyboard)
+        self._set_repeat(keyboard)
+
+    def _set_repeat(self, keyboard: keylayout.Settings) -> None:
+        times = keylayout.REPEAT_MS.get(keyboard.repeat)       # "off" is done by the translator
+        for fd in self._keyboards if times else ():
+            try:
+                fcntl.ioctl(fd, EVIOCSREP, struct.pack("II", *times))
+            except OSError:
+                pass                                           # a keyboard with no repeat of its own
 
     def _open(self, path: str) -> None:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)

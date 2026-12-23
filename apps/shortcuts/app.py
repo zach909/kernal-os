@@ -9,6 +9,6 @@ class _Entry:
 
 def main():
     host = AppHost(App(pages=True))
-    e = _Entry(title='Shortcuts', kind='pack', scope='partial', note='See, find and change the keyboard shortcuts of the desktop, or use the keys of Windows, macOS, Debian or ChromeOS. A key makes a desktop move or opens an app; it cannot run steps.', name='shortcuts', network=False, graphical=False, owns=[], uses=[], services=['shortcuts'], system=False, args={})
+    e = _Entry(title='Shortcuts', kind='pack', scope='partial', note='See, find and change the keyboard shortcuts of the desktop, or use the keys of Windows, macOS, Debian or ChromeOS. A key moves the desktop, opens an app or runs a script.', name='shortcuts', network=False, graphical=False, owns=[], uses=[], services=['shortcuts'], system=False, args={})
     root = make_shortcuts(host, e)
     run(host, root)
