@@ -230,6 +230,15 @@ adds no rule break, keeps every claim true and the finding is gone when checked 
 `kos prove write` (`kos/proofwriter.py`) drafts claims from templates or the AI and keeps only what
 the claims checker accepts. Nothing the generator or the AI writes is trusted.
 
+**An app that tries to break a proof is a virus** (owner's rule, 2026-12-23). Three things count as
+trying: the runtime guard catching it, writing on the claims checker's own line to fake an answer, and
+holding a statement shaped like a bypass already caught. The verdict is immediate: the app is listed in
+`viruses.json` by name and by the SHA-256 of its exact bytes, a copy goes to the quarantine folder the
+scanner uses, the installed copy is moved there too, and every later install, update, run or zip run
+fails with the same `VirusFoundError` the scanner raises. An app that only fails its proof (a decimal,
+a banned module, a false claim) is refused as a bug, not called a virus. A hang while being checked is
+not counted as trying, because an ordinary bug can hang too.
+
 **Breaches at run time** (`kos/breach.py`): if the runtime guard has to refuse something, the proof
 was wrong about that app. The guard writes one line on a pipe only the OS reads; the OS kills the
 app's process group, quarantines the app, learns the statement's shape (names blanked, so a renamed
