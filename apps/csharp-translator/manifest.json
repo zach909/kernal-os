@@ -1,0 +1,16 @@
+{
+  "name": "csharp-translator",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "owns:csharp-translations",
+    "service:files"
+  ],
+  "description": "Translates a C# program to x86-64 assembly or another language, on this computer only. What it cannot translate stays as a marked comment."
+}

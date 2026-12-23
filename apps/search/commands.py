@@ -4,7 +4,7 @@ TIERS = {'look': 'reads and shows; changes nothing', 'change': 'changes somethin
 
 COMMANDS = (
     ('activity', 'one feed: open apps + recent password decisions', 'kos activity [-h] [-n N]', 'look', 'activity'),
-    ('admin', 'the elevated administrator keyboard', 'kos admin [-h] [{status,boot,lock}]', 'admin', ''),
+    ('admin', 'admin session (one password, then none for a while): on | off; and the administrator keyboard', 'kos admin [-h] [--minutes MINUTES] [{status,on,off,boot,lock}]', 'admin', ''),
     ('adminslot', 'a second, higher-privileged password (root at login)', 'kos adminslot [-h] {setup,remove,status} ...', 'admin', ''),
     ('ai', 'set up the AI connection: set, show, clear (password)', 'kos ai [-h] [--url URL] [--provider {openai,anthropic}] [--model MODEL] {set,show,clear}', 'change', ''),
     ('aiaudit', 'what the AI assistant did, why, what allowed it; undo an action or a run', 'kos aiaudit [-h]', 'change', 'ai-audit'),
@@ -36,6 +36,7 @@ COMMANDS = (
     ('hardware', 'map every device and connection into the permission store: scan | show | links', 'kos hardware [-h] [{scan,show,links}] [match]', 'change', ''),
     ('help', 'list the commands, or explain one', 'kos help [-h] [topic]', 'look', 'kos-help'),
     ('install', 'install a .kapp, or every .kapp in a folder (each asks for the password)', 'kos install [-h] [--privileged-token PRIVILEGED_TOKEN] file', 'change', 'software-updates'),
+    ('keyboard', 'the on-screen keyboard, your layout, repeat speed and Caps Lock', 'kos keyboard [-h]', 'change', 'keyboard'),
     ('line', 'the line shell: every line you type is a command', 'kos line [-h] [--explain]', 'look', 'terminal'),
     ('list', 'list installed apps', 'kos list [-h]', 'look', 'software-updates'),
     ('ls', 'list a directory or a zip, without extracting', 'kos ls [-h] path', 'look', 'files'),
@@ -60,7 +61,7 @@ COMMANDS = (
     ('security', 'check everything KOS can verify about itself (no password, read-only)', 'kos security [-h]', 'look', 'security-check'),
     ('settle', 'do what is owed: security scan + disk optimize', 'kos settle [-h]', 'change', 'disk-care'),
     ('setup', "choose your password, then download the assistant's model", 'kos setup [-h] [--model {ask,auto,none,tiny,small,standard,large}] [--from-os OS]', 'lasting', ''),
-    ('shortcuts', 'keyboard shortcuts from the system you came from: list | show [OS] | use OS (password)', 'kos shortcuts [-h] [{list,show,use}] [os]', 'change', ''),
+    ('shortcuts', 'keyboard shortcuts from the system you came from: list | show [OS] | use OS | mine | set KEY DOES | clear [KEY]', 'kos shortcuts [-h] [{list,show,use,mine,set,clear}] [OS|KEY] [DOES]', 'change', 'shortcuts'),
     ('skills', 'make agent skills from the installed apps and commands', 'kos skills [-h] [--out OUT]', 'look', 'skill-maker'),
     ('snapshot', 'whole-system snapshots to roll the OS back: create | list | restore | remove', 'kos snapshot [-h] {create,list,restore,remove} ...', 'lasting', ''),
     ('spaces', 'list shared folders, their owner and who has access', 'kos spaces [-h]', 'look', 'permissions'),

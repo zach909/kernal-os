@@ -31,11 +31,8 @@ Only the OS touches hardware. Apps get commands, never devices.
 - Always release: devices are exclusive grabs. Close them in `finally`.
 - No hardware path may be reachable from inside the sandbox. If you pass an fd
   or path into an app, you have broken the pipeline.
-- Storage is read by fill level, not as bare zeros and ones (`kos-rules` rule 9, `kos/cellread.py`):
-  a cell's level is an exact fraction from 0 to 1 and is converted to a bit only inside `cellread`.
-  This container has no device that reports levels, so test with a simulated source whose levels are
-  never exactly 0 or 1 (`SimulatedCells` in `tests/test_cellread.py`), and say that no real disk was
-  read this way.
+- Storage gives the OS finished bytes: cell charge, error correction and wear levelling stay inside the
+  drive's firmware (`kos-rules` rule 9). Read files with `kos/fileread.py`; do not model cells.
 - A WEAK lease (`KOS_DEV_ADMIN_WEAK=1`, dev only) means the keyboard is *not*
   exclusive and the prompt falls back to the TTY. Never treat that as the
   hardware-backed path in a test or a claim.

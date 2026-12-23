@@ -8,7 +8,7 @@ Searching it only *shows* a command; nothing here can run one (the password is t
 COMMANDS = (
 # -- begin generated --
     ('activity', 'one feed: open apps + recent password decisions', 'kos activity [-h] [-n N]'),
-    ('admin', 'the elevated administrator keyboard', 'kos admin [-h] [{status,boot,lock}]'),
+    ('admin', 'admin session (one password, then none for a while): on | off; and the administrator keyboard', 'kos admin [-h] [--minutes MINUTES] [{status,on,off,boot,lock}]'),
     ('adminslot', 'a second, higher-privileged password (root at login)', 'kos adminslot [-h] {setup,remove,status} ...'),
     ('ai', 'set up the AI connection: set, show, clear (password)', 'kos ai [-h] [--url URL] [--provider {openai,anthropic}] [--model MODEL] {set,show,clear}'),
     ('aiaudit', 'what the AI assistant did, why, what allowed it; undo an action or a run', 'kos aiaudit [-h]'),
@@ -40,6 +40,7 @@ COMMANDS = (
     ('hardware', 'map every device and connection into the permission store: scan | show | links', 'kos hardware [-h] [{scan,show,links}] [match]'),
     ('help', 'list the commands, or explain one', 'kos help [-h] [topic]'),
     ('install', 'install a .kapp, or every .kapp in a folder (each asks for the password)', 'kos install [-h] [--privileged-token PRIVILEGED_TOKEN] file'),
+    ('keyboard', 'the on-screen keyboard, your layout, repeat speed and Caps Lock', 'kos keyboard [-h]'),
     ('line', 'the line shell: every line you type is a command', 'kos line [-h] [--explain]'),
     ('list', 'list installed apps', 'kos list [-h]'),
     ('ls', 'list a directory or a zip, without extracting', 'kos ls [-h] path'),
@@ -64,7 +65,7 @@ COMMANDS = (
     ('security', 'check everything KOS can verify about itself (no password, read-only)', 'kos security [-h]'),
     ('settle', 'do what is owed: security scan + disk optimize', 'kos settle [-h]'),
     ('setup', "choose your password, then download the assistant's model", 'kos setup [-h] [--model {ask,auto,none,tiny,small,standard,large}] [--from-os OS]'),
-    ('shortcuts', 'keyboard shortcuts from the system you came from: list | show [OS] | use OS (password)', 'kos shortcuts [-h] [{list,show,use}] [os]'),
+    ('shortcuts', 'keyboard shortcuts from the system you came from: list | show [OS] | use OS | mine | set KEY DOES | clear [KEY]', 'kos shortcuts [-h] [{list,show,use,mine,set,clear}] [OS|KEY] [DOES]'),
     ('skills', 'make agent skills from the installed apps and commands', 'kos skills [-h] [--out OUT]'),
     ('snapshot', 'whole-system snapshots to roll the OS back: create | list | restore | remove', 'kos snapshot [-h] {create,list,restore,remove} ...'),
     ('spaces', 'list shared folders, their owner and who has access', 'kos spaces [-h]'),

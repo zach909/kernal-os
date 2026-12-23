@@ -9,6 +9,11 @@ Transport: newline-delimited JSON over a socket. Every message from an app is
 treated as hostile: size-limited, schema-checked, and every string is stripped
 of control characters so an app cannot inject terminal escape sequences.
 
+Where ``kos-core`` is built, that is done by a compiled helper in strict seccomp
+(corewire.py, store/core/native/messages.s): this file then never parses an app's
+bytes, and checks only what ``request``, ``vault`` and ``service`` ask for. The two
+versions must agree; tests/test_corewire.py compares them.
+
 OS -> app
     {"cmd": "hello", "mode": "tui"|"graphical"|"cmd", "width": W, "height": H}
                        (a ``text`` session is told "tui": the text layer shows the same ``screen`` commands;
@@ -69,7 +74,7 @@ app -> OS
     {"cmd": "request", "action": "ask", "text": str, "context": str?, "source": str?}
                                          ask the AI (needs the 'ai' permission; the OS asks for the
                                          password and says what leaves the computer). The answer is text.
-    {"cmd": "vault", "id": N, "op": "put"|"get"|"list"|"delete"|"spaces", "key": str?, "value": str?, "space": str?, "store": "cookies"|"passwords"?}
+    {"cmd": "vault", "id": N, "op": "put"|"get"|"list"|"delete"|"spaces", "key": str?, "value": str?, "space": str?, "store": "cookies"|"passwords"?, "command": str?}
                                          durable storage: the app's private data ('storage' permission) or a
                                          shared space (manifest 'owns:NAME'/'uses:NAME' + the owner's grant)
     {"cmd": "service", "id": N, "name": "audit.tail", "args": {..}}
@@ -96,6 +101,7 @@ import re
 import socket
 from typing import Any
 
+from . import corewire
 from .address import AddressError, parse as parse_address
 from .servicespec import SPECS, SpecError
 from .kapp import ID_RE, INSTANCE_RE
@@ -112,6 +118,9 @@ _INSTANCE_RE = INSTANCE_RE
 REQUEST_MODES = ("tui", "text", "graphical", "chars", "cmd")
 STATUS_TOPICS = ("mouse", "keyboard", "display")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩]")
+# ... and half a surrogate pair, which is not a character: printing one is an error, so an app could
+# end its session's drawing with it
+_UNDRAWABLE_RE = re.compile(_CONTROL_RE.pattern[:-1] + r"\ud800-\udfff]")
 
 
 class ProtocolError(Exception):
@@ -121,7 +130,7 @@ class ProtocolError(Exception):
 def clean_text(s: Any, limit: int) -> str:
     if not isinstance(s, str):
         raise ProtocolError("expected a string")
-    return _CONTROL_RE.sub("", s)[:limit]
+    return _UNDRAWABLE_RE.sub("", s)[:limit]
 
 
 def escape_text(s: str, limit: int = 4096) -> str:
@@ -144,7 +153,7 @@ def _int(v: Any, lo: int = -MAX_COORD, hi: int = MAX_COORD) -> int:
 
 @functools.lru_cache(maxsize=4096)
 def _color_str(v: str) -> str:
-    if not _COLOR_RE.match(v):
+    if not _COLOR_RE.fullmatch(v):
         raise ProtocolError("expected a color like '#1e90ff'")
     return v.lower()
 
@@ -193,20 +202,20 @@ def _request(msg: dict) -> dict:
             app, launch, mode = addr.app, addr.launch, addr.mode or mode
         else:
             app = msg.get("app")
-        if not isinstance(app, str) or not _APP_NAME_RE.match(app):
+        if not isinstance(app, str) or not _APP_NAME_RE.fullmatch(app):
             raise ProtocolError("request.app must be an app name")
         if mode not in REQUEST_MODES:
             raise ProtocolError("request.mode must be tui, text, graphical, chars or cmd")
         out = {"cmd": "request", "action": "open", "app": app, "mode": mode, "address": launch}
         if "command" in msg:            # the command palette: which `kos` command this open runs (kos/cmdtiers.py)
             command = msg["command"]
-            if not isinstance(command, str) or not _APP_NAME_RE.match(command):
+            if not isinstance(command, str) or not _APP_NAME_RE.fullmatch(command):
                 raise ProtocolError("request.command must be a command name")
             out["command"] = command
         return out
     if action in ("focus", "close"):
         ident = msg.get("id")
-        if not isinstance(ident, str) or not _INSTANCE_RE.match(ident):
+        if not isinstance(ident, str) or not _INSTANCE_RE.fullmatch(ident):
             raise ProtocolError("request.id must be an open instance id")
         return {"cmd": "request", "action": action, "id": ident}
     if action == "ask":
@@ -271,6 +280,7 @@ def _request(msg: dict) -> dict:
 VAULT_OPS = ("put", "get", "list", "delete", "spaces")
 VAULT_STORES = ("cookies", "passwords")
 _SPACE_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+_COMMAND_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")          # kos/capability.COMMAND_RE
 _VAULT_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 MAX_VAULT_VALUE = 400_000
 
@@ -282,16 +292,22 @@ def _vault(msg: dict) -> dict:
     ident = _int(ident, 0, 2**31)
     out = {"cmd": "vault", "op": op, "id": ident}
     if msg.get("space") is not None:
-        if not isinstance(msg["space"], str) or not _SPACE_RE.match(msg["space"]) or op == "spaces":
+        if not isinstance(msg["space"], str) or not _SPACE_RE.fullmatch(msg["space"]) or op == "spaces":
             raise ProtocolError("vault.space must be a plain space name (and not used with 'spaces')")
         out["space"] = msg["space"]
+    if msg.get("command") is not None:
+        # Which of the app's own commands this request belongs to (kos/capability.py). Data, checked
+        # against the app's permissions.json by the OS; it can only narrow what the app may do.
+        if not isinstance(msg["command"], str) or not _COMMAND_RE.fullmatch(msg["command"]):
+            raise ProtocolError("vault.command must be a plain command name")
+        out["command"] = msg["command"]
     if msg.get("store") is not None:
         if msg["store"] not in VAULT_STORES or op == "spaces" or "space" in out:
             raise ProtocolError(f"vault.store must be one of {VAULT_STORES} (not used with 'space' or 'spaces')")
         out["store"] = msg["store"]
     if op not in ("list", "spaces"):
         key = msg.get("key")
-        if not isinstance(key, str) or not _VAULT_KEY_RE.match(key):
+        if not isinstance(key, str) or not _VAULT_KEY_RE.fullmatch(key):
             raise ProtocolError("vault.key must be a plain lowercase name")
         out["key"] = key
     if op == "put":
@@ -315,6 +331,10 @@ def _service(msg: dict) -> dict:
 
 
 def validate_app_message(msg: Any, mode: str) -> dict:
+    if isinstance(msg, corewire.Refused):
+        raise ProtocolError(msg.why)
+    if isinstance(msg, corewire.Checked) and msg.mode == mode:
+        return msg                      # kos-core checked it in full, for this very mode
     if not isinstance(msg, dict) or not isinstance(msg.get("cmd"), str):
         raise ProtocolError("message must be an object with a 'cmd'")
     cmd = msg["cmd"]
@@ -347,7 +367,7 @@ def validate_app_message(msg: Any, mode: str) -> dict:
 
 
 def _no_decimal(token: str):
-    """The no-decimals rule on the wire: a number with a point or exponent, or NaN/Infinity,
+    """Whole numbers on the wire (apps may use decimals inside; see sdk._whole): a number with a point or exponent, or NaN/Infinity,
     is refused before any validator sees it (the protocol only ever carries whole numbers)."""
     raise ValueError("decimal number")
 
@@ -355,8 +375,10 @@ def _no_decimal(token: str):
 class Channel:
     """Non-blocking JSON-lines endpoint used by the OS side."""
 
-    def __init__(self, sock: socket.socket):
+    def __init__(self, sock: socket.socket, mode: str = ""):
         self.sock = sock
+        self.mode = mode                # the session's; without it messages are parsed but not checked here
+        self._reader = corewire.Reader()
         self.sock.setblocking(False)
         self._buf = bytearray()
         self.closed = False
@@ -397,16 +419,25 @@ class Channel:
             line = bytes(self._buf[:i])
             del self._buf[:i + 1]
             if line.strip():
-                try:
-                    out.append(json.loads(line, parse_float=_no_decimal, parse_constant=_no_decimal))
-                except ValueError:
-                    raise ProtocolError("app sent invalid JSON") from None
+                out.append(self._parse(line))
         if len(self._buf) > MAX_LINE:
             raise ProtocolError("app sent an oversized message")
         return out
 
+    def _parse(self, line: bytes) -> Any:
+        try:
+            if corewire.available():
+                return self._reader.check(line, self.mode)
+        except corewire.WireError as e:
+            raise ProtocolError(str(e)) from None
+        try:
+            return json.loads(line, parse_float=_no_decimal, parse_constant=_no_decimal)
+        except (ValueError, RecursionError):
+            raise ProtocolError("app sent invalid JSON") from None
+
     def close(self) -> None:
         self.closed = True
+        self._reader.close()
         try:
             self.sock.close()
         except OSError:

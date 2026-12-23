@@ -317,7 +317,7 @@ class TestSandboxedRun(Env):
         self.assertEqual(code, 0)
         self.assertEqual(devices.booted, ["mouse", "keyboard"])
         last = backend.frames[-1]
-        self.assertEqual(last.pixel(49, 60), (255, 80, 128))  # the click drew a dot (OS cursor covers 50,60)
+        self.assertEqual(last.pixel(49, 59), (255, 80, 128))  # the click drew a dot (the OS's plus covers its middle)
         outcomes = [(e["action"], e["outcome"]) for e in auth.audit.entries()]
         self.assertIn(("device.mouse", "granted"), outcomes)
         self.assertIn(("device.keyboard", "granted"), outcomes)
@@ -1326,8 +1326,12 @@ class TestControlEndToEnd(Env):
             sock.sendall(_json.dumps(cmd, separators=(",", ":")).encode() + b"\n")
         got = b""
         try:
-            while b'"cmd":"log"' not in got:
-                got += sock.recv(4096)
+            # the app's opening line (clicks=0) may come first if we connected before it was drawn
+            while b'clicks=1' not in got:
+                data = sock.recv(4096)
+                if not data:
+                    break
+                got += data
         except OSError:
             pass
         sock.close()
@@ -1372,8 +1376,11 @@ class TestControlEndToEnd(Env):
         # to the control command (proving it reached the app), not be reset
         got = b""
         try:
-            while b'"cmd":"log"' not in got:
-                got += attach.recv(4096)
+            while b"typed='h'" not in got:         # the app's opening line may come first
+                data = attach.recv(4096)
+                if not data:
+                    self.fail("the attach connection was closed - control evicted it")
+                got += data
         except OSError:
             self.fail("the attach connection was closed - control evicted it")
         attach.close()
@@ -2122,7 +2129,8 @@ class TestSystemApps(Env):
     def test_system_apps_pack_scan_clean_and_ask_for_the_system_permission(self):
         for name in SYSTEM_APPS:
             out = Path(self.tmp.name) / f"{name}.kapp"
-            m = pack(SYSTEM_DIR / name, out)
+            home = SYSTEM_DIR / name if (SYSTEM_DIR / name).is_dir() else SYSTEM_DIR.parent.parent / "apps" / name
+            m = pack(home, out)
             self.assertEqual(m.name, name)
             self.assertIn("system", m.permissions)
             self.assertTrue(scan_bytes(out.read_bytes(), name).clean)

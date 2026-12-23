@@ -12,6 +12,13 @@ from __future__ import annotations
 import ctypes
 
 _libc = ctypes.CDLL(None, use_errno=True)
+_PR_SET_DUMPABLE = 4
+
+
+def undumpable() -> None:
+    """Stop other programs of the same user from reading this process (ptrace, /proc/PID/mem) or its core dump."""
+    if _libc.prctl(_PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(PR_SET_DUMPABLE) failed")
 
 
 class SecretBytes:

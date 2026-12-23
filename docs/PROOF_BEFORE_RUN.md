@@ -171,11 +171,25 @@ Two negative controls (allow writing down; allow reading one level up) are shown
 no wildcards, whole numbers only. The app proof refuses an invalid file (an entry above the app, a
 write below it, a wildcard) and binds its bytes into `proof.json`, so changing it breaks the proof.
 
-**Not built yet** (the next steps, in order): the OS does not hand out rings or consult the policy when
-a space or file is opened; the command protocol does not say which app command a request belongs to,
-so "per command" cannot be checked at run time; spaces and files carry no level on disk; no app ships
-a `permissions.json` yet, and none is required; levels for the owner's own files and the act of
-lowering one are not designed.
+**Wired into shared folders (2026-12-19).** A storage request now names the app command it belongs to
+(`vault.command` in the protocol; `with app.command("save"):` in the SDK). For an app that ships
+`permissions.json`, every shared-folder read and write is checked by the OS against the folder's level
+AND that command's list, on top of the old manifest-plus-grant check; no command named means refused.
+A folder takes its owner's level when the owner first creates it (recorded on the owner's entry in the
+permission store; a damaged value counts as level 7). So a level-1 app is refused a level-3 folder even
+if the owner of the device granted it read, and a level-4 app may read a level-1 folder but never write
+it. Apps with no `permissions.json` keep the old rules. Found and fixed on the way: every name the
+protocol checked with a `^...$` pattern (space, vault key, app, instance, colour) also accepted a
+trailing newline, because Python's `$` matches before one; they now use a full match.
+
+**Still not built:** the OS does not yet seal a folder's contents with the level key (`LevelRing`
+exists but the vault still writes the folder as before, so the level is enforced by the OS's check,
+not yet by the keys); private app data and the cookie/password stores are not under levels; files and
+folders outside spaces, and services, carry no level; no app ships a `permissions.json` yet and none is
+required; lowering a folder's level is not built. A command name is the app's own claim: an app can
+name any command it lists, so "per command" limits what a *correct* app does by mistake and what an
+attacker gets from one confused command, not what a fully hostile app can reach (it can name its widest
+command).
 
 **The honest limit:** on Linux, the kernel always has every permission in practice: it is millions of
 lines of code running with full hardware access, and a bug in it is game over, whatever the policy
@@ -311,7 +325,7 @@ boundary; the proof and the guard make it much harder to get to the boundary at 
    `CAPABILITIES`, and the sandbox still contains it). Fix: finish moving those apps into their own
    folders, then trust only `kos/sdk.py` and what it imports.
 6. **A typed code line runs without `proof.require`.** `kos/coderun.py` builds a one-shot app from a line
-   the owner typed and ran with the password, so decimals and anything else the proof refuses still run
+   the owner typed and ran with the password, so anything the proof refuses still runs
    there. It does get the runtime guard and the sandbox (the line is now imported as a module of the
    app, not `exec`'d, so the guard can tell it is the app's own sealed code). Putting it through the
    proof gate too would be stricter and would change what a line may contain: owner's call.
@@ -342,6 +356,15 @@ validation. Python keeps everything else and becomes untrusted. The monitor uses
 library only, no packages. **Language: Rust with only `std`, no crates** (the owner's choice, 2026-12-15):
 memory safety by construction; the Rust toolchain is needed at build time only, and the built monitor
 is pinned by hash in the signed image like `kos-boot`.
+
+**Changed 2026-12-20: the owner asked for x86 assembly instead of Rust.** Built so far, in
+`store/core/native` (`kos-core`): the sandbox launch, and the check that the sealed image that runs is
+the approved one, the password check with its key derivation, the seal check, the parsing of app
+messages, and the drawing of pixels with the password box on top. Still Python: the proof gate and what `request`, `vault` and `service` messages mean. On 2026-12-23 the owner chose to move everything to assembly, apps
+included. The proof gate still refuses compiled apps until the first one is ready and something replaces it. What assembly costs, plainly: no memory safety, so every input it reads
+is checked in full before use and tested with damaged and random input. All but one are small fixed binary
+formats; the exception, JSON from apps, is parsed in a process that can only read, write and exit;
+and it is Intel/AMD only. What it buys: no compiler and no runtime library to trust, only the assembler.
 
 **P4 - Proofs on the monitor.** The monitor is small enough for real proofs: its message parser and
 state machine modelled and proved in Z3 (as `kos/proofs.py` does for the record layer today), with

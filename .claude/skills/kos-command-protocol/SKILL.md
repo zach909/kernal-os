@@ -23,6 +23,11 @@ OS -> app   hello, key, pointer, button, scroll, device, apps, result, answer, q
 app -> OS   screen, frame, log, request, exit
 ```
 
+**Two readers.** With `kos-core` built, an app's bytes are parsed by `store/core/native/messages.s` through
+`kos/corewire.py`, and `screen`, `frame`, `log` and `exit` are checked there in full; `kos/protocol.py` is the
+fallback and still checks what `request`, `vault` and `service` mean. A change to a drawing message goes in both,
+and `tests/test_corewire.py` compares them. A new top-level `cmd` must be added to `messages.s`, or it is refused.
+
 `request` is how an app does anything beyond drawing: `ask` (the AI; needs the `ai`
 permission, not `system`; the OS answers with an `answer` message of plain-text lines),
 `apps`, `open`, `focus`,

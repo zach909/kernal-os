@@ -1005,6 +1005,26 @@ def _fillcard_forget(ctx: Ctx, kind: str, value: str, who: str) -> dict:
     return {"forgotten": gone, "entries": rows}
 
 
+# ---- the keyboard's layout and typing settings (kos/keylayout.py) ----------------------------------------
+
+@service("keyboard.show")
+def _keyboard_show(ctx: Ctx) -> dict:
+    """No password: a layout's name is not private, and the app shows it before there is anything to change."""
+    from . import keylayout
+    problem = ""
+    try:
+        now = keylayout.current(ctx.paths)
+    except keylayout.KeyboardError as e:
+        now, problem = keylayout.Settings(), f"{e}; using the US layout"
+    return {**now.as_dict(), "problem": problem, "layouts": keylayout.describe(), "accents": keylayout.ACCENTS}
+
+
+@service("keyboard.change")
+def _keyboard_change(ctx: Ctx, layout: str, repeat: str, caps: str) -> dict:
+    from . import keylayout
+    return keylayout.choose(ctx.paths, ctx.authority, keylayout.Settings(layout, repeat, caps)).as_dict()
+
+
 # ---- senses, folder trees and zips ----------------------------------------------------------------------
 # The reading is in kos/camera.py, kos/sensors.py, kos/filewalk.py and kos/ziprun.py. Here is only the door:
 # the password is asked first, and a domain error becomes a refusal the app can show.
@@ -1160,6 +1180,63 @@ def _nr_stop(ctx: Ctx) -> dict:
     with ctx.authority.authorize("norestart.stop"):
         stopped = norestart.stop_watcher(ctx.paths)
     return {"stopped": stopped}
+
+
+# ---- keyboard shortcuts --------------------------------------------------------------------------
+# The rules are in kos/shortcuts.py. Every change answers with the whole view again, read under the same
+# password, so one change is one prompt.
+
+def _shortcuts(fn):
+    import functools
+
+    @functools.wraps(fn)
+    def run(ctx, **args):
+        from .crypto import CryptoError
+        from .shortcuts import ShortcutError
+        try:
+            return fn(ctx, **args)
+        except (ShortcutError, CryptoError) as e:
+            raise ServiceError(str(e)) from None
+    return run
+
+
+def _app_names(ctx: Ctx) -> list:
+    return sorted(a.name for a in AppStore(ctx.paths).installed())
+
+
+def _shortcuts_view(ctx: Ctx, own: dict, problem: str = "") -> dict:
+    from . import shortcuts
+    return {**shortcuts.view(ctx.paths, own, problem), "apps": _app_names(ctx)}
+
+
+@service("shortcuts.view")
+@_shortcuts
+def _shortcuts_show(ctx: Ctx) -> dict:
+    from . import shortcuts
+    with ctx.authority.authorize("shortcuts.read") as grant:
+        return _shortcuts_view(ctx, *shortcuts.load_or_say(ctx.paths, grant))
+
+
+@service("shortcuts.use")
+@_shortcuts
+def _shortcuts_use(ctx: Ctx, profile: str) -> dict:
+    from . import shortcuts
+    return _shortcuts_view(ctx, *shortcuts.choose_and_load(ctx.paths, ctx.authority, profile)[1:])
+
+
+@service("shortcuts.set")
+@_shortcuts
+def _shortcuts_set(ctx: Ctx, key: str, does: str) -> dict:
+    from . import shortcuts
+    c, own = shortcuts.set_own(ctx.paths, ctx.authority, key, does, lambda: _app_names(ctx))
+    return {**_shortcuts_view(ctx, own), "changed": c}
+
+
+@service("shortcuts.clear")
+@_shortcuts
+def _shortcuts_clear(ctx: Ctx, key: str) -> dict:
+    from . import shortcuts
+    return _shortcuts_view(ctx, shortcuts.clear_own(ctx.paths, ctx.authority, key))
 
 
 # ---- the door -----------------------------------------------------------------------------------
