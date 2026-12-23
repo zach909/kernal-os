@@ -25,8 +25,7 @@ How it is kept safe
 * **Hostile names stay inside.** Every path is checked with ``portable.safe_relative`` and written through
   ``syncer.Applier``'s symlink-safe target, so ``..``, absolute paths and links on the way down are refused.
 
-Not done (say so, never claim it): files are read as bytes, not through ``cellread`` (rule 9 is not met here,
-as for migrate and sync); cloud-only files (OneDrive placeholders, iCloud "download" items, Google Drive) can
+Not done (say so, never claim it): cloud-only files (OneDrive placeholders, iCloud "download" items, Google Drive) can
 only be copied once they are on the disk; an iPhone's photo library is reached through its DCIM folder when
 it is plugged in, not through Photos. On this same computer, Debian is better moved with ``kos debian``
 (installs KOS beside Debian; ``kos debian finish`` moves your whole home into /home/owner).

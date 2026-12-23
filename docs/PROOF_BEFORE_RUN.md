@@ -311,7 +311,7 @@ boundary; the proof and the guard make it much harder to get to the boundary at 
    `CAPABILITIES`, and the sandbox still contains it). Fix: finish moving those apps into their own
    folders, then trust only `kos/sdk.py` and what it imports.
 6. **A typed code line runs without `proof.require`.** `kos/coderun.py` builds a one-shot app from a line
-   the owner typed and ran with the password, so decimals and anything else the proof refuses still run
+   the owner typed and ran with the password, so anything the proof refuses still runs
    there. It does get the runtime guard and the sandbox (the line is now imported as a module of the
    app, not `exec`'d, so the guard can tell it is the app's own sealed code). Putting it through the
    proof gate too would be stricter and would change what a line may contain: owner's call.

@@ -11,7 +11,7 @@ description: The rules every change to kernal-os (KOS) must follow - everything 
 pipeline encrypted, no APIs between apps).
 (verification, everything is an app, everything is separate, connections blocked
 and encrypted, the pipeline encrypted, exact numbers (fraction or decimal, whichever is accurate), files read
-by fill level, proofs, data
+as the bytes the drive returns, proofs, data
 encrypted at rest with an error on any break).
 
 **So the AI:** reads the README rules first, applies the checklist at the
@@ -32,10 +32,11 @@ disagree, say so and fix whichever is wrong. Do not paper over it.
      (zach, 2026-12-18); never open `once` in a session that serves an app. Other
      checks (scan, seal, `requires`) add to the password, never replace it.
    - Work side: nothing is done until you ran it and checked it.
-   - **Nothing runs unproven; no decimals** (`kos/proof.py`). Every `.kapp` carries
+   - **Nothing runs unproven** (`kos/proof.py`). Every `.kapp` carries
      `proof.json`, recomputed at install and at every launch. No proof, a mismatch, a
-     broken rule, or compiled code means it does not run. Whole numbers only: no
-     float/complex, no `/` (use `//`), no `Decimal`/`Fraction`. Do not add a way
+     broken rule, or compiled code means it does not run. App code may use
+     floats, `/`, `Decimal`, `Fraction`; what it sends to the OS is whole numbers (`kos/protocol.py`
+     refuses the rest, `sdk._whole` says which value). Do not add a way
      around it (no flag that skips `proof.require`); `pack(prove=False)` exists only to
      build an app the OS must refuse, in tests. Never call it a formal proof: it is a
      static rule check plus a compile.
@@ -110,8 +111,7 @@ disagree, say so and fix whichever is wrong. Do not paper over it.
    `rulecheck` lets a decimal literal through only if the float holds exactly what is
    written (`0.5` yes, `0.1` no). `tests/test_fractions_rule.py` fails on any new breach
    (the old ones are counted in `tests/fractions_baseline.json` and may not grow; lower
-   the number when you convert a file). This is the OS-code rule: apps are still whole
-   numbers only (rule 1).
+   the number when you convert a file). This is the OS-code rule: apps are not bound by it (rule 1).
 7. **Proofs for everything that can be proved.** Maths-shaped claims go in
    `kos/proofs.py` (Z3) with a negative control in `tests/test_proofs.py`.
    Everything else gets a test that tries to break it. Say which is which.
@@ -136,19 +136,11 @@ disagree, say so and fix whichever is wrong. Do not paper over it.
      rest" says the rest. New secret stores seal through `kos/crypto.py` (`dek_for`, `seal`,
      `open_` with a purpose of their own), and anything that changes the master key wraps the
      password write in `crypto.rekey`.
-9. **Files are read by how full each cell is, then turned into 0 and 1** (`kos/cellread.py`).
-   Never read a file as raw zeros and ones. The first thing read is each cell's fill level,
-   an exact fraction from 0 to 1; only then is it converted, in that one module: below 1/2 is
-   0, 1/2 or more is 1, eight cells a byte, first cell highest. A level that is not a
-   fraction from 0 to 1 (negative, above 1, a float, `nan`) or a part-byte at the end fails
-   the whole read with the one error `cell read failed`, never "read it anyway". A float from
-   a device goes through `cellread.levels_from_hardware`. `cellread` converts; it never opens
-   a file or device itself (a level source does, in the OS, like any hardware path). New code
-   that reads a file's content takes a `LevelSource` and calls `cellread.read_file`, and says
-   in its report that no real disk can supply levels yet. **Not met on real disks:** Linux
-   hands over bytes already converted by the drive, no KOS driver returns levels, and nothing
-   checks that existing reads use `cellread` (the README gaps table row "Files read by fill
-   level" says so). Never claim a real file was read by fill level when a simulated source did.
+9. **A file is the bytes the drive returns, and KOS checks what it can see** (`kos/fileread.py`).
+   Drives handle cell charge, error correction and wear inside closed firmware; never write code or claims
+   about cell levels. New OS code that reads a user's file uses `fileread.read_bytes` (regular files only,
+   links never followed, a failed read is an error and never partial bytes). Data KOS must trust carries its
+   own hash or seal (rule 8), since a drive can return wrong bytes silently.
 
 ## Soft rules (a strong default, not a hard rule)
 
@@ -215,7 +207,7 @@ hostile-input test.
       in the app: spec, handler with the password asked before any read, tests.
 - [ ] A kernel change ran `kernel/test/run.sh`, and the README says what the kernel does
       not cover (it only covers confined apps; it cannot see encryption).
-- [ ] New code uses whole numbers (`//`, no float); `tests/test_proof.py` ratchet passes.
+- [ ] New OS code (`kos/`) uses whole numbers (`//`, no float); `tests/test_proof.py` ratchet passes.
       Anything new that can start code goes through `proof.require`.
 - [ ] New action is in `ACTIONS` and `authorize` runs first.
 - [ ] Any layer you touched still has its guard (`kos/guard.py`), with a refusal test
@@ -242,8 +234,7 @@ hostile-input test.
       bug: `fcntl.F_ADD_SEALS` does not exist before Python 3.14).
 - [ ] New code uses the accurate number form (no `float()`, no inexact literal like `0.1`, no rounded
       decimal; `python3 -m unittest tests.test_fractions_rule`).
-- [ ] New code that reads a file's content goes through `cellread` (fill level first, then 0 or 1),
-      with a test that uses levels that are not exactly 0 or 1 (`tests/test_cellread.py`).
+- [ ] New OS code that reads a user's file goes through `kos/fileread.py` (`tests/test_fileread.py`).
 - [ ] Anything maths-shaped has a Z3 proof and a negative control; the rest has a breaking test.
 - [ ] README gaps table updated: say what is still not covered. Never claim a
       rule is met when it is only met in one example.

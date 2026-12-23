@@ -33,5 +33,5 @@ jobs:
       - name: Build kos-boot (libc only) and run the proof tests
         run: |
           make -C store/core/boot OUT=/tmp/kos-boot
-          python -m unittest tests.test_proof.TestNoDecimals tests.test_proof.TestVerifier2Holes \
+          python -m unittest tests.test_proof.TestRules tests.test_proof.TestVerifier2Holes \
             tests.test_runtime_guard tests.test_coreproof tests.test_core_boot
