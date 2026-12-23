@@ -31,6 +31,7 @@ import time
 from collections import deque
 from typing import Optional
 
+from . import keylayout
 from .auth import AuthError, Authority, AuthorizationDenied
 from .display import Modal
 from .devices import DeviceError
@@ -74,7 +75,10 @@ class SessionPrompter:
 
     def password(self, prompt: str) -> Optional[bytes]:
         buf = bytearray()
-        modal = Modal(prompt, ["Type your password, then Enter. Esc cancels."], secret_len=0)
+        lines = ["Type your password, then Enter. Esc cancels."]
+        if getattr(self.s.devices, "reads_us_for_passwords", False):
+            lines.append("Here the keys are the US ones, as at start-up.")
+        modal = Modal(prompt, lines, secret_len=0)
         self.s.show_modal(modal)
         try:
             for ev in self._read_keys():
@@ -83,9 +87,10 @@ class SessionPrompter:
                         self.s.detached = True
                     self.s.stop_requested = True
                     return None
-                if ev["type"] != "key":
+                if ev["type"] not in ("key", "dead"):
                     continue
-                k = ev["key"]
+                # a password is always read as US keys, as at start-up (kos/keylayout.py)
+                k = ev.get("plain", ev.get("key", ""))
                 if k == "enter":
                     return bytes(buf)
                 if k == "escape":
@@ -372,7 +377,11 @@ class Session:
             self._send({"cmd": "service", "id": msg["id"], "ok": False, "data": {},
                         "detail": "this app has no 'service:' permission in its manifest"})
             return
-        self._send(self.services.call(msg, self.authority))
+        reply = self.services.call(msg, self.authority)
+        if msg["name"] == "keyboard.change" and reply.get("ok") and hasattr(self.devices, "set_keyboard"):
+            # what the OS just wrote down (never what the app asked for) holds from the next key on
+            self.devices.set_keyboard(keylayout.Settings(**reply["data"]))
+        self._send(reply)
         self.surface_dirty = True
 
     def _on_request(self, msg: dict) -> None:

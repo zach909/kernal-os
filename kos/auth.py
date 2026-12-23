@@ -158,6 +158,7 @@ ACTIONS: dict[str, str] = {
     "movein.look": "look at the folders on a disk or phone from another system",
     "movein.copy": "copy your folders from another system into your home",
     "shortcuts.profile": "choose which keyboard shortcuts the desktop answers",
+    "keyboard.change": "change your keyboard layout, key repeat and Caps Lock",
     "agent.run": "run a local AI agent",
     "agent.tool": "let a local AI agent use a tool",
     "ai.audit": "read what the AI assistant did and why",

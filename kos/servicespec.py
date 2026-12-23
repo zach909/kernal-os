@@ -30,6 +30,10 @@ TARGETS = ("kos", "linux", "macos", "windows", "ios", "android")           # = m
 FILL_KINDS = ("name", "given-name", "family-name", "nickname", "email", "phone", "address", "street", "city",
               "region", "postal-code", "country", "birthday", "date", "time", "organization", "job-title", "url",
               "username")                                                    # = autofill.KINDS (a test checks)
+KEYBOARD_LAYOUTS = ("us", "us-intl", "uk", "german", "french", "spanish", "latin-american", "italian", "portuguese",
+                    "swedish", "dvorak", "colemak")                      # = keylayout.LAYOUTS (a test checks)
+KEYBOARD_REPEATS = ("off", "slow", "normal", "fast")                       # = keylayout.REPEATS
+KEYBOARD_CAPS = ("lock", "ctrl", "escape", "off")                          # = keylayout.CAPS
 _NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩]")
 
@@ -263,6 +267,12 @@ SPECS: dict[str, Spec] = _specs(
     Spec("fillcard.forget", {"kind": one_of(*FILL_KINDS, "found", required=True),
                              "value": text(300, required=False, default=""), "who": text(80, required=False, default="")},
          "take a value off your card (kind found, no value: forget everything found in apps)"),
+    # the keyboard's layout, repeat speed and Caps Lock (kos/keylayout.py): only the Keyboard app asks for this
+    Spec("keyboard.show", {}, "the layouts there are and the keyboard settings in force (nothing private: no password)"),
+    Spec("keyboard.change", {"layout": one_of(*KEYBOARD_LAYOUTS, required=True),
+                             "repeat": one_of(*KEYBOARD_REPEATS, required=True),
+                             "caps": one_of(*KEYBOARD_CAPS, required=True)},
+         "change the keyboard's layout, repeat speed and what Caps Lock does"),
     Spec("code.run", {"code": text(20_000), "lang": name(default="python", required=False)},
          "run one line of code as a sandboxed one-shot app"),
 )

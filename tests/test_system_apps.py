@@ -95,7 +95,9 @@ class TestTheCatalogue(unittest.TestCase):
 
     def test_every_command_that_moved_points_at_a_real_app(self):
         from kos.office.packs import entries as all_packs
+        from kos.desktop import FUNCTION_APPS
         names = {e.name for e in ENTRIES} | {e.name for e in all_packs()}      # kos-help is an older pack app
+        names |= set(FUNCTION_APPS)                 # the keyboard app: installed with the desktop
         for cmd, appname in {**APP_FOR_COMMAND, **BOOTSTRAP}.items():
             self.assertIn(appname, names, cmd)
 
@@ -538,8 +540,7 @@ class TestInstallingTheOsApps(Os):
         from unittest import mock
         import contextlib
         import io
-        prompter = ScriptedPrompter([PW] * 10)  # 4 desktop apps (desktop, taskbar, library, search) + 4 function apps, one bundle, one permit
-        prompter = ScriptedPrompter([PW] * 9)   # 2 desktop apps + 5 function apps, one bundle, one permit
+        prompter = ScriptedPrompter([PW] * 11)  # 4 desktop apps + 5 function apps, one bundle, one permit
         authority = Authority(self.paths, prompter, Throttle(self.paths, base=0))
         with mock.patch.object(cli, "_authority", lambda paths: (authority, prompter)), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
