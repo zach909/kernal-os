@@ -1,0 +1,16 @@
+{
+  "name": "code-translator",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "owns:translated-code",
+    "service:files"
+  ],
+  "description": "Translates a program between Python, JavaScript, TypeScript, Java, C++, C# and Go, both ways, on this computer only. What it cannot translate stays in the result as a marked comment."
+}
