@@ -44,6 +44,7 @@ BOOTSTRAP = {
     "list": "software-updates",
     "help": "kos-help",
     "line": "terminal",
+    "shortcuts": "shortcuts",       # `kos setup --from-os` chooses a profile before any app exists
 }
 
 STILL_THE_OS = {
@@ -82,7 +83,6 @@ STILL_THE_OS = {
     "routine": "runs OS commands one after another, each through its own password; an app can not run commands",
     "backup": "a restore is a guarded write (administrator keyboard); the backup app covers list, add and remove",
     "movein": "reads a whole disk or phone from another system and writes into the owner's home, which no sandboxed app can do",
-    "shortcuts": "chooses which key presses the OS itself takes before any app sees them",
 }
 
 

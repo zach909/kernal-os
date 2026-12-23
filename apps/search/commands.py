@@ -59,7 +59,7 @@ COMMANDS = (
     ('security', 'check everything KOS can verify about itself (no password, read-only)', 'kos security [-h]', 'look', 'security-check'),
     ('settle', 'do what is owed: security scan + disk optimize', 'kos settle [-h]', 'change', 'disk-care'),
     ('setup', "choose your password, then download the assistant's model", 'kos setup [-h] [--model {ask,auto,none,tiny,small,standard,large}] [--from-os OS]', 'lasting', ''),
-    ('shortcuts', 'keyboard shortcuts from the system you came from: list | show [OS] | use OS (password)', 'kos shortcuts [-h] [{list,show,use}] [os]', 'change', ''),
+    ('shortcuts', 'keyboard shortcuts from the system you came from: list | show [OS] | use OS | mine | set KEY DOES | clear [KEY]', 'kos shortcuts [-h] [{list,show,use,mine,set,clear}] [OS|KEY] [DOES]', 'change', 'shortcuts'),
     ('skills', 'make agent skills from the installed apps and commands', 'kos skills [-h] [--out OUT]', 'look', 'skill-maker'),
     ('snapshot', 'whole-system snapshots to roll the OS back: create | list | restore | remove', 'kos snapshot [-h] {create,list,restore,remove} ...', 'lasting', ''),
     ('spaces', 'list shared folders, their owner and who has access', 'kos spaces [-h]', 'look', 'permissions'),

@@ -9,6 +9,11 @@ Transport: newline-delimited JSON over a socket. Every message from an app is
 treated as hostile: size-limited, schema-checked, and every string is stripped
 of control characters so an app cannot inject terminal escape sequences.
 
+Where ``kos-core`` is built, that is done by a compiled helper in strict seccomp
+(corewire.py, store/core/native/messages.s): this file then never parses an app's
+bytes, and checks only what ``request``, ``vault`` and ``service`` ask for. The two
+versions must agree; tests/test_corewire.py compares them.
+
 OS -> app
     {"cmd": "hello", "mode": "tui"|"graphical"|"cmd", "width": W, "height": H}
                        (a ``text`` session is told "tui": the text layer shows the same ``screen`` commands;
@@ -96,6 +101,7 @@ import re
 import socket
 from typing import Any
 
+from . import corewire
 from .address import AddressError, parse as parse_address
 from .servicespec import SPECS, SpecError
 from .kapp import ID_RE, INSTANCE_RE
@@ -112,6 +118,9 @@ _INSTANCE_RE = INSTANCE_RE
 REQUEST_MODES = ("tui", "text", "graphical", "chars", "cmd")
 STATUS_TOPICS = ("mouse", "keyboard", "display")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩]")
+# ... and half a surrogate pair, which is not a character: printing one is an error, so an app could
+# end its session's drawing with it
+_UNDRAWABLE_RE = re.compile(_CONTROL_RE.pattern[:-1] + r"\ud800-\udfff]")
 
 
 class ProtocolError(Exception):
@@ -121,7 +130,7 @@ class ProtocolError(Exception):
 def clean_text(s: Any, limit: int) -> str:
     if not isinstance(s, str):
         raise ProtocolError("expected a string")
-    return _CONTROL_RE.sub("", s)[:limit]
+    return _UNDRAWABLE_RE.sub("", s)[:limit]
 
 
 def escape_text(s: str, limit: int = 4096) -> str:
@@ -315,6 +324,10 @@ def _service(msg: dict) -> dict:
 
 
 def validate_app_message(msg: Any, mode: str) -> dict:
+    if isinstance(msg, corewire.Refused):
+        raise ProtocolError(msg.why)
+    if isinstance(msg, corewire.Checked) and msg.mode == mode:
+        return msg                      # kos-core checked it in full, for this very mode
     if not isinstance(msg, dict) or not isinstance(msg.get("cmd"), str):
         raise ProtocolError("message must be an object with a 'cmd'")
     cmd = msg["cmd"]
@@ -355,8 +368,10 @@ def _no_decimal(token: str):
 class Channel:
     """Non-blocking JSON-lines endpoint used by the OS side."""
 
-    def __init__(self, sock: socket.socket):
+    def __init__(self, sock: socket.socket, mode: str = ""):
         self.sock = sock
+        self.mode = mode                # the session's; without it messages are parsed but not checked here
+        self._reader = corewire.Reader()
         self.sock.setblocking(False)
         self._buf = bytearray()
         self.closed = False
@@ -397,16 +412,25 @@ class Channel:
             line = bytes(self._buf[:i])
             del self._buf[:i + 1]
             if line.strip():
-                try:
-                    out.append(json.loads(line, parse_float=_no_decimal, parse_constant=_no_decimal))
-                except ValueError:
-                    raise ProtocolError("app sent invalid JSON") from None
+                out.append(self._parse(line))
         if len(self._buf) > MAX_LINE:
             raise ProtocolError("app sent an oversized message")
         return out
 
+    def _parse(self, line: bytes) -> Any:
+        try:
+            if corewire.available():
+                return self._reader.check(line, self.mode)
+        except corewire.WireError as e:
+            raise ProtocolError(str(e)) from None
+        try:
+            return json.loads(line, parse_float=_no_decimal, parse_constant=_no_decimal)
+        except (ValueError, RecursionError):
+            raise ProtocolError("app sent invalid JSON") from None
+
     def close(self) -> None:
         self.closed = True
+        self._reader.close()
         try:
             self.sock.close()
         except OSError:

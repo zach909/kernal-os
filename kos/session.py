@@ -156,6 +156,7 @@ class Session:
         preboot = tuple(d for d in preboot if d in self.device_names)
         self.extensions = extensions       # {"items": [...], "skipped": [...]} - see extensions.py
         self.channel = channel
+        channel.mode = mode             # so kos-core checks drawings for the surface this session has
         self.proc = proc
         self.surface = surface
         self.devices = devices

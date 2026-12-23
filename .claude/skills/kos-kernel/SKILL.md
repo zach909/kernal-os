@@ -40,6 +40,11 @@ decision for itself: it is confined, and its only way out is the command channel
 
 ## The sandbox (`kos/sandbox.py`) - fails closed
 
+On x86-64 with `kos-core` built (`make -C store/core/native`), the steps below are applied by that compiled
+launcher (`store/core/native/launch.s`), called from `kos/corelaunch.py`; `kos/sandbox.py` is the fallback.
+**Change both together**: `tests/test_corelaunch.py` compares them. Start apps with `corelaunch.popen`, never
+with `subprocess.Popen(preexec_fn=...)`.
+
 Applied in the child between fork and exec. If any protection cannot be
 applied, **the app does not start**.
 
