@@ -156,6 +156,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         self.end_headers()
 
+    def send_header(self, keyword: str, value: str) -> None:
+        """Every header goes through here: a line break in one would let a name write headers of its own. Names are
+        already percent-encoded before they get this far; this holds even if one day a caller forgets."""
+        super().send_header(keyword, str(value).replace("\r", "").replace("\n", ""))
+
     def _has_body(self) -> bool:
         return self.headers.get("Content-Length", "0") != "0" or "Transfer-Encoding" in self.headers
 

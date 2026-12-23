@@ -254,6 +254,16 @@ class TestWeb(Base):
         self.assertIn("default-src 'none'", h["Content-Security-Policy"])
         ET.fromstring(self.ask("PROPFIND", "", Depth="1")[2])
 
+    def test_a_line_break_cannot_add_a_header(self):
+        self.open()
+        for path in ("a%0d%0aX-Evil:%201", "a%0d%0aX-Evil:%201/", "%0d%0aX-Evil:%201/b.html"):
+            for method in ("GET", "PROPFIND", "HEAD"):
+                self.assertIsNone(self.ask(method, path, Depth="0", Accept="text/html")[1]["X-Evil"], path)
+        with mock.patch.object(web, "content_type", lambda _n: "text/plain\r\nX-Evil: 1"):     # a caller that forgot
+            (self.root / "a").write_text("a")
+            code, h, _body = self.ask("GET", "a")
+        self.assertEqual((code, h["X-Evil"], h["Content-Type"]), (200, None, "text/plainX-Evil: 1"))
+
     def test_ranges(self):
         self.open()
         (self.root / "v").write_bytes(bytes(range(100)))
