@@ -195,6 +195,11 @@ SPECS: dict[str, Spec] = _specs(
     # making skills
     Spec("skills.make", {}, "agent skills from the installed apps and the commands, as text to preview"),
     # linked devices, sync, migration and the local agent (kos/linkdev.py, syncer.py, migrate.py, agentrun.py)
+    Spec("connections.list", {}, "networks, radios, Bluetooth, USB, linked devices, shared folders and how many connections "
+         "are open; never an address, a serial number or a Wi-Fi name"),
+    Spec("connections.radio", {"kind": one_of("wifi", "bluetooth", required=True), "on": flag(False)},
+         "switch the Wi-Fi or Bluetooth radio on or off"),
+
     Spec("link.list", {}, "this device's identity and the devices linked to it"),
     Spec("link.identify", {"name": text(40), "platform": one_of(*PLATFORMS, required=True)},
          "give this device its identity (once): a name and what it runs"),

@@ -627,6 +627,11 @@ class TestARealInstalledOsApp(Os):
         self.assertTrue(seen["modal"])
         self.assertIn("blocked unless a rule", seen["text"])
 
+    def test_connections_reads_this_computers_own_kernel(self):
+        seen = self.run_installed("connections", "r", "OPEN RIGHT NOW")
+        self.assertIn("connected to", seen["modal"])
+        self.assertIn("NETWORKS", seen["text"])
+        self.assertNotIn("PROBLEM", seen["text"])
     def test_shortcuts_lists_the_keys_the_desktop_takes(self):
         seen = self.run_installed("shortcuts", "r", "Alt + Tab")
         self.assertIn("keyboard shortcuts", seen["modal"])

@@ -182,6 +182,9 @@ ACTIONS: dict[str, str] = {
     "model.stop": "stop the assistant's model",
     "model.remove": "delete the assistant's model",
     # senses and the zip runner (kos/camera.py, kos/sensors.py, kos/filewalk.py, kos/ziprun.py)
+    # what this computer is connected to (kos/connections.py)
+    "connections.read": "see what this computer is connected to",
+    "connections.radio": "switch a radio",
     "camera.list": "look at which cameras are plugged in",
     "camera.capture": "take pictures with a camera",
     "sensor.list": "look at which sensors are plugged in",
