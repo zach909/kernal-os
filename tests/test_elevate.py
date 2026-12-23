@@ -41,6 +41,11 @@ class TestGroups(unittest.TestCase):
             self.assertEqual(elevate.decide("brand.new", False), elevate.NEEDS_PASSWORD)
             self.assertEqual(elevate.decide("brand.new", True), elevate.NEEDS_PASSWORD)
 
+    def test_a_script_always_needs_the_password(self):
+        for action in ("routine.add", "routine.run", "routine.remove"):
+            for for_app in (False, True):
+                self.assertEqual(elevate.decide(action, for_app), elevate.NEEDS_PASSWORD, action)
+
     def test_nothing_is_ever_free_for_an_app(self):
         for a in ACTIONS:
             self.assertNotEqual(elevate.decide(a, True), elevate.FREE, a)

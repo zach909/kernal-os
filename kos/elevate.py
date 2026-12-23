@@ -88,7 +88,7 @@ CHANGE = frozenset({
     "scan.watch", "scan.protect", "fs.move", "fs.verify", "disk.optimize", "autonomy.revoke", "cell.start",
     "cell.stop", "file.write", "code.run", "zip.run", "runtime.add", "runtime.remove", "backup.add",
     "backup.restore", "applink.add", "applink.remove", "applink.fetch", "folders.create", "skill.make",
-    "proof.write", "proof.fix", "snapshot.create", "routine.add", "routine.run", "routine.remove", "overlay.order",
+    "proof.write", "proof.fix", "snapshot.create", "overlay.order",
     "compute.choose", "link.remove", "link.scope", "sync.run", "movein.copy", "shortcuts.profile",
     "shortcuts.change", "ai.undo",
     "search.index", "autofill.remember", "autofill.change", "credential.add", "model.fetch", "model.start",
@@ -107,6 +107,8 @@ PASSWORD = frozenset({
     "chip.allow.invite", "chip.allow.add", "chip.allow.remove", "snapshot.restore", "snapshot.remove",
     "backup.remove", "credential.get", "credential.delete", "proof.report", "proof.release", "link.add",
     "link.identity", "migrate.export", "migrate.import",
+    # scripts (kos/routine.py): the owner asked that they always need the password, admin session or not
+    "routine.add", "routine.run", "routine.remove",
 })
 
 # Fine when the owner types the command, but an app asking for it still needs the password: these give an app

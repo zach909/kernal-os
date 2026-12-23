@@ -573,7 +573,8 @@ change made in the app works as soon as you leave it; one made with `kos shortcu
 `kos shortcuts set Win+M "script:my day"`). Saving, changing, deleting and starting a script each ask your password. A
 script is a routine (`kos routine`), with the same limits: every step also asks for its own password and passes the
 same proof and permission checks as if you had typed it, a script stops at the first step that fails, and it can never
-contain a command that changes the password, the chip or the whole system.
+contain a command that changes the password, the chip or the whole system. An admin session (`kos admin on`) does not
+change that a script needs the password to save, change, delete or start; its steps then ask only what that session asks.
 
 Only your own folders are copied, as plain data: an `.exe` or a script lands non-executable and KOS will not run
 it (apps come only as proven `.kapp` files). System folders (`C:\Windows\System32`, `Program Files`, `/etc`,
@@ -856,7 +857,7 @@ changes, and at a reboot. Every action is still logged and anchored (`granted-se
 | Look at things (files, log, lists, status) | nothing | Y/N once per app and target |
 | Everyday changes (install, remove, open, close, write, back up, move) | nothing | Y/N every time; writing any file as admin, changing the firewall, permitting an app, switching on a mod and sharing a folder: **password** |
 | Sending out, opening up, AI agents (AI requests, network access, firewall, agent tools, cameras) | Y/N every time | Y/N every time (firewall: password) |
-| Keys, stored secrets, no way back (change password, admin account, security chip, firmware, show or delete a credential, delete a backup, restore a snapshot, autonomy grants, linking devices, migration) | **password** | **password** |
+| Keys, stored secrets, no way back (change password, admin account, security chip, firmware, show or delete a credential, delete a backup, restore a snapshot, autonomy grants, linking devices, migration) and scripts (save, delete or start a routine) | **password** | **password** |
 
 A Y only counts after one second with no key pressed, so an app cannot slip a question under a key you were
 already pressing, and an app you refuse three times is not heard again in that session. Without `admin on`,
