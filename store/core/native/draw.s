@@ -486,22 +486,33 @@ text:
 9:  add     rsp, 72
     ret
 
-# The seven rows of character eax, one a byte, in rax. Lowercase is in the table as uppercase; the two
-# other characters whose uppercase is a plain letter are the dotless i and the long s.
+# The seven rows of character eax, one a byte, in rax. Lowercase is in the tables as uppercase. Changes rcx,
+# rdx, rsi and r9.
 glyph:
-    cmp     eax, 0x131
-    jne     1f
-    mov     eax, 'I'
-1:  cmp     eax, 0x17F
-    jne     1f
-    mov     eax, 'S'
-1:  sub     eax, 0x20
-    cmp     eax, 0x7E - 0x20
-    ja      2f
-    lea     rcx, [rip + font_rows]
-    mov     rax, qword ptr [rcx + rax*8]
+    lea     ecx, [rax - 0x20]
+    cmp     ecx, 0x7E - 0x20
+    ja      1f
+    lea     rdx, [rip + font_rows]
+    mov     rax, qword ptr [rdx + rcx*8]
     ret
-2:  mov     rax, qword ptr [rip + font_unknown]
+1:  lea     r9, [rip + font_codes]
+    xor     ecx, ecx                                # it is in font_codes[ecx .. edx), if anywhere
+    mov     edx, FONT_MORE
+2:  cmp     ecx, edx
+    jae     4f
+    lea     esi, [rcx + rdx]
+    shr     esi, 1
+    cmp     dword ptr [r9 + rsi*4], eax
+    je      5f
+    ja      3f
+    lea     ecx, [rsi + 1]
+    jmp     2b
+3:  mov     edx, esi
+    jmp     2b
+4:  mov     rax, qword ptr [rip + font_unknown]
+    ret
+5:  lea     rcx, [rip + font_more]
+    mov     rax, qword ptr [rcx + rsi*8]
     ret
 
 # Command 2. On the stack: the scale, the pointer, how many status characters and lines, the box.
