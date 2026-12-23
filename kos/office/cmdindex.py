@@ -8,7 +8,7 @@ Searching it only *shows* a command; nothing here can run one (the password is t
 COMMANDS = (
 # -- begin generated --
     ('activity', 'one feed: open apps + recent password decisions', 'kos activity [-h] [-n N]'),
-    ('admin', 'the elevated administrator keyboard', 'kos admin [-h] [{status,boot,lock}]'),
+    ('admin', 'admin session (one password, then none for a while): on | off; and the administrator keyboard', 'kos admin [-h] [--minutes MINUTES] [{status,on,off,boot,lock}]'),
     ('adminslot', 'a second, higher-privileged password (root at login)', 'kos adminslot [-h] {setup,remove,status} ...'),
     ('ai', 'set up the AI connection: set, show, clear (password)', 'kos ai [-h] [--url URL] [--provider {openai,anthropic}] [--model MODEL] {set,show,clear}'),
     ('aiaudit', 'what the AI assistant did, why, what allowed it; undo an action or a run', 'kos aiaudit [-h]'),
