@@ -78,7 +78,7 @@ LOOK = frozenset({
     "backup.list", "applink.list", "cell.list", "app.list", "space.list", "state.view", "hardware.scan",
     "snapshot.list", "routine.list", "overlay.view", "compute.list", "link.list", "sync.read", "movein.look",
     "ai.audit", "search.read", "camera.list", "sensor.list", "sensor.read", "sensor.sweep", "clock.read",
-    "norestart.read", "credential.list", "autofill.read", "autofill.fill",
+    "norestart.read", "credential.list", "autofill.read", "autofill.fill", "shortcuts.read",
 })
 
 CHANGE = frozenset({
@@ -89,7 +89,8 @@ CHANGE = frozenset({
     "cell.stop", "file.write", "code.run", "zip.run", "runtime.add", "runtime.remove", "backup.add",
     "backup.restore", "applink.add", "applink.remove", "applink.fetch", "folders.create", "skill.make",
     "proof.write", "proof.fix", "snapshot.create", "routine.add", "routine.run", "routine.remove", "overlay.order",
-    "compute.choose", "link.remove", "link.scope", "sync.run", "movein.copy", "shortcuts.profile", "ai.undo",
+    "compute.choose", "link.remove", "link.scope", "sync.run", "movein.copy", "shortcuts.profile",
+    "shortcuts.change", "ai.undo",
     "search.index", "autofill.remember", "autofill.change", "credential.add", "model.fetch", "model.start",
     "model.stop", "model.remove", "norestart.refresh", "norestart.stop",
     *layers.USE_ACTIONS,

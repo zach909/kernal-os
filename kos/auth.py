@@ -41,7 +41,6 @@ from typing import Callable, Optional
 
 from .paths import Paths, atomic_write, hand_over
 from . import corecheck
-from .paths import Paths, atomic_write
 from .secret import SecretBytes
 
 # Every action the system knows about. Anything not listed here is refused.
