@@ -1,0 +1,16 @@
+{
+  "name": "go-translator",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "owns:go-translations",
+    "service:files"
+  ],
+  "description": "Translates a Go program to x86-64 assembly or another language, on this computer only. What it cannot translate stays as a marked comment."
+}
