@@ -44,7 +44,7 @@ The proof part is shown at real speed.)
 
 ## `core/native`: kos-core, the compiled part of the core
 
-`kos-core` is x86-64 assembly, about 3,600 lines with its comments, with no C library, no dynamic linker and no heap.
+`kos-core` is x86-64 assembly, about 4,400 lines with its comments and 1,400 lines of tables, with no C library, no dynamic linker and no heap.
 Every app starts through it: Python writes the facts (paths, limits, the image's SHA-256) into a sealed memory file,
 and `kos-core` checks every byte of that file, hashes the app image again, applies the whole sandbox to itself in a
 fixed order and becomes the app. The facts have no way to ask for a weaker sandbox, and one failed step means nothing
@@ -67,6 +67,13 @@ the app's drawing, the status line, the pointer, and last the password box, so a
 result through a read-only mapping. `tests/test_coredraw.py` compares it with `kos/display.py` pixel for pixel, for every
 character there is.
 
+It works out what a real keyboard and mouse mean, too. `kos-core input` is one helper per open keyboard
+(`kos/coreinput.py`), in strict seccomp. Python opens the devices, takes them for itself and passes on the raw records;
+the helper knows the 12 layouts, accents, Caps Lock, chords and what a password prompt must read, and it wipes the keys
+after each answer. Ctrl-C comes out as the interrupt in every layout. The tables in `layouts.s` are written by
+`mklayouts.py` from `kos/keylayout.py`. `tests/test_coreinput.py` compares it with `kos/devices.py` for every key,
+layout and modifier. Keys typed in a terminal do not go through it.
+
 ```
 make -C store/core/native        # needs only make, as and ld; writes kos/corebin/kos-core
 kos doctor                       # "sandbox launcher      : compiled (kos-core)"
@@ -84,8 +91,8 @@ binaries, use the Python sandbox); it has not been run on the KOS kernel, only o
 ## What is not done (said plainly)
 
 - **Most of the core is still Python.** Only the sandbox launch, the password and seal checks, the reading of
-  app messages and the drawing of pixels are compiled (`store/core/native`, above). What `request`, `vault` and `service` messages mean, the
-  proof gate, input devices, the text and terminal screens and the copy to `/dev/fb0` are still Python run by the interpreter; `kos-boot` only checks them and starts them. Python still holds the typed password and the master key. Python also still decides *which* paths, limits and image an app gets.
+  app messages, the drawing of pixels and the meaning of keys and mouse are compiled (`store/core/native`, above). What `request`, `vault` and `service` messages mean, the
+  proof gate, opening the input devices, keys from a terminal, the text and terminal screens and the copy to `/dev/fb0` are still Python run by the interpreter; `kos-boot` only checks them and starts them. Python still holds the typed password and the master key. Python also still decides *which* paths, limits and image an app gets.
 - **Enforcement is not an app.** The password overlay, sandbox, device reading and command validation are
   still OS code. Making them apps is against README rules 2 and 6 (an app could cover or fake the overlay); it was
   asked for and needs the owner to change those rules first, so nothing here does it.
