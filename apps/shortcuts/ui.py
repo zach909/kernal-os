@@ -172,6 +172,121 @@ class ListNav:
             self.top = self.sel - height + 1
         return (self.top, min(self.n, self.top + height))
 
+class TextArea:
+    """A small multiline editor with undo."""
+
+    def __init__(self, text: str=''):
+        self.lines = text.split('\n') if text else ['']
+        self.r = self.c = self.top = 0
+        self._undo: list = []
+        self.dirty = False
+
+    @property
+    def text(self) -> str:
+        return '\n'.join(self.lines)
+
+    def set_text(self, text: str) -> None:
+        self._snap()
+        self.lines = text.split('\n') if text else ['']
+        self.r = min(self.r, len(self.lines) - 1)
+        self.c = min(self.c, len(self.lines[self.r]))
+        self.dirty = True
+
+    def _snap(self) -> None:
+        self._undo.append((list(self.lines), self.r, self.c))
+        del self._undo[:-100]
+
+    def undo(self) -> None:
+        if self._undo:
+            self.lines, self.r, self.c = self._undo.pop()
+            self.dirty = True
+
+    def key(self, k: str) -> bool:
+        L = self.lines
+        if len(k) == 1 and k.isprintable():
+            self._snap()
+            L[self.r] = L[self.r][:self.c] + k + L[self.r][self.c:]
+            self.c += 1
+        elif k == 'tab':
+            self._snap()
+            L[self.r] = L[self.r][:self.c] + '    ' + L[self.r][self.c:]
+            self.c += 4
+        elif k == 'enter':
+            self._snap()
+            rest = L[self.r][self.c:]
+            L[self.r] = L[self.r][:self.c]
+            L.insert(self.r + 1, rest)
+            self.r += 1
+            self.c = 0
+        elif k == 'backspace':
+            if self.c:
+                self._snap()
+                L[self.r] = L[self.r][:self.c - 1] + L[self.r][self.c:]
+                self.c -= 1
+            elif self.r:
+                self._snap()
+                self.c = len(L[self.r - 1])
+                L[self.r - 1] += L.pop(self.r)
+                self.r -= 1
+        elif k == 'delete':
+            if self.c < len(L[self.r]):
+                self._snap()
+                L[self.r] = L[self.r][:self.c] + L[self.r][self.c + 1:]
+            elif self.r + 1 < len(L):
+                self._snap()
+                L[self.r] += L.pop(self.r + 1)
+        elif k == 'left':
+            if self.c:
+                self.c -= 1
+            elif self.r:
+                self.r -= 1
+                self.c = len(L[self.r])
+        elif k == 'right':
+            if self.c < len(L[self.r]):
+                self.c += 1
+            elif self.r + 1 < len(L):
+                self.r += 1
+                self.c = 0
+        elif k == 'up' and self.r:
+            self.r -= 1
+            self.c = min(self.c, len(L[self.r]))
+        elif k == 'down' and self.r + 1 < len(L):
+            self.r += 1
+            self.c = min(self.c, len(L[self.r]))
+        elif k == 'home':
+            self.c = 0
+        elif k == 'end':
+            self.c = len(L[self.r])
+        elif k == 'pageup':
+            self.r = max(0, self.r - 15)
+            self.c = min(self.c, len(L[self.r]))
+        elif k == 'pagedown':
+            self.r = min(len(L) - 1, self.r + 15)
+            self.c = min(self.c, len(L[self.r]))
+        elif k == 'ctrl-z':
+            self.undo()
+            return True
+        elif k == 'ctrl-k':
+            self._snap()
+            L[self.r] = L[self.r][:self.c]
+        else:
+            return False
+        self.dirty = True if k not in ('left', 'right', 'up', 'down', 'home', 'end', 'pageup', 'pagedown') else self.dirty
+        return True
+
+    def render(self, height: int, width: int=78, numbers: bool=False) -> list:
+        if self.r < self.top:
+            self.top = self.r
+        if self.r >= self.top + height:
+            self.top = self.r - height + 1
+        out = []
+        for i in range(self.top, min(len(self.lines), self.top + height)):
+            line = self.lines[i]
+            if i == self.r:
+                line = line[:self.c] + CURSOR + line[self.c:]
+            out.append((f'{i + 1:>4} ' if numbers else '') + line[:width])
+        return out
+
 def wrap(text: str, width: int) -> list:
     out = []
     for para in text.split('\n'):
@@ -355,3 +470,40 @@ def run(host: Host, root: Screen, quit_keys=('ctrl-q',), agent=None) -> None:
         elif cmd not in ('hello', 'device'):
             continue
         draw()
+
+class Editor(Screen):
+    """Full-screen multiline editor. Ctrl-S calls ``on_save(text)`` (and stays);
+    Esc leaves (asks first if there are unsaved edits)."""
+
+    def __init__(self, title: str, text: str='', on_save: Callable=None, numbers: bool=False, extra_keys: Optional[dict]=None, hint: str=''):
+        self.title, self.on_save, self.numbers = (title, on_save, numbers)
+        self.area = TextArea(text)
+        self.area.dirty = False
+        self.extra = extra_keys or {}
+        self.flash = ''
+        self.hint = hint
+
+    def status(self):
+        return (self.flash or 'Ctrl-S save   Esc leave   Ctrl-Z undo   ' + self.hint).strip()
+
+    def render(self, w, h):
+        return self.area.render(h, w - 2, self.numbers)
+
+    def save(self):
+        if self.on_save:
+            self.on_save(self.area.text)
+        self.area.dirty = False
+        self.flash = 'saved'
+
+    def key(self, k):
+        self.flash = ''
+        if k == 'ctrl-s':
+            self.save()
+            return None
+        if k in self.extra:
+            return self.extra[k](self)
+        if k == 'escape':
+            if self.area.dirty and self.on_save:
+                return ('push', Confirm('Unsaved changes. Save before leaving?', lambda: (self.save(), ('pop', None))[1], 'Unsaved'))
+            return ('pop', None)
+        self.area.key(k)

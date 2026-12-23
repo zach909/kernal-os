@@ -415,6 +415,9 @@ class Session:
             self.devices.set_keyboard(keylayout.Settings(**reply["data"]))
         self._send(reply)
         self.surface_dirty = True
+        go, self.services.go = self.services.go, None
+        if go:                      # the app asked for a script: the desktop starts it (and asks the password)
+            self._switch(go)
 
     def _on_request(self, msg: dict) -> None:
         if msg["action"] == "status":

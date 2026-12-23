@@ -52,6 +52,7 @@ class Ctx:
     paths: Paths
     authority: Authority
     caller: str
+    go: Optional[tuple] = None      # where the desktop goes once the app has its answer (a script to start)
 
 
 HANDLERS: dict[str, Callable[..., dict]] = {}
@@ -1192,10 +1193,11 @@ def _shortcuts(fn):
     @functools.wraps(fn)
     def run(ctx, **args):
         from .crypto import CryptoError
+        from .routine import RoutineError
         from .shortcuts import ShortcutError
         try:
             return fn(ctx, **args)
-        except (ShortcutError, CryptoError) as e:
+        except (ShortcutError, RoutineError, CryptoError) as e:
             raise ServiceError(str(e)) from None
     return run
 
@@ -1213,8 +1215,54 @@ def _shortcuts_view(ctx: Ctx, own: dict, problem: str = "") -> dict:
 @_shortcuts
 def _shortcuts_show(ctx: Ctx) -> dict:
     from . import shortcuts
+    from .crypto import CryptoError
     with ctx.authority.authorize("shortcuts.read") as grant:
-        return _shortcuts_view(ctx, *shortcuts.load_or_say(ctx.paths, grant))
+        data = _shortcuts_view(ctx, *shortcuts.load_or_say(ctx.paths, grant))
+        try:
+            return {**data, **_scripts(ctx, grant)}
+        except CryptoError as e:
+            return {**data, "scripts": [], "problem": data["problem"] or f"your scripts can not be read ({e})"}
+
+
+def _scripts(ctx: Ctx, grant) -> dict:
+    from .routine import catalog
+    return {"scripts": [{"name": r.name, "steps": [line[len("kos "):] for line in r.lines()]}
+                        for r in catalog(ctx.paths, grant)]}
+
+
+@service("shortcuts.save-script")
+@_shortcuts
+def _script_save(ctx: Ctx, name: str, steps: str, replace: bool) -> dict:
+    from . import routine
+    out: dict = {}
+    lines = [s.strip() for s in steps.split("\n") if s.strip()]
+    if not lines:
+        raise ServiceError("a script needs at least one step")
+    routine.add(ctx.paths, ctx.authority, name, lines, replace, then=lambda g: out.update(_scripts(ctx, g)))
+    return out
+
+
+@service("shortcuts.remove-script")
+@_shortcuts
+def _script_remove(ctx: Ctx, name: str) -> dict:
+    from . import routine
+    out: dict = {}
+    routine.remove(ctx.paths, ctx.authority, name, then=lambda g: out.update(_scripts(ctx, g)))
+    return out
+
+
+@service("shortcuts.run-script")
+@_shortcuts
+def _script_run(ctx: Ctx, name: str) -> dict:
+    """Runs nothing here and reads nothing: a script's steps need the terminal this app is using. The desktop
+    leaves the app, asks the password (``routine.run``) and only then opens the list and starts."""
+    from .routine import check_name
+    from .shortcuts import desktop_running
+    name = check_name(name)
+    if not desktop_running():
+        raise ServiceError("a script starts from the desktop (kos boot desktop); in a terminal: kos routine run NAME")
+    ctx.go = ("script", name)
+    return {}
 
 
 @service("shortcuts.use")
@@ -1250,6 +1298,7 @@ class ServiceHost:
 
     def __init__(self, paths: Paths, caller: str, groups: frozenset[str]):
         self.paths, self.caller, self.groups = paths, caller, frozenset(groups)
+        self.go: Optional[tuple] = None      # set by a handler, taken by the session after the answer is sent
 
     def call(self, msg: dict, authority: Authority) -> dict:
         """``msg`` is a validated service message. Always returns a reply; never raises."""
@@ -1267,9 +1316,11 @@ class ServiceHost:
             fn = HANDLERS.get(spec.name)
             if fn is None:
                 raise ServiceError("this service is not implemented")
-            data = scrub(fn(Ctx(self.paths, authority, self.caller), **args))
+            ctx = Ctx(self.paths, authority, self.caller)
+            data = scrub(fn(ctx, **args))
             if len(json.dumps(data)) > MAX_REPLY:
                 raise ServiceError("the answer is too large to send")
+            self.go = ctx.go
             reply.update(ok=True, data=data)
         except _ERRORS as e:
             reply["detail"] = escape_text(str(e) or type(e).__name__, 300)

@@ -569,6 +569,40 @@ def _ensure_open(paths: Paths, name: str, mode: str) -> str:
     return open_background(paths, authority, name, mode, release=prompter.close).id
 
 
+def _desktop_script(paths: Paths, name: str, pause=input) -> Optional[str]:
+    """Run a script (kos/routine.py) for the desktop, on the plain terminal between two apps. The password to start
+    it comes first, then every step runs as if typed, with its own. Returns the last app it opened, to go there.
+    Nothing it does can end the desktop: a refusal or a failed step is shown, and you go back."""
+    from . import routine
+    from .crypto import CryptoError
+    from .registry import Registry
+
+    def step(argv: list[str]) -> int:
+        if argv[0] == "boot":
+            eprint("  the desktop is already running")
+            return 2
+        return _execute_line(argv)
+
+    before = {i.id for i in Registry(paths).list()}
+    try:
+        authority, prompter = _authority(paths)
+        try:
+            script = routine.get(paths, authority, name)
+        finally:
+            prompter.close()
+        print(routine.run(script, step).summary())
+    except (routine.RoutineError, CryptoError, AuthError) as e:
+        eprint(f"script '{name}': {e}")
+    except KeyboardInterrupt:
+        eprint(f"script '{name}': stopped")
+    try:
+        pause("Press Enter to go back to the desktop. ")
+    except (EOFError, KeyboardInterrupt):
+        pass
+    new = [i for i in Registry(paths).list() if i.id not in before and i.status == "running"]
+    return max(new, key=lambda i: i.started).id if new else None
+
+
 def cmd_boot(args, paths: Paths) -> int:
     """`kos boot desktop`: the desktop is just two apps - the taskbar and the
     App Library - and a way of moving between running apps (kos/desktop.py).
@@ -605,7 +639,8 @@ def cmd_boot(args, paths: Paths) -> int:
 
     try:
         desktop = Desktop(home, library, attach, search, shortcuts=moves,
-                          open_app=lambda name: _ensure_open(paths, name, mode))
+                          open_app=lambda name: _ensure_open(paths, name, mode),
+                          run_script=lambda name: _desktop_script(paths, name))
         # a key changed in the Shortcuts app works as soon as you leave that app
         shortcuts.on_change(lambda new: setattr(desktop, "shortcuts", new))
         return desktop.run()

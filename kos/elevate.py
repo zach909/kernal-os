@@ -78,7 +78,7 @@ LOOK = frozenset({
     "backup.list", "applink.list", "cell.list", "app.list", "space.list", "state.view", "hardware.scan",
     "snapshot.list", "routine.list", "overlay.view", "compute.list", "link.list", "sync.read", "movein.look",
     "ai.audit", "search.read", "camera.list", "sensor.list", "sensor.read", "sensor.sweep", "clock.read",
-    "norestart.read", "credential.list", "autofill.read", "autofill.fill",
+    "norestart.read", "credential.list", "autofill.read", "autofill.fill", "shortcuts.read",
 })
 
 CHANGE = frozenset({
@@ -88,8 +88,9 @@ CHANGE = frozenset({
     "scan.watch", "scan.protect", "fs.move", "fs.verify", "disk.optimize", "autonomy.revoke", "cell.start",
     "cell.stop", "file.write", "code.run", "zip.run", "runtime.add", "runtime.remove", "backup.add",
     "backup.restore", "applink.add", "applink.remove", "applink.fetch", "folders.create", "skill.make",
-    "proof.write", "proof.fix", "snapshot.create", "routine.add", "routine.run", "routine.remove", "overlay.order",
-    "compute.choose", "link.remove", "link.scope", "sync.run", "movein.copy", "shortcuts.profile", "ai.undo",
+    "proof.write", "proof.fix", "snapshot.create", "overlay.order",
+    "compute.choose", "link.remove", "link.scope", "sync.run", "movein.copy", "shortcuts.profile",
+    "shortcuts.change", "ai.undo",
     "search.index", "autofill.remember", "autofill.change", "credential.add", "model.fetch", "model.start",
     "model.stop", "model.remove", "norestart.refresh", "norestart.stop",
     *layers.USE_ACTIONS,
@@ -106,6 +107,8 @@ PASSWORD = frozenset({
     "chip.allow.invite", "chip.allow.add", "chip.allow.remove", "snapshot.restore", "snapshot.remove",
     "backup.remove", "credential.get", "credential.delete", "proof.report", "proof.release", "link.add",
     "link.identity", "migrate.export", "migrate.import",
+    # scripts (kos/routine.py): the owner asked that they always need the password, admin session or not
+    "routine.add", "routine.run", "routine.remove",
 })
 
 # Fine when the owner types the command, but an app asking for it still needs the password: these give an app

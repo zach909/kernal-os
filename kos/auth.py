@@ -41,7 +41,6 @@ from typing import Callable, Optional
 
 from .paths import Paths, atomic_write, hand_over
 from . import corecheck
-from .paths import Paths, atomic_write
 from .secret import SecretBytes
 
 # Every action the system knows about. Anything not listed here is refused.
@@ -162,6 +161,7 @@ ACTIONS: dict[str, str] = {
     "movein.look": "look at the folders on a disk or phone from another system",
     "movein.copy": "copy your folders from another system into your home",
     "shortcuts.profile": "choose which keyboard shortcuts the desktop answers",
+    "shortcuts.read": "see your keyboard shortcuts and scripts",
     "keyboard.change": "change your keyboard layout, key repeat and Caps Lock",
     "shortcuts.read": "see your keyboard shortcuts",
     "shortcuts.change": "change a keyboard shortcut",
