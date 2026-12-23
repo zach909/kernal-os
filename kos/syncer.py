@@ -285,6 +285,47 @@ class Applier:
         for old in items[:max(0, len(items) - TRASH_KEEP)]:
             old.unlink()
 
+    # -- folders and names (what a remote drive needs besides whole files; clients/kosdrive)
+    def mkdir(self, rel: str) -> None:
+        t = self._target(rel)
+        try:
+            os.mkdir(t, 0o700)
+        except FileExistsError:
+            raise SyncError(f"{rel}: already exists") from None
+        except FileNotFoundError:
+            raise SyncError(f"{rel}: the folder above it does not exist") from None
+
+    def rmdir(self, rel: str) -> None:
+        """Remove an *empty* folder. A folder with anything in it, listed or not, is refused."""
+        t = self._target(rel)
+        try:
+            os.rmdir(t)
+        except FileNotFoundError:
+            raise SyncError(f"{rel}: gone") from None
+        except NotADirectoryError:
+            raise SyncError(f"{rel}: not a folder") from None
+        except OSError:
+            raise SyncError(f"{rel}: the folder is not empty") from None
+
+    def rename(self, rel: str, to: str) -> None:
+        """Give a file or folder another name inside this folder. Never replaces what is already there."""
+        src, dst = self._target(rel), self._target(to)
+        if to == rel or to.startswith(rel + "/"):
+            raise SyncError(f"{rel}: cannot be moved into itself")
+        try:
+            mode = os.lstat(src).st_mode
+        except FileNotFoundError:
+            raise SyncError(f"{rel}: gone") from None
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            raise SyncError(f"{rel}: not a regular file or folder")
+        if os.path.lexists(dst):
+            raise SyncError(f"{to}: already exists")
+        if not dst.parent.is_dir():
+            raise SyncError(f"{to}: the folder above it does not exist")
+        if any(r == rel or r.startswith(rel + "/") for r in self._open):
+            raise SyncError(f"{rel}: being written")
+        os.rename(src, dst)
+
     # -- writing a file in chunks
     def begin(self, rel: str, size: int, digest: str, replaces: Optional[str]) -> None:
         if not _is_hash(digest) or type(size) is not int or not 0 <= size <= MAX_FILE:
@@ -355,6 +396,57 @@ class Applier:
         return self.finish(rel)
 
 
+# ---- one folder at a time (a remote drive looks at what is opened, not at the whole tree) ----------
+
+def list_folder(root: Path, rel: str, after: str, limit: int) -> dict:
+    """The names directly in one folder, a page at a time, without reading any file's content. The same
+    things ``snapshot`` leaves out are left out here."""
+    folder = Applier(root)._target(rel) if rel else Path(root)
+    prefix = rel + "/" if rel else ""
+    try:
+        entries = sorted(os.scandir(folder), key=lambda e: e.name)
+    except FileNotFoundError:
+        raise SyncError(f"{rel}: gone") from None
+    except NotADirectoryError:
+        raise SyncError(f"{rel}: not a folder") from None
+    items: list[dict] = []
+    for e in entries:
+        if e.name <= after or e.name.startswith((portable.RESERVED_PREFIX, TMP_PREFIX)):
+            continue
+        if not _safe(prefix + e.name):
+            continue
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)):
+            continue                                     # a symlink, device or socket
+        if len(items) == limit:
+            return {"items": items, "next": items[-1]["name"]}
+        items.append(_entry(e.name, st))
+    return {"items": items, "next": ""}
+
+
+def _entry(name: str, st: os.stat_result) -> dict:
+    is_dir = stat.S_ISDIR(st.st_mode)
+    return {"name": name, "dir": is_dir, "n": 0 if is_dir else st.st_size, "m": max(0, st.st_mtime_ns // 1_000_000_000)}
+
+
+def stat_one(root: Path, rel: str, want_hash: bool) -> dict:
+    """What is at one path: folder or file, size, time, and (only when asked, it reads the file) its hash."""
+    path = Applier(root)._target(rel) if rel else Path(root)
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        raise SyncError(f"{rel}: gone") from None
+    if not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)):
+        raise SyncError(f"{rel}: not a regular file or folder")
+    out = _entry(rel.rpartition("/")[2], st)
+    if want_hash and not out["dir"]:
+        out["h"], out["n"] = sha256_file(path)
+    return out
+
+
 # ---- the handler the *serving* device registers (kos/linkdev.py LinkHost) ------------------------
 
 def make_handlers(resolve_space: Callable[[str], Path]) -> dict[str, Callable[[dict], dict]]:
@@ -399,7 +491,17 @@ def make_handlers(resolve_space: Callable[[str], Path]) -> dict[str, Callable[[d
             except FileNotFoundError:
                 raise SyncError(f"{rel}: gone") from None
             return {"data": base64.b64encode(data).decode(), "eof": eof}
-        raise SyncError("mode is manifest or chunk")
+        if mode in ("list", "stat"):
+            rel = args.get("path", "")
+            if not isinstance(rel, str):
+                raise SyncError("bad path")
+            if mode == "stat":
+                return stat_one(root, rel, args.get("hash") is True)
+            after, limit = args.get("after", ""), args.get("limit", PAGE)
+            if not isinstance(after, str) or type(limit) is not int or not 0 < limit <= PAGE:
+                raise SyncError("bad page")
+            return list_folder(root, rel, after, limit)
+        raise SyncError("mode is manifest, chunk, list or stat")
 
     def apply(args: dict) -> dict:
         name, root = space_of(args)
@@ -423,11 +525,20 @@ def make_handlers(resolve_space: Callable[[str], Path]) -> dict[str, Callable[[d
                 if not _is_hash(h):
                     raise SyncError("bad hash")
                 return {"trashed": ap.trash(rel, h)}
+            if op == "mkdir":
+                ap.mkdir(rel)
+                return {}
+            if op == "rmdir":
+                ap.rmdir(rel)
+                return {}
+            if op == "rename":
+                ap.rename(rel, args.get("to"))
+                return {}
         except SyncError:
             if isinstance(rel, str):
                 ap.abort(rel)
             raise
-        raise SyncError("op is begin, chunk, end or trash")
+        raise SyncError("op is begin, chunk, end, trash, mkdir, rmdir or rename")
 
     class Handlers(dict):
         def close(self) -> None:
