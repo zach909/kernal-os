@@ -8,6 +8,8 @@
 #   command 2  the owner's keyboard: u8 layout, u8 is repeat off, u8 what Caps Lock does (CAPS_*), u8 0.
 #              Answer: u32 2, then "[]". Until this is sent every key is US and Caps Lock does nothing, which
 #              is how passwords are always read.
+#   command 3  bytes from a terminal instead: keys, and mouse reports (xterm SGR), as KeyParser in kos/term.py
+#              reads them. A sequence cut off at the end waits for the next request. Answer: as for command 1.
 #
 # It does the same as EvdevTranslator in kos/devices.py, which says what the events mean; the tables are in
 # layouts.s. Ctrl-C is the event "interrupt" in every layout and with every other modifier, so an app can
@@ -26,6 +28,8 @@
 
 .equ EVENT_SIZE, 24
 .equ EVENTS_MAX, 64 << 10
+.equ TERM_MAX, 32                       # a terminal sequence this long and still not whole is not one
+.equ MOUSE_DIGITS, 9
 .equ EV_SYN, 0
 .equ EV_KEY, 1
 .equ EV_REL, 2
@@ -106,6 +110,12 @@ in_no_repeat:   .skip 4
 in_caps_use:    .skip 4
 in_caps:        .skip 4                             # Caps Lock is on
 in_accent:      .skip 4                             # 1 + the place in accent_marks of a waiting dead key, or 0
+in_char:        .skip 4                             # a UTF-8 character so far,
+in_char_left:   .skip 4                             # how many bytes it still needs,
+in_char_low:    .skip 4                             # and what the next one may be
+in_char_high:   .skip 4
+in_kept:        .skip 4                             # how much of in_keep is an unfinished sequence
+in_keep:        .skip TERM_MAX
 
 .text
 cmd_input:                                          # rdi = argv
@@ -138,7 +148,7 @@ cmd_input:                                          # rdi = argv
     mov     edx, dword ptr [rip + in_head]
     cmp     edx, EVENTS_MAX
     ja      strict_exit
-    lea     rbx, [rip + msg_in]
+    lea     rbx, [rip + msg_in + TERM_MAX]          # room in front for what command 3 kept
     lea     rbp, [rbx + rdx]
     mov     rsi, rbx
     call    read_exactly
@@ -148,6 +158,8 @@ cmd_input:                                          # rdi = argv
     mov     eax, dword ptr [rip + in_head + 4]
     cmp     eax, 2
     je      .Lin_settings
+    cmp     eax, 3
+    je      .Lin_terminal
     cmp     eax, 1
     jne     strict_exit
 .Lin_record:
@@ -180,6 +192,11 @@ cmd_input:                                          # rdi = argv
     mov     dword ptr [rip + in_have], 1
     mov     dword ptr [rip + in_caps], 0
     mov     dword ptr [rip + in_accent], 0
+
+    jmp     .Lin_answer
+
+.Lin_terminal:
+    call    terminal
 
 .Lin_answer:
     mov     byte ptr [r12], ']'
@@ -615,6 +632,292 @@ key_now:
 7:  xor     eax, eax
     ret
 8:  mov     eax, edx
+    ret
+
+# ---- a terminal ----
+# The bytes from rbx to rbp. Leaves rbp alone, so that all of it is wiped.
+terminal:
+    mov     ecx, dword ptr [rip + in_kept]          # put back what was unfinished, in front
+    mov     dword ptr [rip + in_kept], 0
+    lea     rsi, [rip + in_keep]
+    sub     rbx, rcx
+    mov     rdi, rbx
+    rep movsb
+.Lterm:
+    cmp     rbx, rbp
+    jae     9f
+    movzx   eax, byte ptr [rbx]
+    cmp     eax, 0x1B
+    je      .Lterm_esc
+    inc     rbx
+    cmp     eax, 0x20
+    jb      1f
+    cmp     eax, 0x7F
+    je      2f
+    call    term_char
+    jmp     .Lterm
+1:  cmp     eax, 3
+    jne     1f
+    call    put_interrupt
+    jmp     .Lterm
+1:  mov     edi, NAMED | NAME_ENTER
+    cmp     eax, 13
+    je      3f
+    cmp     eax, 10
+    je      3f
+    mov     edi, NAMED | NAME_TAB
+    cmp     eax, 9
+    je      3f
+    cmp     eax, 8
+    je      2f
+    lea     edi, [rax + 0x60]                       # Ctrl and a key
+    mov     rcx, M_CTRL << 32
+    or      rdi, rcx
+    jmp     3f
+2:  mov     edi, NAMED | NAME_BACKSPACE
+3:  mov     rsi, rdi
+    call    put_key
+    jmp     .Lterm
+9:  ret
+
+.Lterm_esc:
+    lea     rsi, [rbx + 2]                          # rsi = the byte after ESC [ or ESC O
+    cmp     rsi, rbp
+    ja      1f                                      # ESC is the last byte: the Escape key
+    movzx   eax, byte ptr [rbx + 1]
+    cmp     eax, '['
+    je      2f
+    cmp     eax, 'O'
+    je      5f
+1:  inc     rbx
+    mov     edi, NAMED | NAME_ESCAPE
+    jmp     3b
+
+2:  cmp     rsi, rbp
+    je      .Lterm_wait
+    cmp     byte ptr [rsi], '<'
+    je      .Lterm_mouse
+    mov     r8, rsi
+3:  cmp     rsi, rbp                                # digits and semicolons
+    je      .Lterm_wait
+    movzx   eax, byte ptr [rsi]
+    inc     rsi
+    lea     ecx, [rax - '0']
+    cmp     ecx, 9
+    jbe     3b
+    cmp     eax, ';'
+    je      3b
+    cmp     eax, '~'
+    jne     6f
+    movzx   eax, byte ptr [r8]                      # ESC [ n ~ or ESC [ n ; ... ~, where n is one digit
+    sub     eax, '0'
+    cmp     eax, 9
+    ja      8f
+    movzx   ecx, byte ptr [r8 + 1]
+    cmp     ecx, ';'
+    je      4f
+    cmp     ecx, '~'
+    jne     8f
+4:  lea     rcx, [rip + term_tildes]
+    jmp     7f
+
+5:  cmp     rsi, rbp
+    je      .Lterm_wait
+    movzx   eax, byte ptr [rsi]
+    inc     rsi
+6:  mov     ecx, eax                                # it must end in a letter
+    or      ecx, 0x20
+    sub     ecx, 'a'
+    cmp     ecx, 25
+    ja      .Lterm_wait
+    sub     eax, 'A'
+    cmp     eax, 25
+    ja      8f
+    lea     rcx, [rip + term_letters]
+7:  movzx   edi, byte ptr [rcx + rax]
+    test    edi, edi
+    jz      8f
+    mov     rbx, rsi
+    or      edi, NAMED
+    mov     rsi, rdi
+    call    put_key
+    jmp     .Lterm
+8:  mov     rbx, rsi                                # a key KOS has no name for
+    jmp     .Lterm
+
+.Lterm_mouse:                                            # ESC [ < code ; column ; row, then M (down) or m (up)
+    inc     rsi
+    xor     r11d, r11d                              # is a number too long to believe?
+    mov     edx, ';'
+    call    mouse_number
+    jc      .Lterm_wait
+    mov     r13d, eax
+    call    mouse_number
+    jc      .Lterm_wait
+    mov     r14d, eax
+    xor     edx, edx
+    call    mouse_number
+    jc      .Lterm_wait
+    mov     rbx, rsi
+    test    r11d, r11d
+    jnz     .Lterm
+    dec     r14
+    mov     qword ptr [rip + in_x], r14
+    dec     rax
+    mov     qword ptr [rip + in_y], rax
+    xor     r15d, r15d
+    cmp     byte ptr [rsi - 1], 'M'
+    sete    r15b
+    test    r13d, 64
+    jnz     1f
+    test    r13d, 32
+    jnz     2f
+    and     r13d, 3                                 # left, middle, right; .Lbutton has 1 and 2 the other way round
+    mov     eax, 2
+    cmp     r13d, 1
+    je      3f
+    mov     eax, 1
+    cmp     r13d, 2
+    je      3f
+    xor     eax, eax
+3:  call    .Lbutton
+    jmp     .Lterm
+1:  call    new_event
+    PUT     i_scroll
+    mov     eax, r13d
+    and     eax, 1
+    lea     rax, [rax*2 - 1]
+    call    put_int
+    PUT     i_x
+    call    put_place
+    jmp     .Lterm
+2:  call    new_event
+    PUT     i_pointer
+    call    put_place
+    jmp     .Lterm
+
+.Lterm_wait:                                       # wait for the rest, unless it is too long to be one
+    mov     rcx, rbp
+    sub     rcx, rbx
+    cmp     rcx, TERM_MAX
+    jb      1f
+    inc     rbx                                     # drop the ESC
+    jmp     .Lterm
+1:  mov     dword ptr [rip + in_kept], ecx
+    mov     rsi, rbx
+    lea     rdi, [rip + in_keep]
+    rep movsb
+    ret
+
+# The number at rsi and the byte after it, which must be dl (0: M or m): eax. CF set if it is not that.
+# Sets r11 if it has more than MOUSE_DIGITS digits. Keeps rdx.
+mouse_number:
+    xor     eax, eax
+    xor     r9d, r9d                                # digits
+1:  cmp     rsi, rbp
+    je      8f
+    movzx   ecx, byte ptr [rsi]
+    inc     rsi
+    lea     r8d, [rcx - '0']
+    cmp     r8d, 9
+    ja      2f
+    inc     r9d
+    cmp     r9d, MOUSE_DIGITS
+    ja      1b
+    imul    eax, eax, 10
+    add     eax, r8d
+    jmp     1b
+2:  test    r9d, r9d
+    jz      8f
+    cmp     r9d, MOUSE_DIGITS
+    jbe     3f
+    mov     r11d, 1
+3:  test    edx, edx
+    jnz     4f
+    or      ecx, 0x20
+    cmp     ecx, 'm'
+    jne     8f
+    clc
+    ret
+4:  cmp     ecx, edx
+    jne     8f
+    clc
+    ret
+8:  stc
+    ret
+
+# Byte eax of UTF-8 text. What is not UTF-8 becomes U+FFFD, as Python's decoder does it: one for each
+# start of a character that breaks off, in the same event as the byte that broke it. One difference: Python
+# answers half of a surrogate pair (ED, then A0 to BF: never text) one byte later.
+term_char:
+    xor     r13d, r13d                              # did one break off?
+    cmp     dword ptr [rip + in_char_left], 0
+    je      2f
+    cmp     eax, dword ptr [rip + in_char_low]
+    jb      1f
+    cmp     eax, dword ptr [rip + in_char_high]
+    ja      1f
+    and     eax, 0x3F
+    mov     ecx, dword ptr [rip + in_char]
+    shl     ecx, 6
+    or      eax, ecx
+    mov     dword ptr [rip + in_char], eax
+    mov     dword ptr [rip + in_char_low], 0x80
+    mov     dword ptr [rip + in_char_high], 0xBF
+    dec     dword ptr [rip + in_char_left]
+    jz      7f
+    ret
+1:  mov     dword ptr [rip + in_char_left], 0
+    inc     r13d
+2:  cmp     eax, 0x80
+    jb      7f
+    mov     r8d, 0x80                               # r8, r9: what the second byte may be
+    mov     r9d, 0xBF
+    lea     ecx, [rax - 0xC2]
+    cmp     ecx, 0xF4 - 0xC2
+    ja      6f
+    mov     ecx, 1                                  # ecx: how many more bytes, edx: the bits of this one
+    mov     edx, 0x1F
+    cmp     eax, 0xE0
+    jb      5f
+    mov     ecx, 2
+    mov     edx, 0x0F
+    jne     3f
+    mov     r8d, 0xA0                               # shorter forms exist
+3:  cmp     eax, 0xED
+    jne     3f
+    mov     r9d, 0x9F                               # halves of a pair
+3:  cmp     eax, 0xF0
+    jb      5f
+    mov     ecx, 3
+    mov     edx, 7
+    jne     4f
+    mov     r8d, 0x90
+4:  cmp     eax, 0xF4
+    jne     5f
+    mov     r9d, 0x8F                               # past U+10FFFF
+5:  and     eax, edx
+    mov     dword ptr [rip + in_char], eax
+    mov     dword ptr [rip + in_char_left], ecx
+    mov     dword ptr [rip + in_char_low], r8d
+    mov     dword ptr [rip + in_char_high], r9d
+    xor     r14d, r14d
+    test    r13d, r13d
+    jnz     8f
+    ret
+6:  mov     eax, 0xFFFD
+7:  mov     r14d, eax
+8:  call    new_event
+    PUT     i_key
+    test    r13d, r13d
+    jz      1f
+    mov     eax, 0xFFFD
+    call    put_char
+1:  mov     eax, r14d
+    test    eax, eax
+    jz      1f
+    call    put_char
+1:  PUT     i_close
     ret
 
 # ---- writing events ----

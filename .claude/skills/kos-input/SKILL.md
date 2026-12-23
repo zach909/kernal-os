@@ -30,7 +30,7 @@ mouse/keyboard --> devices.py (OS only) --> session.py route() --> app (as a com
 | Routing, booting, overlay, Ctrl-C | `kos/session.py` |
 | Command shapes the app receives | `kos/protocol.py` |
 
-`EvdevTranslator` in `devices.py` is the fallback. The two must give the same events (`tests/test_coreinput.py`): change
+`EvdevTranslator` in `devices.py` and `KeyParser` in `term.py` are the fallback. The two versions must give the same events (`tests/test_coreinput.py`): change
 both, and run `python3 store/core/native/mklayouts.py` after changing a layout or a key name.
 
 ## Booting a device

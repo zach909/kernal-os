@@ -74,7 +74,7 @@ class TerminalDevices:
 
     def __init__(self, term: RawTerminal, cell_to_pixels: bool):
         self.term = term
-        self.parser = KeyParser()
+        self.parser = (coreinput.TerminalKeys if coreinput.available() else KeyParser)()
         # In graphical mode, one cell = 1 pixel wide, 2 pixels tall.
         self.cell_to_pixels = cell_to_pixels
 
@@ -103,7 +103,7 @@ class TerminalDevices:
         return "terminal keyboard"
 
     def close(self) -> None:
-        pass
+        self.parser.close()
 
 
 def _read_proc_devices(text: str) -> list[dict]:

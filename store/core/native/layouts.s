@@ -1,12 +1,14 @@
-# The keyboard tables for input.s. Written by mklayouts.py from kos/keylayout.py and kos/devices.py:
-# do not edit.
+# The keyboard tables for input.s. Written by mklayouts.py from kos/keylayout.py, kos/devices.py and
+# kos/term.py: do not edit.
 
 .equ KEY_CODES, 87
 .equ NAME_CODES, 128
 .equ LAYOUT_COUNT, 12
 .equ ACCENT_COUNT, 7
 .equ NAME_BACKSPACE, 2
+.equ NAME_ENTER, 7
 .equ NAME_ESCAPE, 9
+.equ NAME_TAB, 38
 .balign 16
 key_names:                              # 16 bytes each: how long, then the name
     .byte   0
@@ -81,6 +83,9 @@ key_names:                              # 16 bytes each: how long, then the name
     .byte   4
     .ascii  "home"
     .skip   11
+    .byte   6
+    .ascii  "insert"
+    .skip   9
     .byte   8
     .ascii  "lbracket"
     .skip   7
@@ -127,23 +132,28 @@ key_names:                              # 16 bytes each: how long, then the name
     .ascii  "up"
     .skip   13
 name_of_code:
-    .byte  0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 37
+    .byte  0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 38
     .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0
     .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 14, 15, 16, 17
     .byte  18, 19, 20, 21, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     .byte  0, 0, 0, 0, 0, 0, 0, 12, 13, 0, 0, 0, 0, 0, 0, 0
-    .byte  7, 0, 0, 30, 0, 0, 23, 38, 28, 25, 33, 6, 5, 27, 0, 4
+    .byte  7, 0, 0, 31, 0, 0, 23, 39, 29, 26, 34, 6, 5, 28, 0, 4
     .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 name_of_char:                           # in a chord
     .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-    .byte  36, 0, 0, 0, 0, 0, 0, 31, 0, 0, 0, 0, 3, 26, 29, 35
-    .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 8, 0, 0
+    .byte  37, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 3, 27, 30, 36
+    .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 0, 8, 0, 0
     .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-    .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 1, 32, 0, 0
+    .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 1, 33, 0, 0
     .byte  22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+term_letters:                           # after ESC [ or ESC O: A to Z
+    .byte  39, 5, 34, 26, 0, 6, 0, 23, 0, 0, 0, 0, 0
+    .byte  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+term_tildes:                            # after ESC [ and before ~: 0 to 9
+    .byte  0, 23, 24, 4, 6, 29, 28, 0, 0, 0
 us_keys:                                # plain, shift
     .byte  0, 0, 0, 0, 0x31, 0x21, 0x32, 0x40, 0x33, 0x23, 0x34, 0x24, 0x35, 0x25, 0x36, 0x5E
     .byte  0x37, 0x26, 0x38, 0x2A, 0x39, 0x28, 0x30, 0x29, 0x2D, 0x5F, 0x3D, 0x2B, 0, 0, 0, 0

@@ -1,4 +1,5 @@
-"""kos-core input (store/core/native/input.s) against kos/devices.py's EvdevTranslator, and against attacks."""
+"""kos-core input (store/core/native/input.s) against kos/devices.py's EvdevTranslator and kos/term.py's KeyParser,
+and against attacks."""
 
 import importlib.util
 import json
@@ -11,9 +12,10 @@ import unittest
 from unittest import mock
 
 from kos import corelaunch, coreinput, devices, keylayout
-from kos.coreinput import InputError, Translator
+from kos.coreinput import InputError, TerminalKeys, Translator
 from kos.devices import _NAMED, _US, INPUT_EVENT, EvdevDevices, EvdevTranslator
 from kos.keylayout import CAPS, LAYOUTS, Settings
+from kos.term import KeyParser
 from tests.test_corelaunch import NATIVE, Native
 
 SHIFT, CTRL, ALT, ALTGR, META, CAPSLOCK = 42, 29, 56, 100, 125, 58
@@ -103,6 +105,70 @@ class TestSameAsPython(Input):
         self.assertEqual(len(self.same(pair, tap(30) * 5000)), 5000)
 
 
+class TestTerminal(Input):
+    def pair(self):
+        a = TerminalKeys()
+        self.addCleanup(a.close)
+        return a, KeyParser()
+
+    def test_keys_and_sequences(self):
+        pair = self.pair()
+        self.assertEqual([e.get("key") for e in self.same(pair, b"a\r\n\t\x7f\x08\x01\x1b\x1b[A\x1bOB\x1b[1;5C\x1b[3~\x1b[5;2~\x03")],
+                         ["a", "enter", "enter", "tab", "backspace", "backspace", "ctrl-a", "escape", "up", "down", "right", "delete",
+                          "pageup", None])
+        self.assertEqual(self.same(pair, b"\x1b[<0;5;3M\x1b[<2;1;1m\x1b[<1;9;9M\x1b[<3;9;9M\x1b[<35;7;8M\x1b[<64;1;2M\x1b[<65;0;0M")[0],
+                         {"type": "button", "button": "left", "pressed": True, "x": 4, "y": 2})
+        for c in range(256):
+            for data in (bytes([c]), b"\x1b" + bytes([c]) + b"q" * 40, b"\x1b[" + bytes([c]) + b"q" * 40, b"\x1bO" + bytes([c]) + b"q" * 40,
+                         b"\x1b[12" + bytes([c]) + b"q" * 40, b"\x1b[<1;2;3" + bytes([c]) + b"q" * 40, b"\x1b[<" + bytes([c]) + b";2;3M" + b"q" * 40,
+                         b"\x1b[" + bytes([c]) + b"~" + b"q" * 40):
+                self.same(self.pair() if len(data) == 1 else pair, data, data)
+
+    def test_a_sequence_cut_anywhere(self):
+        for whole in (b"\x1b[<12;345;67Mz", b"\x1b[1;5Hz", b"\x1bOAz", "é日\U0001f600z".encode(), b"\x1b[" + b"1" * 40 + b"~z",
+                      b"\x1b[<" + b"9" * 9 + b";1;1Mz", b"\x1b[<" + b"9" * 10 + b";1;1Mz", b"\x1b[<1;1;" + b"0" * 50 + b"Mz", b"\x1b" * 5):
+            for size in range(1, len(whole)):
+                pair = self.pair()
+                for at in range(0, len(whole), size):
+                    self.same(pair, whole[at:at + size], (whole, size))
+
+    def test_text_that_is_and_is_not_utf8(self):
+        pair = self.pair()
+        starts = (b"", b"\xc2", b"\xdf", b"\xe0", b"\xe1", b"\xed", b"\xef", b"\xf0", b"\xf1", b"\xf4", b"\xe0\xa0", b"\xf0\x90", b"\xf0\x90\x80", b"\xf4\x8f\xbf")
+        self.same(pair, b"".join(s + bytes([c]) + b"zzz" for s in starts for c in range(0x20, 256)
+                                 if not (s == b"\xed" and 0xA0 <= c <= 0xBF)), "every next byte")
+        for c in (*range(0x20, 0x3000), *range(0xD7F0, 0xD800), *range(0xE000, 0xE010), 0xFFFF, 0x10000, 0x10FFFF):
+            self.same(pair, chr(c).encode(), c)
+
+    def test_half_a_surrogate_pair_is_answered_at_once(self):
+        ours, theirs = self.pair()                             # Python answers it with the next key
+        for c in range(0xA0, 0xC0):
+            self.assertEqual(ours.feed(bytes((0xED, c))), [{"type": "key", "key": "\ufffd\ufffd"}])
+            self.assertEqual(ours.feed(b"z"), [{"type": "key", "key": "z"}])
+            self.assertEqual(theirs.feed(bytes((0xED, c))) + theirs.feed(b"z"), [{"type": "key", "key": "\ufffd\ufffdz"}])
+
+    def test_random_bytes(self):
+        rng = random.Random(5)
+        pieces = (b"\x1b", b"\x1b[", b"\x1bO", b"\x1b[<", b";", b"1", b"35", b"M", b"m", b"~", b"A", b"\x03", b"\xf0\x9f\x98\x80", b"\xe2\x82", b"\xff")
+        for _ in range(60):
+            pair = self.pair()
+            for _ in range(60):
+                self.same(pair, b"".join(rng.choice(pieces) if rng.random() < .8 else rng.randbytes(2).replace(b"\xed", b"\xee")
+                                         for _ in range(rng.randrange(25))))
+
+    def test_the_session_uses_it_and_closes_it(self):
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        self.addCleanup(os.close, w)
+        d = devices.TerminalDevices(mock.Mock(in_fd=r), cell_to_pixels=True)
+        self.assertIsInstance(d.parser, TerminalKeys)
+        os.write(w, b"\x1b[<0;5;3M")
+        self.assertEqual(d.read(r), [{"type": "button", "button": "left", "pressed": True, "x": 4, "y": 4}])
+        proc = d.parser._proc
+        d.close()
+        self.assertIsNotNone(proc.poll())
+
+
 class TestTheHelper(Input):
     def test_ctrl_c_always_gets_out(self):
         for name, lay in LAYOUTS.items():
@@ -143,7 +209,7 @@ class TestTheHelper(Input):
         good = self.request(1, tap(30))
         answer = b'[{"type":"key","key":"a"}]'
         self.assertEqual(self.run_raw(good), (126, struct.pack("<I", len(answer)) + answer))      # 126: the pipe closed
-        for command, body in ((0, b""), (3, b""), (1, b"x"), (1, tap(30)[:-1]), (1, tap(30) + b"x"), (2, b""), (2, bytes(3)), (2, bytes(5)),
+        for command, body in ((0, b""), (4, b""), (1, b"x"), (1, tap(30)[:-1]), (1, tap(30) + b"x"), (2, b""), (2, bytes(3)), (2, bytes(5)),
                               (2, bytes((12, 0, 0, 0))), (2, bytes((255, 0, 0, 0))), (2, bytes((0, 2, 0, 0))), (2, bytes((0, 0, 4, 0))),
                               (2, bytes((0, 0, 0, 1)))):
             self.assertEqual(self.run_raw(self.request(command, body) + good), (126, b""), (command, body[:9]))

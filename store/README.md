@@ -72,7 +72,8 @@ It works out what a real keyboard and mouse mean, too. `kos-core input` is one h
 the helper knows the 12 layouts, accents, Caps Lock, chords and what a password prompt must read, and it wipes the keys
 after each answer. Ctrl-C comes out as the interrupt in every layout. The tables in `layouts.s` are written by
 `mklayouts.py` from `kos/keylayout.py`. `tests/test_coreinput.py` compares it with `kos/devices.py` for every key,
-layout and modifier. Keys typed in a terminal do not go through it.
+layout and modifier. Bytes from a terminal (keys, escape sequences, mouse reports, UTF-8) go through the same helper and are
+compared with `kos/term.py`.
 
 ```
 make -C store/core/native        # needs only make, as and ld; writes kos/corebin/kos-core
@@ -92,7 +93,7 @@ binaries, use the Python sandbox); it has not been run on the KOS kernel, only o
 
 - **Most of the core is still Python.** Only the sandbox launch, the password and seal checks, the reading of
   app messages, the drawing of pixels and the meaning of keys and mouse are compiled (`store/core/native`, above). What `request`, `vault` and `service` messages mean, the
-  proof gate, opening the input devices, keys from a terminal, the text and terminal screens and the copy to `/dev/fb0` are still Python run by the interpreter; `kos-boot` only checks them and starts them. Python still holds the typed password and the master key. Python also still decides *which* paths, limits and image an app gets.
+  proof gate, opening the input devices, the text and terminal screens and the copy to `/dev/fb0` are still Python run by the interpreter; `kos-boot` only checks them and starts them. Python still holds the typed password and the master key. Python also still decides *which* paths, limits and image an app gets.
 - **Enforcement is not an app.** The password overlay, sandbox, device reading and command validation are
   still OS code. Making them apps is against README rules 2 and 6 (an app could cover or fake the overlay); it was
   asked for and needs the owner to change those rules first, so nothing here does it.
