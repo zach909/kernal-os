@@ -143,14 +143,22 @@ class TestGeneratedFolders(unittest.TestCase):
                     if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "qnum":
                         self.assertTrue(hasattr(qnum, n.attr), f"{name}/{p.name}: qnum.{n.attr}")
 
-    def test_a_decimal_added_to_a_generated_app_is_refused_at_pack_time(self):
+    def test_the_generators_own_check_finds_every_decimal(self):
+        # the proof gate allows decimals in apps; the generated apps promise exact answers, so split.py refuses them
+        for code in ("x = 0.5", "x = 2j", "x = a / b", "x /= 2", "x = float(a)", "import statistics",
+                     "from decimal import Decimal", "import math\nx = math.sqrt(2)", "from math import pi"):
+            self.assertTrue(split.gate(code, "quiz.py", frozenset()), code)
+            self.assertEqual(split.proof.violations(code.encode(), "quiz.py"), [], code)
+        self.assertEqual(split.gate("import math\nx = math.isqrt(7) // 2\n", "quiz.py", frozenset()), [])
+
+    def test_a_rule_break_added_to_a_generated_app_is_refused_at_pack_time(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "quiz-creator"
             d.mkdir()
             for f in (APPS / "quiz-creator").iterdir():
                 if f.is_file():
                     (d / f.name).write_text(f.read_text())
-            (d / "quiz.py").write_text((d / "quiz.py").read_text() + "\nHALF = 0.5\n")
+            (d / "quiz.py").write_text((d / "quiz.py").read_text() + "\nHALF = eval('1')\n")
             with self.assertRaises(ProofError):
                 pack(d, Path(tmp) / "x.kapp")
 

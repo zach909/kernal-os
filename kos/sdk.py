@@ -31,6 +31,20 @@ from typing import Iterator, Optional
 from .ui import Frame, div, img, render, text      # GPUI-style elements: div() / text() -> Canvas.paint
 
 
+def _whole(value, where: str = "message") -> None:
+    """Apps may work in decimals; the command protocol carries whole numbers only, and the OS ends a session
+    that sends anything else. Say which value it was, here, while the app can still see it."""
+    if type(value).__name__ == "float":        # by name: OS code may not use the type (kos/coreproof.py)
+        raise TypeError(f"{where} is {value!r}: numbers sent to the OS are whole. Use int() or round() on it, "
+                        "or send it as text")
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _whole(v, f"{where}.{k}")
+    elif isinstance(value, (list, tuple)):
+        for i, v in enumerate(value):
+            _whole(v, f"{where}[{i}]")
+
+
 class Canvas:
     """Collects draw ops for one graphical frame."""
 
@@ -159,6 +173,8 @@ class App:
         self._page_size = (80, 24)      # the drawing area in cells
 
     def send(self, obj: dict) -> None:
+        """Send one message to the OS. TypeError if a number in it is not whole."""
+        _whole(obj, str(obj.get("cmd", "message")))
         self._sock.sendall(json.dumps(obj, separators=(",", ":")).encode() + b"\n")
 
     def _read_event(self) -> Optional[dict]:

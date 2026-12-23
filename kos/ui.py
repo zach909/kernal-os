@@ -21,7 +21,7 @@ Three phases, like GPUI: *measure* (natural size of each element), *layout* (fle
 gives each element a box) and *paint* (the boxes become ``rect``/``text`` ops).
 The OS still only sees ``clear``/``rect``/``line``/``text``: no new wire op, so the
 protocol checks, the frame budget and the trusted overlay are untouched. Whole numbers
-only (the KOS no-decimals rule): sizes are pixels, ``//`` splits free space and the
+only (what the command protocol carries): sizes are pixels, ``//`` splits free space and the
 remainder goes to the last element, so nothing is lost or invented.
 
 Three kinds of leaf make up everything on screen, like GPUI's scene: a *box* (``div``: fill, border,

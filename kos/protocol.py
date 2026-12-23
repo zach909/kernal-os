@@ -367,7 +367,7 @@ def validate_app_message(msg: Any, mode: str) -> dict:
 
 
 def _no_decimal(token: str):
-    """The no-decimals rule on the wire: a number with a point or exponent, or NaN/Infinity,
+    """Whole numbers on the wire (apps may use decimals inside; see sdk._whole): a number with a point or exponent, or NaN/Infinity,
     is refused before any validator sees it (the protocol only ever carries whole numbers)."""
     raise ValueError("decimal number")
 

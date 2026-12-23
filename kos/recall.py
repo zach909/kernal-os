@@ -16,7 +16,7 @@ How it holds to the KOS rules
   DEK opened from the password of the call and wiped after. Wrong key or flipped byte: the one error
   ``the search index cannot be opened``. It holds words, counts, paths and the first lines of each file - that is,
   readable text about your files - so it is never written in clear.
-* **Read by fill level** (rule 9): file content comes through ``kos/cellfile.py`` (``cellread``).
+* **Regular files only** (rule 9): file content comes through ``kos/fileread.py``, which never follows a link.
 * **Bounded:** ``MAX_ROOTS`` folders, ``MAX_DOCS`` files, the first ``MAX_READ`` bytes of each.
 
 What it is not: semantic search. "budget" does not find "spending" unless the word is there. A local model could
@@ -35,7 +35,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Iterable, Optional
 
-from . import cellfile
+from . import fileread
 from .paths import Paths, atomic_write
 
 PURPOSE = "search-index"
@@ -241,8 +241,8 @@ class Index:
         text = ""
         if st.st_size <= MAX_FILE:
             try:
-                raw = cellfile.read_bytes(Path(path), MAX_READ)
-            except Exception:                    # NotAFile, CellReadError, OSError: index the name only
+                raw = fileread.read_bytes(Path(path), MAX_READ)
+            except Exception:                    # NotAFile, ReadFailed, OSError: index the name only
                 raw = b""
             if b"\x00" not in raw:
                 text = raw.decode("utf-8", "replace")

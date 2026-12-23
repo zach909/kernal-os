@@ -4,13 +4,10 @@ to be better.
 Two sources of fixes:
 
 * **Mechanical rewrites** (no AI), for patterns with one right answer or one close answer:
-  ``a / b`` -> ``a // b``; ``x /= y`` -> ``x //= y``; ``2.0`` -> ``2``; ``float(x)`` -> ``int(x)``;
-  ``math.floor(a / b)`` -> ``a // b``; ``math.sqrt(n)`` -> ``math.isqrt(n)``;
-  ``time.time()`` -> ``time.time_ns() // 1_000_000_000`` (and ``monotonic``, ``perf_counter``);
   ``hashlib.md5/sha1`` -> ``hashlib.sha256``; ``tar.extractall(p)`` -> ``tar.extractall(p,
   filter="data")``; ``random.choice/randint/getrandbits`` used for a secret -> ``secrets``.
-  Each says whether it keeps the meaning exactly or changes it (``review``), because ``/`` and
-  ``//`` differ on 7 / 2, and a rewrite that changes meaning silently would be a bug of its own.
+  Each says whether it keeps the meaning exactly or changes it (``review``), because a rewrite that
+  changes meaning silently would be a bug of its own. Decimals are left alone: apps may use them.
 * **The AI** (``--ai``), for everything else (a crash the fuzzer found, a path traversal, SQL built
   from text): the local model is asked for a corrected version of the one function. Its answer is
   only a proposal.
@@ -67,8 +64,6 @@ def _wrap(text: str) -> str:
     return text if re.fullmatch(r"[\w.]+(\(.*\))?", text) else f"({text})"
 
 
-TIME_NS = {"time": "time_ns", "monotonic": "monotonic_ns", "perf_counter": "perf_counter_ns",
-           "process_time": "process_time_ns", "thread_time": "thread_time_ns"}
 SECRET_RANDOM = {"choice": "secrets.choice({0})", "getrandbits": "secrets.randbits({0})",
                  "randbelow": "secrets.randbelow({0})"}
 
@@ -102,26 +97,6 @@ def mechanical(name: str, data: bytes) -> list:
     for node in nodes:
         if isinstance(node, ast.Call):
             dotted = vulnscan._dotted(node.func)
-            if dotted in ("math.floor", "math.trunc", "int") and len(node.args) == 1 and \
-                    isinstance(node.args[0], ast.BinOp) and isinstance(node.args[0].op, ast.Div) and free(node):
-                b = node.args[0]
-                exact = dotted == "math.floor"
-                out.append(_edit(name, node, f"{_wrap(_src(text, b.left))} // {_wrap(_src(text, b.right))}",
-                                 f"{dotted}(a / b) is a // b" + ("" if exact else " (same when a and b "
-                                                                               "have the same sign)"), exact))
-                continue
-            if dotted == "math.sqrt" and len(node.args) == 1 and free(node):
-                out.append(_edit(name, node, f"math.isqrt({_src(text, node.args[0])})",
-                                 "math.isqrt is the whole-number square root (rounded down)", False))
-                continue
-            if dotted.startswith("time.") and dotted[5:] in TIME_NS and not node.args and free(node):
-                out.append(_edit(name, node, f"time.{TIME_NS[dotted[5:]]}() // 1_000_000_000",
-                                 "whole seconds from the nanosecond clock (the fraction is dropped)", False))
-                continue
-            if dotted == "float" and len(node.args) == 1 and free(node):
-                out.append(_edit(name, node, f"int({_src(text, node.args[0])})",
-                                 "a whole number instead of a decimal (the fraction is dropped)", False))
-                continue
             if dotted in ("hashlib.md5", "hashlib.sha1") and free(node):
                 args = ", ".join(_src(text, a) for a in node.args)
                 out.append(_edit(name, node, f"hashlib.sha256({args})",
@@ -148,18 +123,6 @@ def mechanical(name: str, data: bytes) -> list:
                     continue
                 out.append(_edit(name, node, new, "the secrets module cannot be predicted", True, ("secrets",)))
                 continue
-        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and free(node):
-            out.append(_edit(name, node, f"{_wrap(_src(text, node.left))} // {_wrap(_src(text, node.right))}",
-                             "'//' keeps whole numbers ('/' makes a decimal; 7 / 2 is 3.5, 7 // 2 is 3)", False))
-        elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Div) and free(node):
-            out.append(_edit(name, node, f"{_src(text, node.target)} //= {_src(text, node.value)}",
-                             "'//=' keeps whole numbers", False))
-        elif isinstance(node, ast.Constant) and type(node.value).__name__ == "float" and free(node):
-            if node.value.is_integer():       # False for nan and infinity too
-                out.append(_edit(name, node, str(int(node.value)), "the same whole number, written "
-                                 "without a point", True))
-            else:
-                taken.pop()
     return out
 
 
@@ -279,7 +242,7 @@ def _improves(before: dict, after: dict, name: str) -> str:
 # ---------- the AI ----------
 
 AI_FIX = ("Fix this Python function. Problem: {problem}. Keep its name, its parameters and what it does "
-          "for good inputs. Whole numbers only: no '/', no float, no decimals. Do not call eval, exec, "
+          "for good inputs. Do not call eval, exec, "
           "os.system, subprocess, getattr with a built name, or anything outside the standard library. "
           "Answer with only the corrected function in one ```python block.")
 

@@ -122,7 +122,7 @@ class TestChecker(unittest.TestCase):
         self.assertEqual(grew, {}, "inexact decimals added (file: was, now) - use Fraction or frac(), see kos/exact.py")
 
     def test_the_new_security_code_is_clean(self):
-        for f in ("kos/exact.py", "kos/crypt.py", "kos/proofs.py", "kos/rulecheck.py", "kos/cellread.py"):
+        for f in ("kos/exact.py", "kos/crypt.py", "kos/proofs.py", "kos/rulecheck.py", "kos/fileread.py"):
             self.assertEqual(rulecheck.scan_file(ROOT / f), [], f)
 
 
