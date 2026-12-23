@@ -54,8 +54,11 @@ def authorize_app_action(name: str, app: KApp, mode: str, authority: Authority,
         raise KAppError(f"{name} has no {mode} mode (it has: {', '.join(m.modes)})")
     allow_net = False
     if "network" in m.permissions:
-        if prompter.confirm(f"{name} asks for network access. Allow?"):
-            authority.authorize("app.network", name).close()
+        # In an admin session this answer is the only question, so it is asked the careful way (Session prompter).
+        elevated = getattr(authority, "elevation", None) is not None and authority.elevation.status() is not None
+        ask = getattr(prompter, "approve", prompter.confirm) if elevated else prompter.confirm
+        if ask(f"{name} asks for network access. Allow?"):
+            authority.authorize("app.network", name, **({"confirmed": True} if elevated else {})).close()
             allow_net = True
     return SandboxPolicy(allow_network=allow_net,
                          weak=os.environ.get("KOS_DEV_WEAK_SANDBOX") == "1")

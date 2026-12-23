@@ -44,6 +44,7 @@ from .secret import SecretBytes
 # Every action the system knows about. Anything not listed here is refused.
 ACTIONS: dict[str, str] = {
     "session.login": "log in",
+    "admin.session": "start an admin session (no password for everyday work until it ends)",
     "auth.change": "change password",
     "app.install": "install app",
     "app.pack": "pack an app folder into a .kapp",
@@ -396,6 +397,9 @@ AUDIT_KEY_LABEL = "audit-chain"
 _TAIL_CHUNK = 64 << 10
 _LOCK_WAIT = 5.0
 _FACTS = ("t", "action", "target", "outcome")
+# Outcomes written while the key was in hand: each must carry its anchor. "granted-session" ran inside an admin
+# session (kos/elevate.py) with no question; "granted-yes" after a yes in the OS's own prompt.
+ANCHORED = ("granted", "granted-admin", "granted-once", "granted-once-admin", "granted-session", "granted-yes")
 
 
 def _link(prev: str, entry: dict) -> str:
@@ -596,7 +600,7 @@ class AuditLog:
             prev = h
             rep.chained += 1
             m = e.get("m")
-            if e["outcome"] in ("granted", "granted-admin", "granted-once", "granted-once-admin") and m is None:
+            if e["outcome"] in ANCHORED and m is None:
                 return fail(n, "a grant is missing its password anchor (removed or rewritten)")
             if m is not None:
                 rep.anchored += 1
@@ -659,8 +663,15 @@ class Grant:
 class Authority:
     MAX_ATTEMPTS = 3
 
-    def __init__(self, paths: Paths, prompter, throttle: Optional[Throttle] = None):
+    def __init__(self, paths: Paths, prompter, throttle: Optional[Throttle] = None, elevation=None):
         self.paths = paths
+        # The terminal's admin session (kos/elevate.py), only where the caller says so: an Authority made
+        # without it always asks for the password. ``asking_app`` is set by a session that serves an app, and
+        # then nothing is ever granted without at least a yes from the owner.
+        self.elevation = elevation
+        self.asking_app = ""
+        self._allowed: set[tuple] = set()
+        self._refusals: dict[tuple, int] = {}
         self.store = PasswordStore(paths)
         self.prompter = prompter
         self.audit = AuditLog(paths)
@@ -706,6 +717,36 @@ class Authority:
                           key=subkey(master, AUDIT_KEY_LABEL))
         return Grant(action, target, master, via_admin=self._once_admin)
 
+    def _elevated(self, action: str, target: str, asked: str, confirmed: bool) -> Optional[Grant]:
+        """A grant from the terminal's admin session, or None: then the password is asked as always."""
+        if self.elevation is None:
+            return None
+        from . import elevate
+        app = self.asking_app
+        kind = elevate.decide(action, bool(app))
+        if kind == elevate.NEEDS_PASSWORD:
+            return None
+        status = self.elevation.status()
+        if status is None:
+            return None
+        yes = confirmed
+        if kind == elevate.ASKED and not yes:
+            who, what = (status["id"], app), (status["id"], app, action, target)
+            yes = what in self._allowed
+            if not yes:
+                if app and self._refusals.get(who, 0) >= elevate.MAX_REFUSALS:
+                    self.audit.record(action, target, "refused")
+                    raise AuthorizationDenied(f"refused: you said no to {app} {elevate.MAX_REFUSALS} times")
+                approve = getattr(self.prompter, "approve", self.prompter.confirm)
+                if not approve(f"Allow {app} to {asked}?" if app else f"Allow: {asked}?"):
+                    self._refusals[who] = self._refusals.get(who, 0) + 1
+                    self.audit.record(action, target, "cancelled")
+                    raise AuthorizationDenied("cancelled")
+                yes = True
+                if app and action in elevate.LOOK:
+                    self._allowed.add(what)
+        return self.elevation.grant(action, target, app, yes)
+
     @property
     def throttle(self) -> Throttle:
         if self._throttle is None:
@@ -718,9 +759,11 @@ class Authority:
     OWNER_ONLY = frozenset({"admin.remove", "auth.change", "snapshot.restore",
                             "chip.allow.invite", "chip.allow.remove"})
 
-    def authorize(self, action: str, target: str = "", *, shown: str = "") -> Grant:
+    def authorize(self, action: str, target: str = "", *, shown: str = "",
+                  confirmed: bool = False) -> Grant:
         """``shown`` is extra text for the prompt ONLY (for example which credential): it is never written to
-        the audit log and never put in an error."""
+        the audit log and never put in an error. ``confirmed``: the OS itself has just asked the owner exactly
+        this in its own prompt and got a yes, so an admin session need not ask it a second time."""
         if action not in ACTIONS:
             raise AuthorizationDenied(f"unknown action {action!r}")
         if not self.store.exists():
@@ -730,6 +773,9 @@ class Authority:
             return reused
         label = ACTIONS[action] + (f" '{target}'" if target else "")
         asked = label + (f" - {shown}" if shown else "")
+        elevated = self._elevated(action, target, asked, confirmed)
+        if elevated is not None:
+            return elevated
         for _ in range(self.MAX_ATTEMPTS):
             self.throttle.wait(self.prompter.info)
             password = self.prompter.password(f"Password to {asked}: ")

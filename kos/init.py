@@ -32,12 +32,13 @@ import time
 
 from pathlib import Path
 
-from . import firmware
+from . import elevate, firmware
 from .admin import AdminKeyboard, requirements
 from .auth import AuditLog, AuthError, Authority, AuthorizationDenied, PasswordStore
 from .paths import Paths
 from .prompt import TTYPrompter
 from .requires import Ledger, Unsatisfied
+from .secret import SecretBytes
 
 _libc = ctypes.CDLL(None, use_errno=True)
 MS_NOSUID, MS_NODEV, MS_NOEXEC = 2, 4, 8
@@ -120,7 +121,7 @@ def shell_argv() -> list[str]:
     return argv
 
 
-def start_shell(console: str, as_root: bool = False) -> int:
+def start_shell(console: str, as_root: bool = False, started=None) -> int:
     """`as_root` is the literal, deliberate reversal of "no root login
     exists": it's only ever True when the login a moment ago verified
     against the *admin* password specifically (see `login_loop` and
@@ -148,6 +149,8 @@ def start_shell(console: str, as_root: bool = False) -> int:
 
     proc = subprocess.Popen(shell_argv(), env=env, cwd=env["HOME"] if os.path.isdir(env["HOME"])
                             else "/", preexec_fn=child_setup, close_fds=True)
+    if started is not None:
+        started(proc.pid)       # it called setsid, so its pid is the id of the terminal session
     # PID 1 must reap every orphan, not just the shell.
     while True:
         try:
@@ -211,6 +214,21 @@ def kernel_gate(paths: Paths, prompter, k=None) -> bool:
         time.sleep(3600)
 
 
+def _admin_session(paths: Paths, prompter, key):
+    """Logging in with the admin password is itself an admin session (kos/elevate.py): the password was typed a
+    moment ago, so the shell's everyday commands do not ask for it again. Nothing for the owner's login."""
+    if key is None:
+        return {}
+
+    def started(sid: int) -> None:
+        with key:
+            try:
+                elevate.start(paths, bytes(key.raw), sid, elevate.MAX_MINUTES, via_admin=True)
+            except (AuthError, OSError) as e:       # the shell still works, it only asks every time
+                prompter.info(f"admin session not started: {e}")
+    return {"started": started}
+
+
 def login_loop(paths: Paths, console: str) -> None:
     prompter = TTYPrompter(console)
     store = PasswordStore(paths)
@@ -222,6 +240,7 @@ def login_loop(paths: Paths, console: str) -> None:
     keyboard = AdminKeyboard(paths)
     while True:
         keyboard.shutdown()  # nothing elevated survives a lock (or a crash and restart)
+        elevate.end(paths)
         prompter.info(BANNER)
         try:
             # The one password typed here asks to unlock. Unlocking *requires*
@@ -230,6 +249,7 @@ def login_loop(paths: Paths, console: str) -> None:
             # this same password - no second prompt - or the computer stays locked.
             with authority.authorize("session.login") as grant:
                 as_root = grant.via_admin
+                admin_key = SecretBytes(grant.raw_master()) if as_root else None
                 brought_up = requirements(
                     keyboard, grant, firmware=lambda: firmware.probe().reason()).ensure("session.unlock")
             if "admin.keyboard" in brought_up:
@@ -252,12 +272,15 @@ def login_loop(paths: Paths, console: str) -> None:
             prompter.info(f"{len(owed)} earlier write(s) still owe a scan/optimize: type 'settle'.")
         if as_root:
             prompter.info("Unlocked as ADMIN - root shell. Every line you type is a command "
-                          "('help' lists them). 'exit' locks.\n")
+                          "('help' lists them). Everyday commands do not ask for the password "
+                          "again. 'exit' locks.\n")
         else:
             prompter.info("Unlocked. Every line you type is a command - say what you want "
-                          "('help' lists them). 'exit' locks.\n")
-        start_shell(console, as_root=as_root)
+                          "('help' lists them). 'admin on': one password, then none for a while. "
+                          "'exit' locks.\n")
+        start_shell(console, as_root=as_root, **_admin_session(paths, prompter, admin_key))
         keyboard.shutdown()
+        elevate.end(paths)
         prompter.info("\nSession ended - locked.")
 
 

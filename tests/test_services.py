@@ -520,7 +520,7 @@ class TestARealAppAsksTheOS(Base):
         from kos.cli import _services_for           # the same function `kos run` uses
         return _services_for(self.paths, "askapp", permissions)
 
-    def run_app(self, permissions):
+    def run_app(self, permissions, elevation=None, answer=None, wait=0):
         d = self.root / "askapp"
         d.mkdir(exist_ok=True)
         (d / "manifest.json").write_text(json.dumps({"name": "askapp", "version": "1", "runtime": "python",
@@ -540,7 +540,8 @@ class TestARealAppAsksTheOS(Base):
         self.devices = ScriptedDevices()
         out = tempfile.TemporaryFile()
         self.addCleanup(out.close)
-        auth = Authority(self.paths, None, Throttle(self.paths, base=0))
+        auth = Authority(self.paths, None, Throttle(self.paths, base=0), elevation=elevation)
+        self.titles = []
         logs = []
 
         class Log:
@@ -555,7 +556,9 @@ class TestARealAppAsksTheOS(Base):
             while time.monotonic() < end:
                 m = session.surface.modal
                 if m is not None and "authorization log" in m.title:
-                    self.devices.push(*keys(PW), ENTER)
+                    self.titles.append(m.title)
+                    time.sleep(wait)
+                    self.devices.push(*(answer or (*keys(PW), ENTER)))
                     return
                 time.sleep(0.02)
         t = threading.Thread(target=watch, daemon=True)
@@ -572,6 +575,16 @@ class TestARealAppAsksTheOS(Base):
         # it asked for a group it does not have: refused, and no password prompt was ever raised for it
         self.assertIn("DENIED ok=False", log)
         self.assertIn("service:firewall", log)
+
+    def test_in_an_admin_session_the_same_app_gets_a_yes_or_no_question(self):
+        from kos import elevate
+        for key, want in (("y", "RESULT ok=True"), ("n", "RESULT ok=False")):
+            with self.authority(PW).authorize("admin.session") as g:
+                elevate.start(self.paths, g.raw_master(), os.getsid(0), 5)
+            self.addCleanup(elevate.end, self.paths)
+            code, log = self.run_app(["service:audit"], elevate.Session(self.paths), keys(key), wait=1.2)
+            self.assertIn(want, log)
+            self.assertEqual(self.titles, ["Allow askapp to view the authorization log?"])
 
     def test_the_app_without_the_permission_is_refused_everything(self):
         code, log = self.run_app([])

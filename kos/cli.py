@@ -50,6 +50,7 @@
     kos hardware scan               map every device and connection into the permission store (password)
     kos hardware [show|links] [TEXT]  list the saved devices or connections (password)
     kos audit                       show the authorization log
+    kos admin on [--minutes N] | off    one password, then everyday commands here need none until it ends
     kos admin [status|boot|lock]    the elevated administrator keyboard (boots at login)
     kos write PATH --text T         write a file: admin keyboard + security scan + disk optimize
     kos backup add PATH...          back up files/folders: scanned, stored once per content (password)
@@ -83,7 +84,7 @@ import socket
 import sys
 from pathlib import Path
 
-from . import loader
+from . import elevate, loader
 from .admin import AdminError, WriteBlocked
 from .ai import AIError
 from .backup import BackupError, VaultTamperedError
@@ -115,7 +116,7 @@ from .vfs import VFSError
 
 def _authority(paths: Paths) -> tuple[Authority, TTYPrompter]:
     prompter = TTYPrompter()
-    return Authority(paths, prompter), prompter
+    return Authority(paths, prompter, elevation=elevate.Session(paths)), prompter
 
 
 def _authorize_or_redeem(paths: Paths, args, action: str, target: str):
@@ -1455,10 +1456,17 @@ def cmd_admin(args, paths: Paths) -> int:
     kb = AdminKeyboard(paths)
     action = args.admin_cmd or "status"
     if action == "status":
+        print(elevate.describe(paths))
         print(kb.status())
         return 0
+    if action == "off":
+        print("admin session ended" if elevate.end(paths, os.getsid(0)) else "no admin session in this terminal")
+        return 0
+    if action == "on":
+        return _admin_on(paths, args.minutes)
     if action == "lock":
         kb.shutdown()
+        elevate.end(paths)
         print("administrator keyboard locked")
         return 0
     authority, prompter = _authority(paths)
@@ -1468,6 +1476,19 @@ def cmd_admin(args, paths: Paths) -> int:
     print(kb.status())
     if lease.weak:
         eprint("WARNING: KOS_DEV_ADMIN_WEAK=1 - not on the KOS kernel; keyboard is not exclusive.")
+    return 0
+
+
+def _admin_on(paths: Paths, minutes: int) -> int:
+    if not 1 <= minutes <= elevate.MAX_MINUTES:
+        raise KAppError(f"--minutes must be 1 to {elevate.MAX_MINUTES}")
+    authority, prompter = _authority(paths)
+    with authority.authorize("admin.session", f"{minutes} minutes") as grant:
+        elevate.start(paths, grant.raw_master(), os.getsid(0), minutes, via_admin=grant.via_admin)
+    prompter.close()
+    print(elevate.describe(paths))
+    print("Still asked for the password: changing passwords or keys, showing stored credentials, "
+          "and what cannot be undone.")
     return 0
 
 
@@ -1507,7 +1528,7 @@ def cmd_write(args, paths: Paths) -> int:
     devices = open_admin_devices(lease)  # exclusive keyboards, or None on a WEAK lease
     try:
         prompter = AdminPrompter(devices) if devices is not None else TTYPrompter()
-        authority = Authority(paths, prompter)
+        authority = Authority(paths, prompter, elevation=elevate.Session(paths))
         with authority.once():           # one password for the write, its scan and its optimize
             report = write_file(paths, authority, kb, args.path, data)
     finally:
@@ -1556,7 +1577,7 @@ def cmd_backup(args, paths: Paths) -> int:
         try:
             # One password for the whole restore, typed on the administrator keyboard: it opens
             # the vault and does the guarded write (kos/auth.py Authority.once).
-            writer = (Authority(paths, AdminPrompter(devices)) if devices is not None
+            writer = (Authority(paths, AdminPrompter(devices), elevation=elevate.Session(paths)) if devices is not None
                       else authority)
             with writer.once():
                 item, report = backup.restore(paths, writer, writer, kb, args.id, args.dest)
@@ -1919,8 +1940,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-n", type=int, default=30)
     s.add_argument("--verify", action="store_true",
                    help="check the log for tampering (needs your password to check the anchors)")
-    s = sub.add_parser("admin", help="the elevated administrator keyboard")
-    s.add_argument("admin_cmd", nargs="?", choices=["status", "boot", "lock"])
+    s = sub.add_parser("admin", help="admin session (one password, then none for a while): on | off; and the administrator keyboard")
+    s.add_argument("admin_cmd", nargs="?", choices=["status", "on", "off", "boot", "lock"],
+                   help="on: type the password once, then everyday commands in this terminal need none until it ends "
+                        "| off: end that | boot | lock: the administrator keyboard (lock ends every admin session too)")
+    s.add_argument("--minutes", type=int, default=elevate.DEFAULT_MINUTES,
+                   help=f"on: how long at most (1-{elevate.MAX_MINUTES}, default {elevate.DEFAULT_MINUTES})")
     sub.add_parser("owed", help="what earlier writes still owe (a scan, an optimize)")
     sub.add_parser("settle", help="do what is owed: security scan + disk optimize")
     s = sub.add_parser("write", help="write a file (admin keyboard, security scan, disk optimize)")

@@ -4,7 +4,7 @@ TIERS = {'look': 'reads and shows; changes nothing', 'change': 'changes somethin
 
 COMMANDS = (
     ('activity', 'one feed: open apps + recent password decisions', 'kos activity [-h] [-n N]', 'look', 'activity'),
-    ('admin', 'the elevated administrator keyboard', 'kos admin [-h] [{status,boot,lock}]', 'admin', ''),
+    ('admin', 'admin session (one password, then none for a while): on | off; and the administrator keyboard', 'kos admin [-h] [--minutes MINUTES] [{status,on,off,boot,lock}]', 'admin', ''),
     ('adminslot', 'a second, higher-privileged password (root at login)', 'kos adminslot [-h] {setup,remove,status} ...', 'admin', ''),
     ('ai', 'set up the AI connection: set, show, clear (password)', 'kos ai [-h] [--url URL] [--provider {openai,anthropic}] [--model MODEL] {set,show,clear}', 'change', ''),
     ('aiaudit', 'what the AI assistant did, why, what allowed it; undo an action or a run', 'kos aiaudit [-h]', 'change', 'ai-audit'),
@@ -17,7 +17,7 @@ COMMANDS = (
     ('boot', 'boot the desktop: the taskbar + App Library, made of apps', 'kos boot [-h] [--token TOKEN] [--graphical] [--chars] {desktop}', 'change', ''),
     ('cat', 'view a file, including one inside a zip', 'kos cat [-h] path', 'look', 'files'),
     ('cell', 'manage parallel kernel cells', 'kos cell [-h] {start,list,stop} ...', 'change', 'cells'),
-    ('chip', 'security chip (TPM) as a second factor next to the password: status | enroll | remove | recover', 'kos chip [-h] [--pcr PCR] [--drop-chip] [{status,enroll,remove,recover}]', 'lasting', ''),
+    ('chip', 'security chip (TPM) as a second factor next to the password: status | enroll | remove | recover | allow', 'kos chip [-h] [--pcr PCR] [--drop-chip] [--name NAME] [--hours HOURS] [--recovery] [{status,enroll,remove,recover,allow}] [{list,invite,add,remove}] [allow_name]', 'lasting', ''),
     ('close', "stop an app opened with 'kos open'", 'kos close [-h] [--token TOKEN] id', 'change', ''),
     ('convert', 'convert a Debian .deb package into a .kapp (static programs only)', 'kos convert [-h] -o OUTPUT [--exe EXE] file', 'change', 'deb-converter'),
     ('debian', 'upgrade this Debian machine to KOS in place: check | upgrade | confirm | finish | undo | status', 'kos debian [-h] [--kernel KERNEL] [--sb-key SB_KEY] [--sb-cert SB_CERT] [--dry-run] {check,upgrade,confirm,finish,undo,status}', 'lasting', ''),
