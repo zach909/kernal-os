@@ -11,7 +11,8 @@ own manifest and asks only for what it needs; the group has no permissions.
 | `sync.run` | `run/` | `service:sync` (sync one folder with a linked device that is waiting) |
 | `sync.serve` | `serve/` | `service:sync` (wait for one linked device and let it sync) |
 
-Run `sync.serve` on one device, then `sync.run` on the other. A connection is **blocked by default**: each side
+Run `sync.serve` on one device, then `sync.run` on the other. `sync.serve` also lets a linked computer that is not
+KOS open a shared folder as a **drive** (`clients/kosdrive`). A connection is **blocked by default**: each side
 needs a firewall rule for the app `sync` (tcp, connect or listen, that one address and port), and the OS says so
 and logs it when there is none.
 
