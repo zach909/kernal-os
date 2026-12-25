@@ -39,7 +39,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from .paths import Paths, atomic_write, hand_over
 from . import corecheck
 from .paths import Paths, atomic_write, hand_over
 from .secret import SecretBytes
@@ -62,6 +61,7 @@ ACTIONS: dict[str, str] = {
     "device.keyboard": "boot keyboard",
     "device.desktop": "boot desktop",
     "app.open": "open app",
+    "app.storage": "open an app's level-sealed shared folders when you attach to it",
     "app.close": "close app",
     "app.permit": "give app permission to run",
     "app.revoke": "revoke app's permission to run",
@@ -119,6 +119,8 @@ ACTIONS: dict[str, str] = {
     "app.list": "list installed apps and their permissions",
     "space.list": "list who may use which shared folder",
     "ai.ask": "send text to the AI",
+    # the quick assistant (kos/quickai.py): what you type goes to the model KOS runs on this computer, no further
+    "ai.command": "let the assistant on this computer turn what you type into commands",
     "proof.write": "write proof claims into an app folder",
     "proof.fix": "write verified fixes into an app folder",
     "proof.report": "send zero-day reports to GitHub",
@@ -165,7 +167,6 @@ ACTIONS: dict[str, str] = {
     "shortcuts.profile": "choose which keyboard shortcuts the desktop answers",
     "shortcuts.read": "see your keyboard shortcuts and scripts",
     "keyboard.change": "change your keyboard layout, key repeat and Caps Lock",
-    "shortcuts.read": "see your keyboard shortcuts",
     "shortcuts.change": "change a keyboard shortcut",
     "agent.run": "run a local AI agent",
     "agent.tool": "let a local AI agent use a tool",
@@ -745,7 +746,6 @@ class Authority:
         from . import elevate
         app = self.asking_app
         kind = self.elevation.decide(action, bool(app))
-        kind = elevate.decide(action, bool(app))
         if kind == elevate.NEEDS_PASSWORD:
             return None
         status = self.elevation.status()

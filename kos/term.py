@@ -1,5 +1,8 @@
 """Raw terminal I/O and a parser that turns terminal bytes into input events.
 
+Where ``kos-core`` is built, it does the parsing (kos/coreinput.py, store/core/native/input.s) and ``KeyParser``
+here is the fallback. The two must give the same events: a change to one is a change to both.
+
 Events are plain dicts, the same shape the evdev backend produces:
     {"type": "key", "key": "a" | "enter" | "up" | "ctrl-x" | ...}
     {"type": "pointer", "x": col, "y": row}             (0-based cells)
@@ -40,7 +43,8 @@ class KeyParser:
                 rest = b[i:]
                 m = _MOUSE_RE.match(rest)
                 if m:
-                    events.append(_mouse_event(m))
+                    if max(map(len, m.groups())) <= 9:         # no screen is that wide: not from a mouse
+                        events.append(_mouse_event(m))
                     i += m.end()
                     continue
                 m = _CSI_RE.match(rest)
@@ -86,6 +90,9 @@ class KeyParser:
                     events.append({"type": "key", "key": s})
         self._buf = b[i:]
         return events
+
+    def close(self) -> None:
+        pass
 
 
 def _mouse_event(m: re.Match) -> dict:

@@ -6,9 +6,11 @@ answer with no internet and with nothing leaving the computer.
 
     kos model status                      what is downloaded, checked and running (no password)
     kos model list                        the models KOS knows, and which one fits this computer (no password)
-    kos model fetch [--size auto|...]     download one (password); a progress bar, resumes after a break
+    kos model fetch [--size auto|...]     download one (password); a progress bar, resumes after a break.
+                                          auto is the fastest one, best the most accurate this computer can hold
     kos model fetch --file PATH.gguf      take one from a USB stick or another folder instead (password)
     kos model start [--port 8088]         run it on 127.0.0.1 and point the assistant at it (password)
+    kos model tune                        find the setting this computer answers fastest with, and keep it (password)
     kos model stop                        stop it (password)
     kos model remove                      delete the file (password)
 
@@ -65,6 +67,8 @@ from .paths import Paths, atomic_write
 DEFAULT_PORT = 8088
 ALIAS = "kos-local"                 # the name the assistant asks the server for
 CTX = 16384                         # tokens of context: the agent runner's budget (60,000 characters) fits
+CACHE_MIB = 512                     # memory for prompts already read, so they are not read again
+TUNE_WORDS, TUNE_TOKENS, TUNE_RUNS = 60, 24, 3
 CHUNK = 1 << 20
 TIMEOUT = 30                        # seconds without a byte before a download gives up (it can be resumed)
 START_WAIT = 180                    # seconds to wait for the server to load the model
@@ -100,7 +104,11 @@ class Model:
 
 # Qwen3.5 (Apache-2.0), quantised by Unsloth. Sizes and SHA-256 are the "lfs" entries of each repository's file
 # listing (https://huggingface.co/api/models/REPO/tree/main), read on 2026-12-11. Change them together or not at all.
+# "fast" was read from its file pointer in the same listing (a copy dated 2026-11-11).
 CATALOG: tuple[Model, ...] = (
+    Model("fast", "Qwen3.5 0.8B (Q4_0)", "unsloth/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_0.gguf", 507_154_688,
+          "444406ddd926550c724ec18d5120a9d40ded44908a063b0e66e9a7e5464c652c", 0,
+          "the default: the quickest answers on any computer, and the most mistakes"),
     Model("tiny", "Qwen3.5 0.8B (Q8_0)", "unsloth/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q8_0.gguf", 811_843_840,
           "0ad885ffd4bb022fc4f0d33a3308fa108ef8613159d3b3a67e23abca056b7a6c", 0,
           "for computers with under 4 GB of memory; short answers, weak at using tools"),
@@ -109,7 +117,7 @@ CATALOG: tuple[Model, ...] = (
           "4 to 8 GB of memory; can use the agent's tools for simple tasks"),
     Model("standard", "Qwen3.5 4B (Q4_K_M)", "unsloth/Qwen3.5-4B-GGUF", "Qwen3.5-4B-Q4_K_M.gguf", 2_740_937_888,
           "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", 8192,
-          "8 to 16 GB of memory; the default: good at following the agent's tool format"),
+          "8 to 16 GB of memory; good at following the agent's tool format"),
     Model("large", "Qwen3.5 9B (Q4_K_M)", "unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B-Q4_K_M.gguf", 5_680_522_464,
           "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8", 16384,
           "16 GB of memory or more; the best answers and tool use, slower without a graphics card"),
@@ -137,6 +145,16 @@ def total_ram_mib(meminfo: str = "/proc/meminfo") -> int:
     except OSError:
         pass
     return 0
+
+
+def quickest() -> Model:
+    """What ``auto`` means: speed before accuracy (zach, 2026-12-23)."""
+    return CATALOG[0]
+
+
+def choose(size: str) -> Model:
+    """A size name, ``auto`` (the quickest) or ``best`` (the most accurate that fits this computer's memory)."""
+    return quickest() if size == "auto" else pick(total_ram_mib()) if size == "best" else by_size(size)
 
 
 def pick(ram_mib: int) -> Model:
@@ -439,14 +457,103 @@ def endpoint_url(port: int) -> str:
     return f"http://127.0.0.1:{port}/v1/chat/completions"
 
 
-def server_command(server: str, model_file: Path, port: int) -> list[str]:
+def server_command(server: str, model_file: Path, port: int, threads: int = 0) -> list[str]:
     """llama.cpp's server, bound to loopback only. ``--reasoning-budget 0`` turns Qwen's thinking mode off so a
-    reply is the answer (the agent runner also strips a stray <think> block)."""
-    return [server, "-m", str(model_file), "--host", "127.0.0.1", "--port", str(port), "-c", str(CTX),
-            "--jinja", "--reasoning-budget", "0", "--alias", ALIAS]
+    reply is the answer (the agent runner also strips a stray <think> block). ``-np 1``: one conversation at a time
+    gets the whole computer. ``--cache-ram``: prompts already read are kept, so the agent and the quick assistant
+    do not make each other start over. ``threads``: what ``tune`` found; 0 leaves it to llama.cpp."""
+    return [server, "-m", str(model_file), "--host", "127.0.0.1", "--port", str(port), "-c", str(CTX), "-np", "1",
+            "--cache-ram", str(CACHE_MIB), "--jinja", "--reasoning-budget", "0", "--alias", ALIAS,
+            *(["-t", str(threads), "-tb", str(threads)] if threads else [])]
 
 
-def _running(paths: Paths) -> Optional[dict]:
+# ---- the fastest setting ---------------------------------------------------------------------------
+
+def _tuned_file(paths: Paths) -> Path:
+    return models_dir(paths).joinpath("tuned.json")
+
+
+def cores() -> tuple[int, int]:
+    """(processors this program may use, how many of them are not a second thread of the same core)."""
+    mine = os.sched_getaffinity(0)
+    whole = set()
+    for cpu in mine:
+        try:
+            with open(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list", encoding="ascii") as f:
+                whole.add(f.read().strip())
+        except OSError:
+            whole.add(str(cpu))
+    return len(mine), len(whole)
+
+
+def candidates(logical: int, physical: int) -> list[int]:
+    """Thread counts worth trying. More is not always faster: memory is often the limit, and slow cores hold up
+    fast ones."""
+    half, most = physical // 2, physical - physical // 4
+    return sorted({n for n in (half, most, physical, logical) if n >= 1})
+
+
+def tuned_threads(paths: Paths, m: Model) -> int:
+    """What ``tune`` found for this model on this computer, or 0."""
+    try:
+        d = json.loads(_tuned_file(paths).read_bytes())
+        if d["sha256"] == m.sha256 and d["cpus"] == cores()[0] and type(d["threads"]) is int \
+                and 1 <= d["threads"] <= d["cpus"]:
+            return d["threads"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return 0
+
+
+def _time_answer(port: int) -> int:
+    """Milliseconds for a fixed job: read a page nobody asked before, then write ``TUNE_TOKENS`` tokens."""
+    words = " ".join(f"{os.urandom(2).hex()} step" for _ in range(TUNE_WORDS))
+    body = json.dumps({"prompt": words, "n_predict": TUNE_TOKENS, "ignore_eos": True, "cache_prompt": False}).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/completion", data=body,
+                                 headers={"Content-Type": "application/json"})
+    began = time.monotonic_ns()
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=START_WAIT) as r:
+            json.loads(r.read(1 << 20))
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise ModelError(f"the model server did not finish the speed test ({e})") from None
+    return (time.monotonic_ns() - began) // 1_000_000
+
+
+def tune(paths: Paths, authority, port: int = DEFAULT_PORT, *, server: Optional[str] = None,
+         say: Callable[[str], None] = print, measure: Callable[[int], int] = _time_answer) -> int:
+    """Try each thread count on the real model and keep the fastest for every later ``start``."""
+    m, server = _ready(paths, server, port)
+    if running(paths) is not None:
+        raise ModelError("the model is running: stop it first (kos model stop), so nothing else slows the test down")
+    logical, physical = cores()
+    best, best_ms = 0, 0
+    with authority.authorize("model.start", f"{m.label} on 127.0.0.1:{port}, to find its fastest setting"):
+        for n in candidates(logical, physical):
+            proc = _launch(paths, server, m, port, n, START_WAIT)
+            try:
+                measure(port)                                    # the first run also pays for loading: not counted
+                ms = min(measure(port) for _ in range(TUNE_RUNS))
+            finally:
+                _halt(paths, proc)
+            say(f"  {n} threads: {ms} ms")
+            if not best or ms < best_ms:
+                best, best_ms = n, ms
+        atomic_write(_tuned_file(paths), json.dumps({"sha256": m.sha256, "cpus": logical, "threads": best}).encode(), 0o644)
+    return best
+
+
+def _halt(paths: Paths, proc: subprocess.Popen) -> None:
+    proc.terminate()
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    _pid_file(paths).unlink(missing_ok=True)
+
+
+def running(paths: Paths) -> Optional[dict]:
     """The server KOS started, if it is still that process. A reused pid is not believed."""
     try:
         d = json.loads(_pid_file(paths).read_bytes())
@@ -471,10 +578,8 @@ def _healthy(port: int) -> bool:
         return False
 
 
-def start(paths: Paths, authority, port: int = DEFAULT_PORT, *, server: Optional[str] = None,
-          wait: int = START_WAIT, say: Callable[[str], None] = print) -> str:
-    """Run the active model on 127.0.0.1:``port`` and make it the ``kos ai`` endpoint. Returns the endpoint."""
-    from . import ai
+def _ready(paths: Paths, server: Optional[str], port: int) -> tuple[Model, str]:
+    """The active model and the server program, or why there is none."""
     if type(port) is not int or not 1024 <= port <= 65535:
         raise ModelError("the port must be 1024 to 65535")
     m = active(paths)
@@ -484,27 +589,46 @@ def start(paths: Paths, authority, port: int = DEFAULT_PORT, *, server: Optional
     if not server:
         raise ModelError("llama-server (from llama.cpp) is not installed. Install your distribution's llama.cpp "
                          "package, or put the binary at /opt/kos/llama/llama-server, then run: kos model start")
+    return m, server
+
+
+def _launch(paths: Paths, server: str, m: Model, port: int, threads: int, wait: int) -> subprocess.Popen:
+    """Start the server and return once it answers."""
+    log = open(models_dir(paths).joinpath("server.log"), "ab")
+    try:
+        proc = subprocess.Popen(server_command(server, models_dir(paths).joinpath(m.file), port, threads),
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                start_new_session=True, close_fds=True)
+    finally:
+        log.close()
+    atomic_write(_pid_file(paths), json.dumps({"pid": proc.pid, "port": port, "exe": server}).encode(), 0o600)
+    deadline = time.monotonic_ns() + wait * 1_000_000_000
+    while not _healthy(port):
+        if proc.poll() is not None:
+            _pid_file(paths).unlink(missing_ok=True)
+            raise ModelError(f"the model server stopped while loading (see {models_dir(paths).joinpath('server.log')})")
+        if time.monotonic_ns() > deadline:
+            raise ModelError(f"the model server did not answer within {wait} seconds "
+                             f"(see {models_dir(paths).joinpath('server.log')}); it is still loading or stuck")
+        time.sleep(1)
+    return proc
+
+
+def start(paths: Paths, authority, port: int = DEFAULT_PORT, *, server: Optional[str] = None,
+          wait: int = START_WAIT, say: Callable[[str], None] = print) -> str:
+    """Run the active model on 127.0.0.1:``port`` and make it the ``kos ai`` endpoint. Returns the endpoint."""
+    from . import ai, quickai
+    m, server = _ready(paths, server, port)
     url = endpoint_url(port)
     with authority.authorize("model.start", f"{m.label} on 127.0.0.1:{port}") as grant:
-        run = _running(paths)
+        run = running(paths)
         if run is None:
-            log = open(models_dir(paths).joinpath("server.log"), "ab")
-            try:
-                proc = subprocess.Popen(server_command(server, models_dir(paths).joinpath(m.file), port), stdin=subprocess.DEVNULL,
-                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
-            finally:
-                log.close()
-            atomic_write(_pid_file(paths), json.dumps({"pid": proc.pid, "port": port, "exe": server}).encode(), 0o600)
             say(f"starting {m.label} on 127.0.0.1:{port} (loading the model can take a minute)")
-            deadline = time.monotonic_ns() + wait * 1_000_000_000
-            while not _healthy(port):
-                if proc.poll() is not None:
-                    _pid_file(paths).unlink(missing_ok=True)
-                    raise ModelError(f"the model server stopped while loading (see {models_dir(paths).joinpath('server.log')})")
-                if time.monotonic_ns() > deadline:
-                    raise ModelError(f"the model server did not answer within {wait} seconds "
-                                     f"(see {models_dir(paths).joinpath('server.log')}); it is still loading or stuck")
-                time.sleep(1)
+            _launch(paths, server, m, port, tuned_threads(paths, m), wait)
+            try:
+                quickai.Client(port).read("")          # the command table, so the first question need not wait for it
+            except quickai.QuickError:
+                pass                                   # not needed to run: the first question reads it then
         elif run["port"] != port:
             raise ModelError(f"the model server is already running on port {run['port']}")
         ai.save(paths, url, "openai", ALIAS, "", grant)
@@ -515,7 +639,7 @@ def start(paths: Paths, authority, port: int = DEFAULT_PORT, *, server: Optional
 def stop(paths: Paths, authority) -> bool:
     with authority.authorize("model.stop", "the local model server"):
         pass
-    run = _running(paths)
+    run = running(paths)
     _pid_file(paths).unlink(missing_ok=True)
     if run is None:
         return False
@@ -537,10 +661,13 @@ def status(paths: Paths) -> list[str]:
                          "(run kos model fetch again to resume)")
     srv = find_server()
     lines.append(f"server  : {srv}" if srv else "server  : llama-server not installed (install llama.cpp)")
-    run = _running(paths)
+    run = running(paths)
     lines.append(f"running : yes, pid {run['pid']}, {endpoint_url(run['port'])}" if run else "running : no (kos model start)")
+    if m:
+        n = tuned_threads(paths, m)
+        lines.append(f"speed   : tuned, {n} threads" if n else "speed   : not tuned (kos model tune finds the fastest setting)")
     ram = total_ram_mib()
-    lines.append(f"fits    : {pick(ram).label} for {ram // 1024} GB of memory")
+    lines.append(f"fits    : up to {pick(ram).label} for {ram // 1024} GB of memory; {quickest().label} is the quickest")
     return lines
 
 
@@ -548,24 +675,25 @@ def status(paths: Paths) -> list[str]:
 
 def offer_at_setup(paths: Paths, authority, choice: str = "ask", *, ask: Callable[[str], str] = input,
                    tty: Optional[bool] = None, opener: Optional[Opener] = None, say: Callable[[str], None] = print,
-                   ram_mib: Optional[int] = None, start_server: bool = True,
+                   start_server: bool = True,
                    progress: Callable[[int, int], None] = _tty_progress) -> str:
     """Called by ``kos setup`` after the password is chosen. Returns what happened: skipped | offline | fetched |
     started | failed. Never raises for a network problem: an install must not stop because the internet is down.
 
     ``choice``: ``ask`` (the default: offer the model that fits, Enter means yes), ``auto`` (no question), ``none``,
-    or a size name."""
+    ``best``, or a size name."""
     if choice == "none":
         return "skipped"
     tty = sys.stdin.isatty() if tty is None else tty
-    m = pick(total_ram_mib() if ram_mib is None else ram_mib) if choice in ("ask", "auto") else by_size(choice)
+    m = quickest() if choice == "ask" else choose(choice)
     if choice == "ask":
         if not tty:
             say("Assistant model: skipped (no terminal to ask). Later: kos model fetch")
             return "skipped"
         say("")
         say("The built-in assistant can run on this computer, so it works with no internet and nothing you")
-        say(f"ask it leaves the machine. For this computer KOS suggests {m.label}: {human(m.bytes)} download.")
+        say(f"ask it leaves the machine. KOS suggests the quickest one, {m.label}: {human(m.bytes)} download.")
+        say("(More accurate and slower: kos model fetch --size best)")
         ans = ask("Download it now? [Y/n] ").strip().lower()
         if ans not in ("", "y", "yes"):
             say("Skipped. Later: kos model fetch")
@@ -603,11 +731,12 @@ def offer_at_setup(paths: Paths, authority, choice: str = "ask", *, ask: Callabl
 # ---- the command ----------------------------------------------------------------------------------
 
 def add_parser(sub) -> None:
-    s = sub.add_parser("model", help="the assistant's own model on this computer: status | list | fetch | start | stop | remove")
-    s.add_argument("action", choices=["status", "list", "fetch", "start", "stop", "remove"])
-    s.add_argument("--size", default="auto", choices=("auto",) + SIZES, help="fetch: which model (auto fits this computer)")
+    s = sub.add_parser("model", help="the assistant's own model on this computer: status | list | fetch | start | tune | stop | remove")
+    s.add_argument("action", choices=["status", "list", "fetch", "start", "tune", "stop", "remove"])
+    s.add_argument("--size", default="auto", choices=("auto", "best") + SIZES,
+                   help="fetch: which model (auto: the quickest; best: the most accurate that fits this computer)")
     s.add_argument("--file", help="fetch: take the model from this file instead of downloading it")
-    s.add_argument("--port", type=int, default=DEFAULT_PORT, help="start: the loopback port (default 8088)")
+    s.add_argument("--port", type=int, default=DEFAULT_PORT, help="start, tune: the loopback port (default 8088)")
 
 
 def cmd_model(args, paths: Paths) -> int:
@@ -620,14 +749,18 @@ def cmd_model(args, paths: Paths) -> int:
         fit = pick(total_ram_mib())
         for m in CATALOG:
             print(f"{'*' if m is fit else ' '} {m.size:9} {m.label:22} {human(m.bytes):>7}  {m.note}")
-        print("\n* fits this computer. Download one with: kos model fetch --size NAME")
+        print("\n* the most accurate that fits this computer (--size best). The first one is the quickest (--size auto).")
+        print("Download one with: kos model fetch --size NAME")
         return 0
     authority = Authority(paths, TTYPrompter())
     try:
         if args.action == "fetch":
-            m = pick(total_ram_mib()) if args.size == "auto" else by_size(args.size)
+            m = choose(args.size)
             path = fetch(paths, authority, m, src=Path(args.file) if args.file else None)
             print(f"{m.label}: downloaded and checked ({path}). Next: kos model start")
+            return 0
+        if args.action == "tune":
+            print(f"Fastest: {tune(paths, authority, args.port)} threads. Kept for every start. Next: kos model start")
             return 0
         if args.action == "start":
             print(f"The assistant now uses the model at {start(paths, authority, args.port)}")

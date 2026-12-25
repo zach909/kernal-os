@@ -82,6 +82,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import os
 import socket
 import sys
@@ -429,6 +431,7 @@ def cmd_run(args, paths: Paths) -> int:
         bridge = bridge_for(paths, name, permissions)
         vault = _vault_for(paths, name, app.manifest.permissions) if not args.cell else None
         bridge = bridge_for(paths, name, app.manifest.permissions)
+        vault = _vault_for(paths, name, app.manifest.permissions, app, passage.ring) if not args.cell else None
         vault = _vault_for(paths, name, app.manifest.permissions, app) if not args.cell else None
         code = _run_session(name, mode, Channel(sock), proc, authority, open(log_path, "a"),
                             bridge=bridge, vault=vault, extensions=_extensions_for(paths, name),
@@ -514,7 +517,7 @@ def _attach_session(paths: Paths, authority: Authority, inst, **session_kwargs) 
     bridge = bridge_for(paths, inst.name, granted)
     return _run_session(inst.name, inst.mode, Channel(sock), None, authority, log,
                         detach_on_interrupt=True, bridge=bridge, app_pid=inst.app_pid or None,
-                        vault=_vault_for(paths, inst.name, perms, stored),
+                        vault=_vault_for(paths, inst.name, perms, stored, _attach_ring(paths, authority, inst, stored)),
                         extensions=_extensions_for(paths, inst.name),
                         status_ok=inst.system or _may_status(perms),
                         services=_services_for(paths, inst.name, perms), **session_kwargs)
@@ -858,7 +861,25 @@ def _services_for(paths: Paths, name: str, permissions):
     return ServiceHost(paths, name, frozenset(groups)) if groups else None
 
 
-def _vault_for(paths: Paths, name: str, permissions, app=None):
+def _attach_ring(paths: Paths, authority, inst, stored):
+    """Level keys for an app reattached with `kos attach`: only an app that ships permissions.json needs
+    them, and they come only from the password (action app.storage). Anything else: no ring."""
+    from . import capability, crypto
+    from .spaces import level_ring
+    if stored is None or capability.PERMISSIONS_FILE not in stored.names():
+        return None
+    try:
+        policy = capability.parse(stored.read(capability.PERMISSIONS_FILE, limit=1 << 20))
+    except (capability.CapabilityError, KAppError):
+        return None
+    with authority.authorize("app.storage", inst.name) as grant:
+        try:
+            return level_ring(paths, grant, policy)
+        except crypto.CryptoError:
+            return None
+
+
+def _vault_for(paths: Paths, name: str, permissions, app=None, ring=None):
     """``app``: the verified KApp. If it ships permissions.json (kos/capability.py), storage follows it;
     a file that does not parse means no storage at all (the proof gate refuses such an app anyway)."""
     from . import capability
@@ -869,7 +890,7 @@ def _vault_for(paths: Paths, name: str, permissions, app=None):
             policy = capability.parse(app.read(capability.PERMISSIONS_FILE, limit=1 << 20))
         except (capability.CapabilityError, KAppError):
             return None
-    st = AppStorage(paths, name, permissions, policy)
+    st = AppStorage(paths, name, permissions, policy, ring)
     return st if st.usable() else None
 
 
@@ -1762,12 +1783,39 @@ def _execute_line(argv: list[str]) -> int:
         return e.code if isinstance(e.code, int) else 2
 
 
+def _known(text: str) -> list[str] | None:
+    """What the word list (kos/lang.py) makes of a line: the command, or [] for help, exit, code and an empty line.
+    None if it does not know the line, or took it for a command the parser refuses ("show me what is in ...")."""
+    from .lang import interpret
+    line = interpret(text)
+    if line.kind == "unknown":
+        return None
+    if line.kind != "command":
+        return []
+    try:
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            build_parser().parse_args(list(line.argv))
+    except SystemExit:
+        return None
+    return list(line.argv)
+
+
 def cmd_do(args, paths: Paths) -> int:
     """Interpret one line of human language and run it as exactly one command."""
     from .lang import HELP, interpret
     line = interpret(" ".join(args.words))
     if args.explain:
         print(line.explain())
+    if _known(" ".join(args.words)) is None:
+        from . import localmodel, quickai
+        if localmodel.running(paths):               # the assistant on this computer, if it was started
+            try:
+                reply = quickai.connect(paths, _authority(paths)[0]).answer(" ".join(args.words))
+            except quickai.QuickError as e:
+                eprint(f"the assistant could not answer: {e}")
+                return 1
+            return quickai.carry_out(paths, quickai.parse(reply.get("text", "")), _execute_line, print,
+                                     quickai.enter_means_yes)
     if line.kind in ("command", "code"):
         return _execute_line(list(line.argv))
     if line.kind == "help":
@@ -1828,6 +1876,14 @@ def cmd_line(args, paths: Paths) -> int:
         print("KOS - every line is a command, in your own language. Type 'help'.")
     with ctrl_c_stops_nothing():
         return run_shell(_execute_line, input, print, explain=args.explain)
+    from .lang import run_shell
+    from .quickai import Assistant
+    assistant = Assistant(paths, lambda: _authority(paths)[0], _known)
+    if sys.stdin.isatty():
+        print("KOS - every line is a command, in your own language. Type 'help'.")
+    if args.ai:
+        assistant.switch(True)
+    return run_shell(_execute_line, input, print, explain=args.explain, assistant=assistant)
 
 
 def cmd_help(args, paths: Paths) -> int:
@@ -1854,8 +1910,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("setup", help="choose your password, then download the assistant's model")
     s.add_argument("--fast-kdf", action="store_true", help=argparse.SUPPRESS)
-    s.add_argument("--model", default="ask", choices=("ask", "auto", "none", "tiny", "small", "standard", "large"),
-                   help="the assistant's local model: ask (default), auto (no question), none, or a size")
+    s.add_argument("--model", default="ask", choices=("ask", "auto", "best", "none", "fast", "tiny", "small", "standard", "large"),
+                   help="the assistant's local model: ask (default), auto (the quickest, no question), best (the most accurate that fits), none, or a size")
     s.add_argument("--from-os", default="", metavar="OS",
                    help="the system you are coming from (windows, debian, macos, chromeos, android, ios): "
                         "use its keyboard shortcuts and show where its folders go")
@@ -2121,6 +2177,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("topic", nargs="?", help="a command name, e.g. install")
     s = sub.add_parser("line", help="the line shell: every line you type is a command")
     s.add_argument("--explain", action="store_true", help="show how each line was understood")
+    s.add_argument("--ai", action="store_true", help="the assistant on this computer reads along (needs: kos model start)")
     return p
 
 

@@ -6,8 +6,11 @@ then composites things only the OS may draw on top: the mouse pointer and the
 last and withholds input from the app while it is up, an app cannot fake or
 cover a password prompt.
 
-Where ``kos-core`` is built, all of that drawing is done by it (kos/coredraw.py, store/core/native/draw.s) and
-``Scene`` here is the fallback. The two must give the same pixels: a change to one is a change to both.
+Where ``kos-core`` is built, the app's picture, the status line and the password box are drawn by it
+(kos/coredraw.py, store/core/native/draw.s) and ``Scene`` here is the fallback. The two must give the same
+pixels: a change to one is a change to both. The mouse pointer and the bend around it (kos/pointer.py) are
+drawn here in Python on a copy of that picture, and never while a password box is up. The small arrow that
+both of them can also draw is no longer used by ``GraphicalSurface``.
 
 Backends:
 * ``FbdevBackend``    - real hardware, writes to /dev/fb0 (KOS on a real VT).
@@ -28,8 +31,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import font, pointer
-from . import coredraw, font
+from . import coredraw, font, pointer
 
 
 def _now_ms() -> int:
@@ -421,25 +423,23 @@ class GraphicalSurface:
 
     def render(self) -> None:
         self._drain(self.budget)   # app pixels first; the pointer and overlay are drawn after
-        out = self.scene.copy()
+        on_text = getattr(self.backend, "text_overlay", False)      # that backend draws the password box itself
+        status = self.status if self.status_in_frame else ""
+        pixels = self.scene.output(self.scale, status, None,
+                                   modal_lines(self.modal) if self.modal and not on_text else None)
         pointing = self.pointer is not None and not self.modal
         level = self.motion.step(self.clock()) if pointing else 0
         self.deferred = level > 0
-        # The bend comes before the status bar and the overlay: it only ever moves the app's pixels, so it
-        # can neither distort what the OS says nor carry app pixels over it.
+        # kos-core's picture can only be read, so the pointer goes on a copy. With a password box up there is
+        # no pointer and no bend: that picture is shown exactly as it was made.
+        out = Framebuffer.over(self.width, self.height, bytearray(pixels) if pointing else pixels)
         if level:
-            pointer.draw_lens(out, *self.pointer, self.lens, level)
-        if self.status_in_frame and self.status:
-            h = font.LINE_HEIGHT * self.scale + 2
-            out.rect(0, self.height - h, self.width, h, parse_color("#333333"))
-            out.text(2, self.height - h + 1, self.status, parse_color("#ffffff"), self.scale)
+            # The bend stops above the status line: it neither distorts what the OS says nor carries app
+            # pixels over it.
+            line = font.LINE_HEIGHT * self.scale + 2 if status else 0
+            pointer.draw_lens(out, *self.pointer, self.lens, level, max(1, self.height - line))
         if pointing:
             pointer.draw_mark(out, *self.pointer, self.shape, self.scale, self.motion.heading)
-        if getattr(self.backend, "text_overlay", False):
-        on_text = getattr(self.backend, "text_overlay", False)      # that backend draws the password box itself
-        out = Framebuffer.over(self.width, self.height, self.scene.output(
-            self.scale, self.status if self.status_in_frame else "", None if self.modal else self.pointer,
-            modal_lines(self.modal) if self.modal and not on_text else None))
         if on_text:
             self.backend.show(out, self.modal)
         else:

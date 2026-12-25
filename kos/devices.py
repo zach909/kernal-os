@@ -15,6 +15,13 @@ the owner has booted that device for that app with the password.
 
 Ctrl-Q is reserved by the OS in every mode: it always leaves the app, so an app
 can never trap you. Ctrl-C never stops anything: it copies (kos/clip.py).
+Ctrl-C is reserved by the OS in every mode: it always ends the app session, so
+an app can never trap you.
+
+Where ``kos-core`` is built, it works out what the raw records of a real keyboard and mouse mean
+(kos/coreinput.py, store/core/native/input.s) and ``EvdevTranslator`` here is the fallback. The two must give
+the same events: a change to one is a change to both. After a change to a layout or a key name, run
+``python3 store/core/native/mklayouts.py``.
 """
 
 from __future__ import annotations
@@ -25,7 +32,7 @@ import struct
 from pathlib import Path
 from typing import Optional
 
-from . import keylayout
+from . import coreinput, keylayout
 from .term import KeyParser, RawTerminal
 
 EV_SYN, EV_KEY, EV_REL = 0x00, 0x01, 0x02
@@ -69,7 +76,7 @@ class TerminalDevices:
 
     def __init__(self, term: RawTerminal, cell_to_pixels: bool):
         self.term = term
-        self.parser = KeyParser()
+        self.parser = (coreinput.TerminalKeys if coreinput.available() else KeyParser)()
         # In graphical mode, one cell = 1 pixel wide, 2 pixels tall.
         self.cell_to_pixels = cell_to_pixels
 
@@ -98,7 +105,7 @@ class TerminalDevices:
         return "terminal keyboard"
 
     def close(self) -> None:
-        pass
+        self.parser.close()
 
 
 def _read_proc_devices(text: str) -> list[dict]:
@@ -214,6 +221,9 @@ class EvdevTranslator:
     def set_keyboard(self, keyboard: keylayout.Settings) -> None:
         self.keyboard, self.caps, self.accent = keyboard, False, ""
 
+    def close(self) -> None:
+        pass
+
     def _caps(self, value: int) -> list[dict]:
         use = self.keyboard.caps if self.keyboard else "off"
         if use == "ctrl":
@@ -312,13 +322,17 @@ class EvdevDevices:
     kind = "evdev"
 
     def __init__(self, width: int, height: int, keyboard: Optional[keylayout.Settings] = None):
-        self.tr = EvdevTranslator(width, height, keyboard)
         self._fds: list[int] = []
         kbds = find_evdev("keyboard")
         if not kbds:
             raise DeviceError("no keyboard found")
-        for path in kbds:
-            self._open(path)
+        self.tr = (coreinput.Translator if coreinput.available() else EvdevTranslator)(width, height, keyboard)
+        try:
+            for path in kbds:
+                self._open(path)
+        except BaseException:
+            self.close()                           # give back the ones already taken
+            raise
         self._keyboards = list(self._fds)
         if keyboard is not None:
             self._set_repeat(keyboard)
@@ -379,6 +393,7 @@ class EvdevDevices:
                 pass
             os.close(fd)
         self._fds.clear()
+        self.tr.close()
 
 
 class ScriptedDevices:

@@ -25,9 +25,13 @@ mouse/keyboard --> devices.py (OS only) --> session.py route() --> app (as a com
 | Piece | File |
 |---|---|
 | Terminal and evdev devices, key translation | `kos/devices.py` |
+| The same key and mouse translation in assembly, used when `kos-core` is built | `store/core/native/input.s`, `kos/coreinput.py` |
 | Key parser for terminals | `kos/term.py` |
 | Routing, booting, overlay, Ctrl-Q, copy and paste | `kos/session.py` |
 | Command shapes the app receives | `kos/protocol.py` |
+
+`EvdevTranslator` in `devices.py` and `KeyParser` in `term.py` are the fallback. The two versions must give the same events (`tests/test_coreinput.py`): change
+both, and run `python3 store/core/native/mklayouts.py` after changing a layout or a key name.
 
 ## Booting a device
 

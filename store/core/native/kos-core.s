@@ -5,6 +5,7 @@
 #   kos-core seal FD                         check an app against its seal (check.s)
 #   kos-core messages                        check and rebuild what apps send (messages.s)
 #   kos-core draw OUTFD WIDTH HEIGHT         draw the screen and the password box (draw.s, font.s)
+#   kos-core input WIDTH HEIGHT              what the keys and the mouse mean (input.s, layouts.s)
 #   kos-core sha256 FD                       print the SHA-256 of an open file (sha256.s; for tests)
 #
 # No C library, no dynamic linker, no heap: it talks to the kernel with `syscall` and nothing else,
@@ -76,6 +77,14 @@ _start:
     jne     usage
     mov     rdi, r13
     jmp     cmd_draw
+1:  mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_input]
+    call    same
+    jne     1f
+    cmp     r12, 4
+    jne     usage
+    mov     rdi, r13
+    jmp     cmd_input
 1:  cmp     r12, 3
     jne     usage
     mov     rdi, qword ptr [r13 + 8]
@@ -184,5 +193,6 @@ parse_fd:
 .include "check.s"
 .include "messages.s"
 .include "draw.s"
+.include "input.s"
 
 .section .note.GNU-stack, "", @progbits             # the stack is never executable

@@ -182,10 +182,22 @@ it. Apps with no `permissions.json` keep the old rules. Found and fixed on the w
 protocol checked with a `^...$` pattern (space, vault key, app, instance, colour) also accepted a
 trailing newline, because Python's `$` matches before one; they now use a full match.
 
-**Still not built:** the OS does not yet seal a folder's contents with the level key (`LevelRing`
-exists but the vault still writes the folder as before, so the level is enforced by the OS's check,
-not yet by the keys); private app data and the cookie/password stores are not under levels; files and
-folders outside spaces, and services, carry no level; no app ships a `permissions.json` yet and none is
+**Sealed with the level keys (2026-12-23).** When an app with levels starts, the OS opens the data key
+inside the same password grant that runs the app, derives that app's `LevelRing`, and wipes the data key;
+`kos attach` to such an app asks for the password once more (action `app.storage`) for the same reason.
+Every item in a shared folder, and its summary, is then encrypted and signed with the folder level's
+keys and bound to its folder and key name. A lower ring cannot open it, a lower level cannot forge it,
+it cannot be moved to another name or folder, and a flipped byte, a cut file, another device's key or
+a planted clear file all give the one error `refused`. Items already in a folder stay readable: a folder
+stays in clear until its owner opens it with a ring at the folder's level, which seals every item once
+(a seal cut short just runs again; binary junk stops it and nothing is marked sealed). From then on,
+nothing reads it in clear, and an app with no levels is refused it.
+
+**Still not built:** private app data and the cookie/password stores are not under levels; files and
+folders outside spaces, and services, carry no level; a folder whose owner has no levels, or whose owner
+moved to another level, is never sealed; the "sealed" mark lives in the permission store, which is not
+itself signed, so someone who can rewrite that file could unmark a folder and slip in a clear item,
+which the owner would then seal as its own (the items already there stay sealed); no app ships a `permissions.json` yet and none is
 required; lowering a folder's level is not built. A command name is the app's own claim: an app can
 name any command it lists, so "per command" limits what a *correct* app does by mistake and what an
 attacker gets from one confused command, not what a fully hostile app can reach (it can name its widest
@@ -369,7 +381,7 @@ is pinned by hash in the signed image like `kos-boot`.
 **Changed 2026-12-20: the owner asked for x86 assembly instead of Rust.** Built so far, in
 `store/core/native` (`kos-core`): the sandbox launch, and the check that the sealed image that runs is
 the approved one, the password check with its key derivation, the seal check, the parsing of app
-messages, and the drawing of pixels with the password box on top. Still Python: the proof gate and what `request`, `vault` and `service` messages mean. On 2026-12-23 the owner chose to move everything to assembly, apps
+messages, the drawing of pixels with the password box on top, and the meaning of keys and mouse. Still Python: the proof gate and what `request`, `vault` and `service` messages mean. On 2026-12-23 the owner chose to move everything to assembly, apps
 included. The proof gate still refuses compiled apps until the first one is ready and something replaces it. What assembly costs, plainly: no memory safety, so every input it reads
 is checked in full before use and tested with damaged and random input. All but one are small fixed binary
 formats; the exception, JSON from apps, is parsed in a process that can only read, write and exit;
