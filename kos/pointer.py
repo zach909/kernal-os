@@ -133,11 +133,12 @@ def lens_radius(width: int, height: int, scale: int) -> int:
     return max(1, min(LENS_RADIUS * scale, MAX_LENS_RADIUS, 2 * min(width, height) // 5))
 
 
-def draw_lens(fb, x: int, y: int, radius: int, level: int) -> None:
-    """Bend the picture in ``fb`` around (x, y). Past the edge of the screen the edge pixel is repeated."""
+def draw_lens(fb, x: int, y: int, radius: int, level: int, height: int = 0) -> None:
+    """Bend the picture in ``fb`` around (x, y). Past the edge of the screen the edge pixel is repeated.
+    With ``height``, rows from there down (the status line) are neither changed nor looked at."""
     if level <= 0:
         return
-    side, w, h = 2 * radius + 1, fb.width, fb.height
+    side, w, h = 2 * radius + 1, fb.width, min(height or fb.height, fb.height)
     left, right = max(0, x - radius), min(w, x + radius + 1)
     pad_l, pad_r = left - (x - radius), (x + radius + 1) - right
     with memoryview(fb.buf) as raw, raw.cast("I") as px:

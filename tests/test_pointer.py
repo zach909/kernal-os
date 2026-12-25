@@ -7,12 +7,15 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from kos import pointer  # noqa: E402
-from kos.display import Framebuffer, GraphicalSurface, HeadlessBackend, Modal, parse_color  # noqa: E402
+from kos import coredraw, font, pointer  # noqa: E402
+from kos.display import (Framebuffer, GraphicalSurface, HeadlessBackend, Modal, Scene, modal_lines,  # noqa: E402
+                         parse_color)
 from kos.pointer import Motion, NORMAL, SMALL  # noqa: E402
+from tests.test_corelaunch import Native  # noqa: E402
 
 BLACK, WHITE = (0, 0, 0), (255, 255, 255)
 
@@ -59,7 +62,7 @@ class TestMark(unittest.TestCase):
 
     def test_each_pixel_follows_what_is_under_it(self):
         s, be, _ = surface()
-        s.scene.rect(100, 0, 540, 400, parse_color("#ffffff"))
+        s.scene.draw([["rect", 100, 0, 540, 400, "#ffffff"]])
         s.set_pointer(100, 100)
         s.render()
         self.assertEqual(be.frames[-1].pixel(100 - NORMAL.circle, 100), WHITE)
@@ -142,13 +145,15 @@ class TestBend(unittest.TestCase):
     def test_picture_bends_only_near_and_the_scene_is_untouched(self):
         s, be, clock = surface()
         for x in range(0, 640, 10):
-            s.scene.rect(x, 0, 1, 400, parse_color("#00ff00"))
-        before = bytes(s.scene.buf)
+            s.scene.draw([["rect", x, 0, 1, 400, "#00ff00"]])
+        scene = lambda: bytes(s.scene.output(1, "", None, None))
+        before = scene()
         sweep(s, clock, 10, 20, 0)
         s.render()
         fb, (x, y) = be.frames[-1], s.pointer
-        self.assertEqual(bytes(s.scene.buf), before)
-        changed = [(px, py) for py in range(400) for px in range(640) if fb.pixel(px, py) != s.scene.pixel(px, py)]
+        self.assertEqual(scene(), before)
+        flat = Framebuffer.over(640, 400, before)
+        changed = [(px, py) for py in range(400) for px in range(640) if fb.pixel(px, py) != flat.pixel(px, py)]
         self.assertTrue(any((px - x) ** 2 + (py - y) ** 2 > 20 ** 2 for px, py in changed))    # beyond the mark
         self.assertTrue(all((px - x) ** 2 + (py - y) ** 2 < s.lens ** 2 for px, py in changed))
 
@@ -172,7 +177,7 @@ class TestBend(unittest.TestCase):
 
     def test_neither_bend_nor_mark_touches_the_password_overlay(self):
         s, be, clock = surface()
-        s.scene.rect(0, 0, 320, 400, parse_color("#ffffff"))
+        s.scene.draw([["rect", 0, 0, 320, 400, "#ffffff"]])
         s.set_modal(Modal("Password", ["type it"], secret_len=0))
         s.render()
         want = bytes(be.frames[-1].buf)
@@ -188,7 +193,42 @@ class TestBend(unittest.TestCase):
         sweep(s, clock, 10, 20, 0, y=385)
         s.render()
         self.assertTrue(s.deferred)
-        self.assertNotIn((255, 0, 0), {be.frames[-1].pixel(x, y) for x in range(640) for y in range(392, 400)})
+        bar = font.LINE_HEIGHT + 2
+        self.assertNotIn((255, 0, 0), {be.frames[-1].pixel(x, y) for x in range(640) for y in range(400 - bar, 400)})
+        s.motion.level, s.pointer = 0, None                 # the same bar with no pointer anywhere
+        s.render()
+        near = lambda x, y: (x - 400) ** 2 + (y - 385) ** 2 <= (NORMAL.tip + 2) ** 2       # the mark itself
+        moved, still = be.frames
+        for y in range(400 - bar, 400):
+            for x in range(640):
+                if not near(x, y):
+                    self.assertEqual(moved.pixel(x, y), still.pixel(x, y))
+        above = {moved.pixel(x, 400 - bar - 1) for x in range(640) if not near(x, 400 - bar - 1)}
+        self.assertEqual(above, {(255, 0, 0)})              # and the bar is not smeared upward either
+
+
+class TestWithTheCompiledCore(Native):
+    """kos-core draws everything but the pointer; the finished picture must be the same as without it."""
+
+    def test_same_picture_and_the_password_box_has_no_pointer_or_bend(self):
+        shots = []
+        for native in (True, False):
+            with mock.patch.object(coredraw, "available", lambda native=native: native):
+                s, be, clock = surface(320, 200, status_in_frame=True, budget=10 ** 6)
+            self.addCleanup(s.close)
+            self.assertIs(type(s.scene), coredraw.Painter if native else Scene)
+            s.present({"ops": [["clear", "#203040"], ["text", 5, 90, "BEND ME " * 6, "#ffffff", 1],
+                               ["rect", 160, 0, 90, 200, "#f0f0f0"]]})
+            s.set_status("KOS")
+            sweep(s, clock, 9, 20, 10, 0, 90)
+            s.render()
+            self.assertTrue(s.deferred)
+            s.set_modal(Modal("Password", ["type it"], secret_len=0))
+            s.render()
+            self.assertEqual(bytes(be.frames[-1].buf),
+                             bytes(s.scene.output(1, "KOS", None, modal_lines(s.modal))))
+            shots.append([bytes(f.buf) for f in be.frames])
+        self.assertEqual(*shots)
 
 
 class TestSessionLoop(unittest.TestCase):
