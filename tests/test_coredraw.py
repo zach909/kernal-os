@@ -9,7 +9,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from kos import corelaunch, coredraw, display, font
+from kos import corelaunch, coredraw, display, font, pointer
 from kos.coredraw import DrawError, Painter, pack_op
 from kos.display import GraphicalSurface, HeadlessBackend, Modal, Scene, modal_lines
 from tests.test_corelaunch import Native
@@ -83,13 +83,50 @@ class TestSameAsPython(Draw):
             self.both(pair, [["clear", "#204060"], ["text", 3, 3, "app", "#ff8800", 2]])
             for scale in (1, 2, 3, 25):
                 for status in ("", "devs | quits", "x" * 5000):
-                    for pointer in (None, (0, 0), (w - 1, h - 1), (rng.randrange(w), rng.randrange(h))):
+                    for pointer in (None, (0, 0, 20, 8), (w - 1, h - 1, 3, 0), (rng.randrange(w), rng.randrange(h), 12, 5)):
                         self.same(pair, (w, h, scale, status[:9], pointer), scale, status, pointer)
                     for modal in (Modal("T"), Modal("Password for System", ["an app asks", "é" * 70], 0), Modal("T", ["a"] * 60, 3)):
                         self.same(pair, (w, h, scale, status[:9], modal), scale, status, None, modal_lines(modal))
             for lines in (["a" * 30, "b", "c"], ["a", "b" * 20, "c"], ["a"], [""]):      # the longest line sets the width
                 self.same(pair, lines, 1, "", None, lines)
             self.same(pair, "the box is gone again")
+
+    def test_the_pointer_and_the_bend(self):
+        rng = random.Random(1)
+
+        def busy(w, h, n=150):
+            pair = self.pair(w, h)
+            self.both(pair, [["rect", rng.randint(-20, w), rng.randint(-20, h), rng.randint(1, 60), rng.randint(1, 60),
+                              "#%06x" % rng.randrange(1 << 24)] for _ in range(n)])
+            return pair
+        # either side of the size where the mark gets smaller, lenses cut off by an edge, and the largest lens
+        for w, h, scales in ((640, 400, (1, 2)), (119, 300, (1, 2)), (120, 120, (1, 3)), (80, 46, (1, 2)), (5, 5, (1, 2)),
+                             (1, 1, (1,)), (300, 12, (1, 2)), (900, 450, (4, 5))):
+            pair = busy(w, h)
+            for n in range(16):
+                scale, status = rng.choice(scales), rng.choice(("", "KOS"))
+                mouse = (rng.choice((0, w - 1, rng.randrange(w))), rng.choice((0, h - 1, rng.randrange(h))),
+                         rng.randrange(32), rng.randrange(9))
+                self.same(pair, (w, h, scale, mouse, status), scale, status, mouse)
+        # every way it can point, and every strength at one place: a table left from the last picture would show
+        pair = busy(130, 125)
+        for scale in (1, 2):
+            for heading in range(pointer.HEADINGS):
+                self.same(pair, (scale, heading), scale, "", (60, 60, heading, 0))
+        for level in (*range(9), 0, 8, 3):
+            self.same(pair, level, 1, "", (60, 60, 5, level))
+        for grey in ("#7f7f7f", "#808080"):             # either side of the brightness where the colour turns
+            pair = self.pair(60, 60)
+            self.both(pair, [["clear", grey]])
+            self.same(pair, grey, 1, "", (30, 30, 20, 0))
+        self.same(busy(16, 16), "the largest scale", 64, "", (8, 8, 28, 8))
+
+    def test_with_a_password_box_there_is_no_pointer(self):
+        for p in self.pair(320, 200):
+            p.draw([["rect", 0, 0, 160, 200, "#ffffff"]])
+            for status in ("", "KOS"):
+                want = bytes(p.output(1, status, None, ["Password"]))
+                self.assertEqual(bytes(p.output(1, status, (150, 100, 5, 8), ["Password"])), want)
 
     def test_whole_surface(self):
         frames = []
@@ -156,14 +193,15 @@ class TestTheHelper(Draw):
         op = coredraw.OP.pack
         good = self.request(1, bytes(4) + op(1, 0, 0, 1, 1, RED))
         self.assertEqual(self.raw(good, good), (126, bytes(8)))        # 126: the pipe closed, two answers
-        out = lambda *v: struct.pack("<IiiII", *v)
+        out = lambda *v: struct.pack("<IiiIIII", *v[:3], *(v[5:] or (0, 0)), *v[3:5])
         for command, body in (
                 (0, b""), (3, b""), (1, b""), (1, b"abc"), (1, bytes(5)), (1, bytes(4) + op(4, 0, 0, 0, 0, 0)), (1, bytes(4) + bytes(23)),
                 (1, bytes(4) + op(1, 16385, 0, 0, 0, 0)), (1, bytes(4) + op(1, 0, -16385, 0, 0, 0)), (1, bytes(4) + op(1, 0, 0, -1, 0, 0)),
                 (1, bytes(4) + op(1, 0, 0, 0, -1, 0)), (1, bytes(4) + op(2, 0, 0, -2 ** 31, 0, 0)), (1, bytes(4) + op(2, 0, 0, 0, 2 ** 31 - 1, 0)),
                 (1, bytes(4) + op(3, 0, 0, 0, 0, 0)), (1, bytes(4) + op(3, 0, 0, 65, 0, 0)), (1, bytes(4) + op(3, 0, 0, 1, 1, 0)),
                 (1, bytes(4) + op(3, 0, 0, 1, 4097, 0) + bytes(4 * 4097)), (1, bytes(4) + op(3, 0, 0, 1, -1, 0) + bytes(4)),
-                (2, b""), (2, out(0, 0, 0, 0, 0)), (2, out(65, 0, 0, 0, 0)), (2, out(1, 16385, 0, 0, 0)), (2, out(1, 0, 16385, 0, 0)),
+                (2, b""), (2, out(1, 8, 0, 0, 0)), (2, out(1, 0, 8, 0, 0)), (2, out(1, -2, 0, 0, 0)), (2, out(1, 0, -1, 0, 0)),
+                (2, out(1, 0, 0, 0, 0, 32, 0)), (2, out(1, 0, 0, 0, 0, 0, 9)), (2, out(1, -1, 0, 0, 0, 2 ** 32 - 1, 0)), (2, out(0, 0, 0, 0, 0)), (2, out(65, 0, 0, 0, 0)), (2, out(1, 16385, 0, 0, 0)), (2, out(1, 0, 16385, 0, 0)),
                 (2, out(1, 0, 0, 1, 0)), (2, out(1, 0, 0, 0, 1)), (2, out(1, 0, 0, 0, 2 ** 32 - 1)), (2, out(1, 0, 0, 2 ** 32 - 1, 0)),
                 (2, out(1, 0, 0, 0, 0) + b"x"), (2, out(1, 0, 0, 0, 1) + struct.pack("<I", 9))):
             self.assertEqual(self.raw(self.request(command, body), good), (126, b""), (command, body[:40]))
@@ -178,7 +216,7 @@ class TestTheHelper(Draw):
                              ["text", 1, 1, "abc", "#ffffff", 2]))) for _ in range(3)))
             command = 1
             if rng.random() < .5:
-                command, body = 2, bytearray(struct.pack("<IiiII", 1, 3, 3, 2, 2) + bytes(8) + struct.pack("<II", 1, 65) + struct.pack("<II", 1, 66))
+                command, body = 2, bytearray(struct.pack("<IiiIIII", 1, 3, 3, 9, 5, 2, 2) + bytes(8) + struct.pack("<II", 1, 65) + struct.pack("<II", 1, 66))
             for _ in range(rng.randint(1, 4)):
                 body[rng.randrange(len(body))] = rng.choice((0, 1, 255, 128, rng.randrange(256)))
             self.assertEqual(self.raw(self.request(command, bytes(body)))[0], 126)       # refused or done, never a signal

@@ -63,14 +63,15 @@ compares it with the Python checker on 24,000 random and damaged messages.
 
 And it draws the screen in graphical mode. `kos-core draw` is one helper per session (`kos/coredraw.py`), also in strict
 seccomp. What an app draws lands in a picture only that process has. The picture for the screen is made new each time:
-the app's drawing, the status line, the pointer, and last the password box, so an app cannot cover it. Python reads the
+the app's drawing, the bend around the mouse pointer, the status line, and last the pointer or the password box, so an
+app cannot cover it (`pointer.s` has the pointer and the bend). Python reads the
 result through a read-only mapping. `tests/test_coredraw.py` compares it with `kos/display.py` pixel for pixel, for every
 character there is.
 
 It works out what a real keyboard and mouse mean, too. `kos-core input` is one helper per open keyboard
 (`kos/coreinput.py`), in strict seccomp. Python opens the devices, takes them for itself and passes on the raw records;
 the helper knows the 12 layouts, accents, Caps Lock, chords and what a password prompt must read, and it wipes the keys
-after each answer. Ctrl-C comes out as the interrupt in every layout. The tables in `layouts.s` are written by
+after each answer. Ctrl-Q comes out as the interrupt in every layout. The tables in `layouts.s` are written by
 `mklayouts.py` from `kos/keylayout.py`. `tests/test_coreinput.py` compares it with `kos/devices.py` for every key,
 layout and modifier. Bytes from a terminal (keys, escape sequences, mouse reports, UTF-8) go through the same helper and are
 compared with `kos/term.py`.

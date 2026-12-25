@@ -1,8 +1,8 @@
 """The screen's pixels, drawn by ``kos-core draw`` (store/core/native/draw.s) instead of by Python.
 
 One helper process per graphical session. It keeps the scene (what the app drew) to itself, so an app's
-drawing never touches the output picture; the output is made new each time from the scene, the status
-line, the pointer and last the password box. Python only reads the output, through a read-only mapping.
+drawing never touches the output picture; the output is made new each time from the scene, the bend around
+the mouse pointer, the status line, and the pointer or the password box. Python only reads the output, through a read-only mapping.
 
 ``Painter`` does what ``Scene`` in kos/display.py does, pixel for pixel, and that is what runs where
 ``kos-core`` is not built, unless ``kos/corebin/required`` forbids it. A helper that dies ends the
@@ -92,11 +92,12 @@ class Painter(Helper):
         return self._ask(DRAW, struct.pack("<I", smallest) + b"".join(map(pack_op, ops)))
 
     def output(self, scale: int, status: str, pointer, box) -> mmap.mmap:
-        """The finished picture. ``box`` is the password box's lines, or None. Valid until the next call."""
+        """The finished picture. ``pointer`` is (x, y, heading, bend level) or None, ``box`` the password box's
+        lines or None; with a box there is no pointer. Valid until the next call."""
         n, raw = _text(status)
         lines = [_text(l) for l in (box or [])[:LINES_MAX]]
-        x, y = pointer if pointer else (-1, -1)
-        self._ask(OUTPUT, struct.pack("<IiiII", scale, x, y, n, len(lines)) + raw
+        x, y, heading, level = pointer or (-1, 0, 0, 0)
+        self._ask(OUTPUT, struct.pack("<IiiIIII", scale, x, y, heading, level, n, len(lines)) + raw
                   + b"".join(struct.pack("<I", c) + r for c, r in lines))
         return self.out
 

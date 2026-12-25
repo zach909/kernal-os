@@ -6,11 +6,10 @@ then composites things only the OS may draw on top: the mouse pointer and the
 last and withholds input from the app while it is up, an app cannot fake or
 cover a password prompt.
 
-Where ``kos-core`` is built, the app's picture, the status line and the password box are drawn by it
+Where ``kos-core`` is built, the app's picture and everything the OS puts on top of it are drawn by it
 (kos/coredraw.py, store/core/native/draw.s) and ``Scene`` here is the fallback. The two must give the same
-pixels: a change to one is a change to both. The mouse pointer and the bend around it (kos/pointer.py) are
-drawn here in Python on a copy of that picture, and never while a password box is up. The small arrow that
-both of them can also draw is no longer used by ``GraphicalSurface``.
+pixels: a change to one is a change to both. That includes the mouse pointer and the bend around it
+(kos/pointer.py, store/core/native/pointer.s), which are never drawn while a password box is up.
 
 Backends:
 * ``FbdevBackend``    - real hardware, writes to /dev/fb0 (KOS on a real VT).
@@ -150,21 +149,6 @@ class Framebuffer:
         return w * h if w > 0 and h > 0 else 0
 
 
-_CURSOR = [
-    "X..........", "XX.........", "X#X........", "X##X.......", "X###X......",
-    "X####X.....", "X#####X....", "X######X...", "X#######X..", "X####XXXXX.",
-    "X##X##X....", "X#X.X##X...", "XX..X##X...", "X....X##X..", ".....XXX...",
-]
-
-
-def draw_cursor(fb: Framebuffer, x: int, y: int, scale: int = 1) -> None:
-    black, white = parse_color("#000000"), parse_color("#ffffff")
-    for dy, row in enumerate(_CURSOR):
-        for dx, c in enumerate(row):
-            if c != ".":
-                fb.rect(x + dx * scale, y + dy * scale, scale, scale, black if c == "X" else white)
-
-
 class Scene(Framebuffer):
     """What the app has drawn, and the finished picture made from it. kos/coredraw.py Painter does the same."""
 
@@ -178,17 +162,25 @@ class Scene(Framebuffer):
                 self.apply_op(op)
         return dropped
 
-    def output(self, scale: int, status: str, pointer: Optional[tuple[int, int]], box: Optional[list[str]]) -> bytearray:
-        """The scene, then the status line, the pointer and last the password box (its lines, or None)."""
+    def output(self, scale: int, status: str, mouse: Optional[tuple[int, int, int, int]],
+               box: Optional[list[str]]) -> bytearray:
+        """The scene, the bend around the pointer, the status line, then the password box (its lines) or the
+        pointer: (x, y, heading, bend level). With a box there is no pointer and no bend."""
         out = self.copy()
+        h = font.LINE_HEIGHT * scale + 2 if status else 0
+        if mouse and not box:
+            # The bend stops above the status line: it neither distorts what the OS says nor carries app
+            # pixels over it.
+            x, y, heading, level = mouse
+            pointer.draw_lens(out, x, y, pointer.lens_radius(self.width, self.height, scale), level,
+                              max(1, self.height - h))
         if status:
-            h = font.LINE_HEIGHT * scale + 2
             out.rect(0, self.height - h, self.width, h, parse_color("#333333"))
             out.text(2, self.height - h + 1, status, parse_color("#ffffff"), scale)
         if box:
             draw_modal(out, box, scale)
-        elif pointer:
-            draw_cursor(out, *pointer, scale=scale)
+        elif mouse:
+            pointer.draw_mark(out, x, y, pointer.shape_for(self.width, self.height), scale, heading)
         return out.buf
 
     def close(self) -> None:
@@ -383,8 +375,6 @@ class GraphicalSurface:
         self.scene.clear(parse_color("#000000"))
         self.pointer: Optional[tuple[int, int]] = None
         self.motion = pointer.Motion(self.width, self.scale)
-        self.shape = pointer.shape_for(self.width, self.height)
-        self.lens = pointer.lens_radius(self.width, self.height, self.scale)
         self.deferred = False      # True while the bend around the pointer still has to settle
         self.modal: Optional[Modal] = None
         self.status = ""
@@ -425,21 +415,12 @@ class GraphicalSurface:
         self._drain(self.budget)   # app pixels first; the pointer and overlay are drawn after
         on_text = getattr(self.backend, "text_overlay", False)      # that backend draws the password box itself
         status = self.status if self.status_in_frame else ""
-        pixels = self.scene.output(self.scale, status, None,
-                                   modal_lines(self.modal) if self.modal and not on_text else None)
         pointing = self.pointer is not None and not self.modal
         level = self.motion.step(self.clock()) if pointing else 0
         self.deferred = level > 0
-        # kos-core's picture can only be read, so the pointer goes on a copy. With a password box up there is
-        # no pointer and no bend: that picture is shown exactly as it was made.
-        out = Framebuffer.over(self.width, self.height, bytearray(pixels) if pointing else pixels)
-        if level:
-            # The bend stops above the status line: it neither distorts what the OS says nor carries app
-            # pixels over it.
-            line = font.LINE_HEIGHT * self.scale + 2 if status else 0
-            pointer.draw_lens(out, *self.pointer, self.lens, level, max(1, self.height - line))
-        if pointing:
-            pointer.draw_mark(out, *self.pointer, self.shape, self.scale, self.motion.heading)
+        out = Framebuffer.over(self.width, self.height, self.scene.output(
+            self.scale, status, (*self.pointer, self.motion.heading, level) if pointing else None,
+            modal_lines(self.modal) if self.modal and not on_text else None))
         if on_text:
             self.backend.show(out, self.modal)
         else:
