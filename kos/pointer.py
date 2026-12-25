@@ -10,6 +10,9 @@
 
 Only the OS draws this, onto the copy of the picture that is about to be shown: the app's own scene is
 never changed and the app is told nothing. Whole numbers only.
+
+Where ``kos-core`` is built, store/core/native/pointer.s draws the mark and the lens, and what is here is the
+fallback: a change to a shape, a number or the colour rule is a change to both. ``Motion`` is only here.
 """
 
 from __future__ import annotations

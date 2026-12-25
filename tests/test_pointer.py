@@ -87,7 +87,7 @@ class TestMark(unittest.TestCase):
                 s.motion.heading = heading
                 for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
                     fb = Framebuffer(w, h) if w < 1920 else be.frames[-1] if be.frames else Framebuffer(w, h)
-                    pointer.draw_mark(fb, x, y, s.shape, s.scale, heading)
+                    pointer.draw_mark(fb, x, y, pointer.shape_for(w, h), s.scale, heading)
                     self.assertEqual(len(fb.buf), w * h * 4)
 
 
@@ -147,7 +147,7 @@ class TestBend(unittest.TestCase):
         for x in range(0, 640, 10):
             s.scene.draw([["rect", x, 0, 1, 400, "#00ff00"]])
         scene = lambda: bytes(s.scene.output(1, "", None, None))
-        before = scene()
+        before, lens = scene(), pointer.lens_radius(640, 400, 1)
         sweep(s, clock, 10, 20, 0)
         s.render()
         fb, (x, y) = be.frames[-1], s.pointer
@@ -155,7 +155,7 @@ class TestBend(unittest.TestCase):
         flat = Framebuffer.over(640, 400, before)
         changed = [(px, py) for py in range(400) for px in range(640) if fb.pixel(px, py) != flat.pixel(px, py)]
         self.assertTrue(any((px - x) ** 2 + (py - y) ** 2 > 20 ** 2 for px, py in changed))    # beyond the mark
-        self.assertTrue(all((px - x) ** 2 + (py - y) ** 2 < s.lens ** 2 for px, py in changed))
+        self.assertTrue(all((px - x) ** 2 + (py - y) ** 2 < lens ** 2 for px, py in changed))
 
     def test_hot_spot_is_true_and_order_is_kept_at_every_strength(self):
         for radius in (8, 18, 40, 120):
@@ -208,7 +208,7 @@ class TestBend(unittest.TestCase):
 
 
 class TestWithTheCompiledCore(Native):
-    """kos-core draws everything but the pointer; the finished picture must be the same as without it."""
+    """kos-core draws the pointer and the bend too; the finished picture must be the same as without it."""
 
     def test_same_picture_and_the_password_box_has_no_pointer_or_bend(self):
         shots = []

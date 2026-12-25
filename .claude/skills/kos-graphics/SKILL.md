@@ -26,15 +26,15 @@ app --screen/frame--> protocol.py (validated) --> surface --> backend --> screen
 | Piece | File |
 |---|---|
 | Framebuffer, overlay (`Modal`), backends | `kos/display.py` |
-| Pointer mark, arrow, colour, speed bend (Python, on a copy of the finished picture; the bend stops above the status line; neither is drawn while a password box is up) | `kos/pointer.py` |
-| The same drawing in assembly, used when `kos-core` is built | `store/core/native/draw.s`, `font.s`, `kos/coredraw.py` |
+| Pointer mark, arrow, colour, speed bend (the bend stops above the status line; neither is drawn while a password box is up) | `kos/pointer.py` |
+| The same drawing in assembly, used when `kos-core` is built | `store/core/native/draw.s`, `pointer.s`, `font.s`, `kos/coredraw.py` |
 | Text page surface (`run NAME`) | `kos/tui.py` |
 | Raw command stream, no drawing (`run cmd NAME`) | `kos/cmdsurface.py` |
 | Built-in bitmap font | `kos/font.py` |
 | What an app may send | `kos/protocol.py` |
 
 The two versions must give the same pixels (`tests/test_coredraw.py`): change the drawing, the font, the status
-line or the password box in both. The pointer is only in `kos/pointer.py`. `Scene` in `display.py` is the fallback; `Painter` in `coredraw.py` asks `kos-core draw`.
+line, the pointer, the bend or the password box in both. `Scene` in `display.py` is the fallback; `Painter` in `coredraw.py` asks `kos-core draw`.
 
 Backends: `FbdevBackend` (real `/dev/fb0`), `TerminalBackend` (truecolor
 terminal, two pixels per cell), `HeadlessBackend` (memory; tests).
