@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -53,6 +53,7 @@ class Ctx:
     authority: Authority
     caller: str
     go: Optional[tuple] = None      # where the desktop goes once the app has its answer (a script to start)
+    held: dict = field(default_factory=dict)    # what a handler keeps between two calls of the same running app
 
 
 HANDLERS: dict[str, Callable[..., dict]] = {}
@@ -210,10 +211,7 @@ def _files_read(ctx: Ctx, path: str, limit: int) -> dict:
 def _files_text(ctx: Ctx, path: str, at: int, back: bool, codes: bool) -> dict:
     from . import textfile
     try:
-        real = textfile.real_path(path)
-        named = os.path.abspath(os.path.expanduser(path))
-        # a link's own words come from the disk, so they are made safe before they reach the password prompt
-        shown = escape_text(real if real == named else f"{real} (that is where {named} leads)")
+        real, shown = _named(path)
         with ctx.authority.authorize("file.view", shown):
             part = textfile.PART
             while True:
@@ -223,6 +221,51 @@ def _files_text(ctx: Ctx, path: str, at: int, back: bool, codes: bool) -> dict:
                 part //= 2          # mostly characters that take several to write: send less of the file at once
     except textfile.TextFileError as e:
         raise ServiceError(str(e)) from None
+
+
+def _named(path: str) -> tuple[str, str]:
+    """(the real file, how the password prompt names it). A link's prompt says where it leads; the words in it come
+    from the disk, so they are made safe first."""
+    from . import textfile
+    real = textfile.real_path(path)
+    named = os.path.abspath(os.path.expanduser(path))
+    return real, escape_text(real if real == named else f"{real} (that is where {named} leads)")
+
+
+@service("picture.list")
+def _picture_list(ctx: Ctx, path: str) -> dict:
+    from . import picfile
+    try:
+        real, shown = _named(path)
+    except picfile.PictureFileError as e:
+        raise ServiceError(str(e)) from None
+    with ctx.authority.authorize("file.view", shown):
+        return picfile.folder(real)
+
+
+@service("picture.open")
+def _picture_open(ctx: Ctx, path: str, at: int) -> dict:
+    """A photo takes several answers. The first asks the password for this one file and reads all of it; the others
+    come from what was read then, for the same path and in this running app only, and end with the last part."""
+    from base64 import b64encode
+    from . import picfile
+    if not at:
+        ctx.held.pop("picture", None)
+        try:
+            real, shown = _named(path)
+            with ctx.authority.authorize("file.view", shown):
+                what, data = picfile.read(real)
+        except picfile.PictureFileError as e:
+            raise ServiceError(str(e)) from None
+        ctx.held["picture"] = (path, real, what, data)
+    held = ctx.held.get("picture")
+    if held is None or held[0] != path or at >= len(held[3]):
+        raise ServiceError("ask for the start of the picture first")
+    _, real, what, data = held
+    end = min(len(data), at + picfile.PART)
+    if end == len(data):
+        del ctx.held["picture"]
+    return {"path": real, "kind": what, "size": len(data), "end": end, "data": b64encode(data[at:end]).decode("ascii")}
 
 
 @service("scan.file")
@@ -1319,6 +1362,7 @@ class ServiceHost:
     def __init__(self, paths: Paths, caller: str, groups: frozenset[str]):
         self.paths, self.caller, self.groups = paths, caller, frozenset(groups)
         self.go: Optional[tuple] = None      # set by a handler, taken by the session after the answer is sent
+        self.held: dict = {}                 # gone with the running app
 
     def call(self, msg: dict, authority: Authority) -> dict:
         """``msg`` is a validated service message. Always returns a reply; never raises."""
@@ -1336,7 +1380,7 @@ class ServiceHost:
             fn = HANDLERS.get(spec.name)
             if fn is None:
                 raise ServiceError("this service is not implemented")
-            ctx = Ctx(self.paths, authority, self.caller)
+            ctx = Ctx(self.paths, authority, self.caller, held=self.held)
             data = scrub(fn(ctx, **args))
             if len(json.dumps(data)) > MAX_REPLY:
                 raise ServiceError("the answer is too large to send")

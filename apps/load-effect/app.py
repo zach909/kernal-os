@@ -1,4 +1,5 @@
-"""Load effect settings. It owns the ``load-effect`` shared folder and stores one value in it, ``effect``:
+"""Load effect settings: how windows and pictures arrive on the screen, and whether they stand up in 3D. The OS follows
+them for the windows of every graphical app (kos/windows3d.py). It owns the ``load-effect`` shared folder and stores one value in it, ``effect``:
 five whole numbers ``"ON 3D LX LY MS"``. It draws nothing of the effect itself. An app that wants to follow
 it declares ``uses:load-effect`` and the owner grants it: ``kos grant APP space:load-effect --level read``.
 
@@ -18,8 +19,10 @@ def encode(st):
 
 
 def decode(raw):
+    if raw is None:                     # never saved: what the OS does until something is (kos/windows3d.py DEFAULTS)
+        return {"on": True, "d3": True, "sun": 0, "ms": 16}
     st = {"on": False, "d3": False, "sun": 0, "ms": 40}
-    parts = (raw or "").split()
+    parts = raw.split()
     if len(parts) == 5 and all(p.lstrip("-").isdigit() for p in parts):
         on, d3, lx, ly, ms = (int(p) for p in parts)
         for i, (_, (sx, sy)) in enumerate(SUN):
@@ -30,18 +33,19 @@ def decode(raw):
 
 def rows(st):
     return [("e", "Arrival effect", "ON" if st["on"] else "off",
-             "point, out to full size, in to the outline, unblur"),
+             "windows grow out of a point; pictures too"),
             ("d", "3D layers", "ON" if st["d3"] else "off",
-             "each layer arrives at its own distance, mouse = vanishing point"),
+             "every window stands up, mouse = vanishing point"),
             ("s", "Sun", SUN[st["sun"]][0], "where the light comes from"),
             ("+/-", "Frame pause", f"{st['ms']} ms", "smaller is faster")]
 
 
 def tui_lines(st):
-    lines = ["", "  How pictures load", ""]
+    lines = ["", "  How windows and pictures load", ""]
     for key, name, value, note in rows(st):
         lines.append(f"  {key:<4} {name:<16} {value:<14} {note}")
-    lines += ["", "  Apps follow this only after: kos grant APP space:load-effect --level read"]
+    lines += ["", "  Every window follows this from the next app you open. An app's own pictures follow it",
+              "  only after: kos grant APP space:load-effect --level read"]
     if st["note"]:
         lines += ["", "  " + st["note"]]
     return lines

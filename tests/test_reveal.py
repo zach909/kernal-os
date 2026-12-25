@@ -425,7 +425,8 @@ class TestSettingsApp(unittest.TestCase):
 
     def test_the_settings_app_ignores_a_corrupt_saved_value(self):
         app = self.load("apps/load-effect/app.py", "load_effect_app2")
-        for raw in (None, "", "junk", "1 1 5 5 40", "1 1 -1 -1 forty"):
+        self.assertEqual(app.decode(None), {"on": True, "d3": True, "sun": 0, "ms": 16})     # never saved: what the OS does
+        for raw in ("", "junk", "1 1 5 5 40", "1 1 -1 -1 forty"):
             self.assertEqual(app.decode(raw), {"on": False, "d3": False, "sun": 0, "ms": 40})
 
     def test_both_apps_pack_through_the_proof_gate_and_only_ask_for_their_own_space(self):

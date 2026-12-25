@@ -1,0 +1,9 @@
+{
+  "name": "image-to-3d",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": ["graphical", "tui"],
+  "permissions": ["service:picture", "admin"],
+  "description": "Image to 3D - Opens a picture, finds the thing in it and makes it solid: outline, light, perspective, depth, back, colour. Turn it with the mouse, save it as OBJ."
+}
