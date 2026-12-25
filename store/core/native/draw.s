@@ -4,14 +4,16 @@
 #   the scene    what the app has drawn. Only this process has it.
 #   the output   what goes on the screen: OUTFD, a memory file kos/display.py reads.
 # An app's drawing can only ever land in the scene. Command 2 copies the scene to the output and then
-# draws what only the OS may draw, always in this order: status line, pointer, password box. So nothing
-# an app sends can cover or outlast the password box.
+# draws what only the OS may draw, always in this order: the bend around the pointer, the status line, and
+# then the pointer or the password box, never both. So nothing an app sends can cover or outlast the
+# password box, and the bend never reaches the status line. The pointer and the bend are in pointer.s.
 #
 #   request:   u32 length, u32 command, the bytes          answer: u32
 #   command 1  draw on the scene. u32 smallest, then ops. Ops that cover fewer screen pixels than
 #              `smallest` are left out; the answer is how many were.
-#   command 2  make the output. u32 scale, i32 pointer x, y (x = -1: none), u32 status characters,
-#              u32 lines in the password box (0: none), the status, then per line u32 characters and them.
+#   command 2  make the output. u32 scale, i32 pointer x, y (x = -1: none), u32 which way its arrow points
+#              (0 to 31), u32 how strong the bend is (0 to 8), u32 status characters, u32 lines in the
+#              password box (0: none), the status, then per line u32 characters and them.
 #              The answer is 0.
 #   an op:     u32 kind (0 clear, 1 rect, 2 line, 3 text), i32 a, b, c, d, u32 color (0x00RRGGBB).
 #              rect and line: as in kos/protocol.py. text: x, y, scale, characters, and then the characters.
@@ -25,6 +27,8 @@
 .equ SIDE_MAX, 16384
 .equ TEXT_MAX, 4096
 .equ SCALE_MAX, 64
+.equ HEADINGS, 32                       # ways the pointer's arrow can point
+.equ LEVELS, 8                          # strengths of the bend, besides none
 .equ OP_SIZE, 24
 .equ GLYPH_W, 5
 .equ GLYPH_H, 7
@@ -42,38 +46,6 @@
 .section .rodata
 word_draw:      .asciz "draw"
 .include "font.s"
-cursor_rows:                            # two bits a pixel, the leftmost lowest: 1 black, 2 white
-.macro CURSOR text
-    .set    bits, 0
-    .set    place, 0
-    .irpc   c, \text
-    .ifc    \c,X
-    .set    bits, bits | (1 << place)
-    .endif
-    .ifc    \c,o
-    .set    bits, bits | (2 << place)
-    .endif
-    .set    place, place + 2
-    .endr
-    .long   bits
-.endm
-.balign 4
-    CURSOR  X
-    CURSOR  XX
-    CURSOR  XoX
-    CURSOR  XooX
-    CURSOR  XoooX
-    CURSOR  XooooX
-    CURSOR  XoooooX
-    CURSOR  XooooooX
-    CURSOR  XoooooooX
-    CURSOR  XooooXXXXX
-    CURSOR  XooXooX
-    CURSOR  XoX_XooX
-    CURSOR  XX__XooX
-    CURSOR  X____XooX
-    CURSOR  _____XXX
-.equ CURSOR_ROWS, 15
 
 .section .bss
 .balign 16
@@ -514,32 +486,41 @@ glyph:
     mov     rax, qword ptr [rcx + rsi*8]
     ret
 
-# Command 2. On the stack: the scale, the pointer, how many status characters and lines, the box.
+# Command 2. On the stack: the scale, how many status characters and lines, the box.
 .equ OSCALE, 0
-.equ OX, 8
-.equ OY, 16
-.equ OSTATUS, 24
-.equ OLINES, 32
-.equ OLINE, 40
-.equ OBOX_X, 48
-.equ OBOX_Y, 56
+.equ OSTATUS, 8
+.equ OLINES, 16
+.equ OLINE, 24
+.equ OBOX_X, 32
+.equ OBOX_Y, 40
 make_output:
-    sub     rsp, 72
+    sub     rsp, 56
     call    next_u32
     lea     ecx, [rax - 1]
     cmp     ecx, SCALE_MAX - 1
     ja      strict_exit
     mov     qword ptr [rsp + OSCALE], rax
+    mov     qword ptr [rip + ptr_scale], rax
     call    next_u32
     movsxd  rax, eax
-    cmp     rax, SIDE_MAX
-    jg      strict_exit
-    mov     qword ptr [rsp + OX], rax
+    mov     qword ptr [rip + ptr_x], rax
+    mov     rbx, rax
     call    next_u32
-    movsxd  rax, eax
-    cmp     rax, SIDE_MAX
-    jg      strict_exit
-    mov     qword ptr [rsp + OY], rax
+    mov     qword ptr [rip + ptr_y], rax
+    cmp     rbx, -1
+    je      1f                                      # none
+    cmp     rbx, r12                                # unsigned: also below 0
+    jae     strict_exit
+    cmp     rax, r13
+    jae     strict_exit
+1:  call    next_u32
+    cmp     eax, HEADINGS
+    jae     strict_exit
+    mov     qword ptr [rip + ptr_heading], rax
+    call    next_u32
+    cmp     eax, LEVELS
+    ja      strict_exit
+    mov     qword ptr [rip + ptr_level], rax
     call    next_u32
     mov     qword ptr [rsp + OSTATUS], rax
     call    next_u32
@@ -551,6 +532,21 @@ make_output:
     mov     rcx, qword ptr [rip + draw_pixels]
     rep movsd
 
+    cmp     qword ptr [rsp + OLINES], 0             # the bend, above where the status line goes
+    jne     2f
+    cmp     qword ptr [rip + ptr_x], 0
+    jl      2f
+    cmp     qword ptr [rip + ptr_level], 0
+    je      2f
+    mov     rax, r13
+    cmp     qword ptr [rsp + OSTATUS], 0
+    je      1f
+    imul    rcx, qword ptr [rsp + OSCALE], LINE_HEIGHT
+    add     rcx, 2
+    sub     rax, rcx                                # below 1 there is nothing above it, and no bend
+1:  mov     qword ptr [rip + lens_limit], rax
+    call    lens
+2:
     mov     rax, qword ptr [rsp + OSTATUS]          # the status line
     test    eax, eax
     jz      1f
@@ -577,47 +573,10 @@ make_output:
 1:
     cmp     qword ptr [rsp + OLINES], 0
     jne     password_box
-    cmp     qword ptr [rsp + OX], 0
+    cmp     qword ptr [rip + ptr_x], 0
     jl      9f
-    call    pointer
-9:  add     rsp, 72
-    ret
-
-pointer:                                            # called with make_output's values 8 further up
-    push    rbx
-    push    0                                       # row
-.equ UP, 24
-1:  lea     rcx, [rip + cursor_rows]
-    mov     rax, qword ptr [rsp]
-    mov     ebx, dword ptr [rcx + rax*4]
-    xor     ecx, ecx                                # column
-2:  test    ebx, ebx
-    jz      4f
-    mov     r8d, ebx
-    and     r8d, 3
-    jz      3f
-    dec     r8d                                     # 1 -> black, 2 -> white
-    neg     r8d
-    and     r8d, WHITE
-    push    rcx
-    mov     rdx, qword ptr [rsp + 8 + UP + OSCALE]
-    mov     rdi, rcx
-    imul    rdi, rdx
-    add     rdi, qword ptr [rsp + 8 + UP + OX]
-    mov     rsi, qword ptr [rsp + 8]
-    imul    rsi, rdx
-    add     rsi, qword ptr [rsp + 8 + UP + OY]
-    mov     rcx, rdx
-    call    rect
-    pop     rcx
-3:  inc     ecx
-    shr     ebx, 2
-    jmp     2b
-4:  inc     qword ptr [rsp]
-    cmp     qword ptr [rsp], CURSOR_ROWS
-    jb      1b
-    pop     rax
-    pop     rbx
+    call    mark
+9:  add     rsp, 56
     ret
 
 # The password box: drawn last, over everything. Still on make_output's stack.
@@ -695,5 +654,5 @@ password_box:
     mov     rax, qword ptr [rsp + OLINE]
     cmp     rax, qword ptr [rsp + OLINES]
     jb      2b
-    add     rsp, 72
+    add     rsp, 56
     ret

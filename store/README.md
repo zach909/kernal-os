@@ -63,7 +63,8 @@ compares it with the Python checker on 24,000 random and damaged messages.
 
 And it draws the screen in graphical mode. `kos-core draw` is one helper per session (`kos/coredraw.py`), also in strict
 seccomp. What an app draws lands in a picture only that process has. The picture for the screen is made new each time:
-the app's drawing, the status line, the pointer, and last the password box, so an app cannot cover it. Python reads the
+the app's drawing, the bend around the mouse pointer, the status line, and last the pointer or the password box, so an
+app cannot cover it (`pointer.s` has the pointer and the bend). Python reads the
 result through a read-only mapping. `tests/test_coredraw.py` compares it with `kos/display.py` pixel for pixel, for every
 character there is.
 
