@@ -61,6 +61,7 @@ ACTIONS: dict[str, str] = {
     "device.keyboard": "boot keyboard",
     "device.desktop": "boot desktop",
     "app.open": "open app",
+    "app.storage": "open an app's level-sealed shared folders when you attach to it",
     "app.close": "close app",
     "app.permit": "give app permission to run",
     "app.revoke": "revoke app's permission to run",
