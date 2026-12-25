@@ -804,7 +804,7 @@ permit it, then `run graphical image-to-3d`. Everything is worked out in the app
    meet is the light. How dark a place is gives its angle to the light. Then perspective is looked at again without the shadows.
 4. **Solid.** An even thin sheet is blown up like a balloon, most where the outline is furthest away, to a predicted volume. Shading
    shapes it only inside one colour; what does not fit the light and the perspective is taken as colour. A visible box corner gives flat sides.
-5. **Back.** Round all the way, mirrored, twisted (like an S), or none, whichever the outline fits, and smoother than the front. The `k`
+5. **Back.** Round all the way, mirrored, twisted (like an S), or none, whichever the outline fits, and smoother than the front. The `b`
    key picks another.
 6. **Colour.** The middle of the nearby pixels, with the extremes cut off.
 

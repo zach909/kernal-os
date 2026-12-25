@@ -345,6 +345,8 @@ def build(picture, seed=None, kind=None):
     s.own_lines = perspective.lines(rgb, w, h, own)
     s.own_directions = perspective.directions(s.own_lines, w, h, 2) if len(s.own_lines) >= 3 else []
     s.corner = perspective.corner(s.own_lines, s.own_directions, o.away, w, h) if _angular(mask, w, h) else None
+    if not s.corner:                                # two lines are enough at a corner; anywhere else it takes three
+        s.own_directions = [d for d in s.own_directions if len(d.lines) >= 3]
     s.camera = perspective.camera(s.own_directions, w, h)
 
     s.symmetry = sym = symmetry(mask, w, h, lamp.paint)
