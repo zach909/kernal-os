@@ -22,7 +22,7 @@ APP_FOR_COMMAND = {
     "ls": "files",
     "cat": "files",
     "explore": "files",
-    "view": "files",
+    "view": "text-opener",
     "scan": "scanner",              # `scan file`; `scan watch` keeps running in the OS (it is a watcher)
     "optimize": "disk-care",
     "settle": "disk-care",

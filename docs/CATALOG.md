@@ -337,13 +337,19 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 
 The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in `pack_os`). Each asks the OS for what it shows or changes through the service layer (`kos/servicespec.py`); the permission it asks for is in the third column, and the password is typed in the OS's own prompt every time. `kos desktop install` installs them together.
 
-**19 apps.** The commands that now open them: `kos/launchmap.py`.
+**25 apps.** The commands that now open them: `kos/launchmap.py`.
 
 | App | Title | Asks the OS for | Opens for these commands | What it is / what it is not |
 |---|---|---|---|---|
 | `audit-log` | Audit Log | `service:audit` | `audit` | Reads the authorization log and checks its hash chain for tampering. Replaces `kos audit`. |
+| `ai-audit` | AI Audit | `service:aiaudit` | `aiaudit` | Everything the assistant did, why, and which permission allowed it; u undoes an action, U a whole run. Replaces nothing: new with `kos aiaudit`. |
+| `search-folders` | Search Folders | `service:search` | `searchfolders` | Choose which folders system search reads; the index stays on this computer, sealed. `kos searchfolders`. |
+| `autofill` | Autofill | `service:fillcard`, `service:autofill` | `autofill` | Your autofill card: names, emails, phones, addresses and dates any app may be offered for a field, plus what apps showed you. Sealed, local. `kos autofill`. |
+| `connections` | Connections | `service:connections`, `service:link` | `connections` | Networks, radios, USB, linked devices and open connections. Switches Wi-Fi and Bluetooth on or off, pauses or unlinks a device. Cannot join Wi-Fi or pair Bluetooth. `kos connections`. |
+| `shortcuts` | Shortcuts | `service:shortcuts` | `shortcuts` | See, find and change the keyboard shortcuts of the desktop, or use the keys of Windows, macOS, Debian or ChromeOS. A key moves the desktop, opens an app or runs a script. |
 | `security-check` | Security Check | `service:security` | `security` | Everything KOS can verify about itself; changes nothing. Replaces `kos security`. |
-| `files` | Files | `service:files`, `service:scan` | `ls`, `cat`, `explore`, `view` | Browse folders and zip files (never extracted), read text, scan what is selected. Replaces `kos ls`, `cat`, `explore`, `view`. Writing a file stays `kos write`: it needs the exclusive administrator keyboard. |
+| `files` | Files | `service:files`, `service:scan` | `ls`, `cat`, `explore` | Browse folders and zip files (never extracted), read text, scan what is selected. Replaces `kos ls`, `cat`, `explore`. Writing a file stays `kos write`: it needs the exclusive administrator keyboard. |
+| `text-opener` | Text Opener | `service:files` | `view` | Opens any Unix text file by its path: scripts, logs, settings, files with no ending, any size. Line numbers, find, wrap, end of file. Reads only. Replaces `kos view`. |
 | `scanner` | Scanner | `service:scan` | `scan` | Scans one file or zip for known-bad patterns. Replaces `kos scan file`. Watching a folder is still `kos scan watch`. |
 | `cells` | Kernel Cells | `service:cells` | `cell` | List, start and stop cells: separate Linux kernels on their own cores. Needs KVM. Replaces `kos cell`. |
 | `permissions` | Shared Folders | `service:permissions` | `grant`, `spaces` | Who may use which shared folder; grant and revoke. Replaces `kos grant` and `kos spaces`. Run permits are in Software Updates. |

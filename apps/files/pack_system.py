@@ -107,7 +107,7 @@ def make_files(host, entry=None):
         except Refused as e:
             return message('Open', [f'Refused: {e}'])
         head = [f"{it['name']}  ({d['size']} bytes" + (', binary' if d['binary'] else '') + (f", first {d['shown']} shown" if d['shown'] < d['size'] else '') + ')', '']
-        body = ['(binary data: not shown)'] if d['binary'] else d['text'].splitlines()
+        body = ['(binary data: not shown)'] if d['binary'] else d['lines']
         return ('push', TextView(it['name'], head + body))
 
     def go_to(screen):

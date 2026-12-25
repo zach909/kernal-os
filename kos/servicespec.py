@@ -153,6 +153,8 @@ SPECS: dict[str, Spec] = _specs(
     # files (browsing needs the password; so does reading)
     Spec("files.list", {"path": path()}, "a directory, or a zip as a directory (never extracted)"),
     Spec("files.read", {"path": path(), "limit": num(1, 262_144, 65_536)}, "the start of a file, as text"),
+    Spec("files.text", {"path": path(), "at": num(-1, 1 << 60, 0), "back": flag(False), "codes": flag(False)},
+         "one part of a text file of any size as lines, from byte at, or (back) the part that ends there; -1 is the end"),
     Spec("scan.file", {"path": path()}, "scan a file or zip for known-bad patterns"),
     # the firewall
     Spec("firewall.list", {}, "the owner's rules, the kernel's state, the recent connection log"),
