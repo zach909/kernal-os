@@ -71,7 +71,7 @@ land instead of getting lost in chat.
 - **Per-app permission prompts for specific resources.** `kos permit`
   (shipped) is a yes/no "may this app run at all" gate. What's still
   missing is finer-grained resource permissions the way `network` already
-  works: a clipboard permission (there isn't one yet), a "share this one
+  works: a "share this one
   file/folder with me" permission, beyond the general per-run cache every
   app already gets now.
 - **Signed app publishers.** `kos update`/`kos update all` refuse
@@ -320,7 +320,7 @@ the code is still on that branch:
 - **`open`/`ps`/`attach`/`close`, `boot desktop`, `cmd` mode, zip `cd`
   (`ls`/`cat`/`explore`), `kos activity`.** Multiple apps can run at once
   in the background under a small per-instance broker; `attach` connects
-  your terminal to one (Ctrl-C detaches, doesn't kill it); there's no
+  your terminal to one (Ctrl-Q detaches, doesn't kill it); there's no
   multi-app desktop view unless you explicitly `boot desktop`; a third
   mode (`cmd`) exposes the raw device-command stream with no drawing at
   all; `kos ls`/`kos cat`/`kos explore` walk real directories and zip

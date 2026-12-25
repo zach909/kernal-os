@@ -8,7 +8,8 @@ Flow for ``run graphical <app>`` (``run <app>`` is the same with a TUI page):
   3. The OS asks, in a trusted overlay:  "Boot mouse for <app>?"  -> password
   4. The OS asks:                        "Boot keyboard for <app>?" -> password
   5. Loop: device events become commands to the app; the app's commands
-     become pixels / text on screen. Ctrl-C always ends the session.
+     become pixels / text on screen. Ctrl-Q always ends the session. Ctrl-C
+     copies and Ctrl-V pastes (kos/clip.py); neither ever ends anything.
 
 Desktop sessions add three things, all driven by the OS and never by the app:
 ``preboot`` (devices already booted by the desktop's own password carry over
@@ -32,7 +33,7 @@ import time
 from collections import deque
 from typing import Optional
 
-from . import keylayout
+from . import clip, keylayout
 from .auth import AuthError, Authority, AuthorizationDenied
 from .display import Modal
 from .devices import DeviceError
@@ -80,7 +81,7 @@ class SessionPrompter:
         """A yes that stands in for the password (kos/elevate.py). The app chooses when it asks, so it could ask
         just as you are about to press Y for something else. Only a key pressed after one second with no key at
         all counts, and only Y, N or Esc."""
-        early = [ev for ev in self.s.pending if ev["type"] == "interrupt"]      # Ctrl-C is never dropped
+        early = [ev for ev in self.s.pending if ev["type"] == "interrupt"]      # Ctrl-Q is never dropped
         self.s.pending.clear()
         self.s.pending.extend(early)
         self.s.show_modal(Modal(question, ["Press Y to allow, N to refuse."]))
@@ -153,7 +154,8 @@ class Session:
                  search_to: Optional[str] = None, shortcuts: Optional[dict] = None,
                  outcome: Optional[dict] = None, vault=None, extensions: Optional[dict] = None,
                  guard: Optional[Guard] = None, allow_network: Optional[bool] = None,
-                 app_pid: Optional[int] = None, status_ok: bool = False, services=None):
+                 app_pid: Optional[int] = None, status_ok: bool = False, services=None,
+                 clipboard: Optional[clip.Clipboard] = None):
         self.name, self.mode = name, mode
         # A layer with no pointer (the text layer) is never offered the mouse.
         self.has_pointer = getattr(surface, "has_pointer", True)
@@ -179,6 +181,9 @@ class Session:
         # key chord -> where the desktop goes (kos/shortcuts.py). Given by the OS's desktop, never by an app;
         # a chord here is the OS's and the app never sees it.
         self.shortcuts = dict(shortcuts or {})
+        self.clipboard = clipboard or clip.SHARED
+        self.page: Optional[dict] = None    # the last thing the app drew: what Ctrl-C copies from
+        self._copy_until = 0                # until then the app may say what its Ctrl-C copies, once
         self.outcome = outcome
         self.switch: Optional[tuple[str, str]] = None
         self.log = log
@@ -210,7 +215,7 @@ class Session:
         devs = " ".join(f"{d}:{'ON' if d in self.booted else 'off'}" for d in self.device_names)
         notice = self.notice if time.monotonic() < self._notice_until else ""
         admin = " ADMINISTRATOR" if self._as_admin() else ""
-        self.surface.set_status(f" {self.name} [{self.mode}]{admin} {devs} | Ctrl-C quits"
+        self.surface.set_status(f" {self.name} [{self.mode}]{admin} {devs} | Ctrl-C copies, Ctrl-Q leaves"
                                 + (f" | {notice}" if notice else ""))
         self.surface.render()
         # a surface that held a change back (the text layer prints a page at most every 250 ms)
@@ -282,12 +287,18 @@ class Session:
                 self._switch(("instance", self.search_to))
             return
         if t == "key":
+            if ev["key"] in clip.COPY and ev["key"] not in self.shortcuts:
+                self._copy(ev["key"] == clip.COPY_PAGE)      # reads the screen for you: no booted device needed
+                return
             if "keyboard" not in self.booted:
                 self.flash("keyboard not booted for this app")
                 return
             move = self.shortcuts.get(ev["key"])
             if move:
                 self._switch(move)
+                return
+            if ev["key"] in clip.PASTE:
+                self._paste()
                 return
             self._send({"cmd": "key", "key": ev["key"]})
             return
@@ -312,6 +323,45 @@ class Session:
         elif t == "scroll":
             self._send({"cmd": "scroll", "dy": ev["dy"], "x": x, "y": y})
 
+    COPY_ANSWER_NS = 2_000_000_000
+
+    def _copy(self, whole: bool) -> None:
+        """Ctrl-C. The OS copies from the page itself, so it works in every app, even one that hangs. The app is
+        told too, and may name what is picked in it (``request copy``) for the next two seconds."""
+        text, page = clip.pick(clip.page_rows(self.page), whole)
+        if text:
+            self.clipboard.put(text)
+            self.flash(f"copied the page, {len(text)} characters" if page else self._copied(text))
+        else:
+            self.flash("nothing to copy here")
+        self._copy_until = 0
+        if "keyboard" in self.booted and not whole:
+            self._copy_until = time.monotonic_ns() + self.COPY_ANSWER_NS
+            self._send({"cmd": "key", "key": "ctrl-c"})
+
+    @staticmethod
+    def _copied(text: str) -> str:
+        line = " ".join(text.split())
+        return f"copied: {line[:40]}{'...' if len(line) > 40 else ''}"
+
+    def _on_copy(self, msg: dict) -> None:
+        ok = time.monotonic_ns() < self._copy_until
+        self._copy_until = 0
+        if ok:
+            self.clipboard.put(msg["text"])
+            self.flash(self._copied(msg["text"]) if msg["text"].strip() else "copied something empty")
+        self._send({"cmd": "result", "action": "copy", "ok": ok,
+                    "detail": "" if ok else "an app may only copy when Ctrl-C is pressed in it"})
+
+    def _paste(self) -> None:
+        text = self.clipboard.text
+        if not text:
+            self.flash("nothing copied yet")
+            return
+        self._send({"cmd": "paste", "text": text})
+        self.flash(f"pasted {len(text)} characters" if clip.field(clip.page_rows(self.page))
+                   else "paste: no text field on this page")
+
     def _bounds(self) -> tuple[int, int]:
         """The size of the screen an event's coordinates must fall in."""
         s = self.surface
@@ -330,6 +380,7 @@ class Session:
             if emit:
                 emit("<", msg)
             if msg["cmd"] in ("screen", "frame"):
+                self.page = msg
                 self.surface.present(msg)
                 self.surface_dirty = True
             elif msg["cmd"] == "log":
@@ -401,7 +452,9 @@ class Session:
         if topic == "keyboard":
             return [["state", "booted" if "keyboard" in self.booted else "not booted"],
                     ["backend", backend],
-                    ["Ctrl-C", "always the OS's"],
+                    ["Ctrl-C", "copies; it never stops an app"],
+                    ["Ctrl-V", "pastes"],
+                    ["Ctrl-Q", "leaves the app (always the OS's)"],
                     ["Windows key", "search popup (the OS keeps it)" if self.search_to else "does nothing here"]]
         w, h = self.surface.hello_size()
         return [["mode", self.mode], ["width", str(w)], ["height", str(h)],
@@ -434,6 +487,9 @@ class Session:
     def _on_request(self, msg: dict) -> None:
         if msg["action"] == "status":
             self._on_status(msg)
+            return
+        if msg["action"] == "copy":
+            self._on_copy(msg)
             return
         if self.bridge is None:
             self._send({"cmd": "result", "action": msg["action"], "ok": False,

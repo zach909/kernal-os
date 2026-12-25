@@ -28,6 +28,7 @@ import select
 from collections import deque
 from typing import Iterator, Optional
 
+from . import clip
 from .ui import Frame, div, img, render, text      # GPUI-style elements: div() / text() -> Canvas.paint
 
 
@@ -171,10 +172,22 @@ class App:
         self._drawn_pages = False       # the OS asked for graphical and this app draws pages
         self._page_buttons: list = []
         self._page_size = (80, 24)      # the drawing area in cells
+        self.pasted = ""                # the last text the owner pasted here (Ctrl-V)
+        self._typing: deque = deque()   # pasted characters still to be typed into the field on the page
+        self._page: Optional[dict] = None   # the last page drawn, and one held back while pasting
+        self._held: Optional[dict] = None
+        self._field: Optional[tuple] = None     # (kind, page title) of the field being pasted into
 
     def send(self, obj: dict) -> None:
         """Send one message to the OS. TypeError if a number in it is not whole."""
         _whole(obj, str(obj.get("cmd", "message")))
+        if obj.get("cmd") in ("screen", "frame"):
+            if not self._drawn_pages:   # else screen() has kept the page as text
+                self._page = obj
+            self._held = None
+            if self._typing:            # a page for every pasted letter would only flicker: the last one counts
+                self._held = obj
+                return
         self._sock.sendall(json.dumps(obj, separators=(",", ":")).encode() + b"\n")
 
     def _read_event(self) -> Optional[dict]:
@@ -188,8 +201,31 @@ class App:
                 return ev
         return None
 
+    def _type_next(self) -> Optional[dict]:
+        """The next pasted character as a key, or None when the field it went into is gone (a page without one
+        takes letters as commands). A line break in a field of one line is a space: it must not send it off."""
+        page = self._page or {}
+        rows = clip.page_rows(page)
+        into = clip.field(rows)
+        if into:
+            self._field = (into, page.get("title"))
+        elif self._field and self._field[1] == page.get("title") and max(map(len, rows), default=0) >= self.width - 4:
+            into = self._field[0]       # the same page, and the line ran off its edge with the cursor
+        if not into:
+            self._typing.clear()
+            return None
+        ch = self._typing.popleft()
+        return {"cmd": "key", "key": ch if ch != "\n" else ("enter" if into == "area" else " ")}
+
     def events(self) -> Iterator[dict]:
         while True:
+            if self._typing:
+                ev = self._type_next()
+                if ev is not None:
+                    yield ev
+                continue
+            if self._held:
+                self.send(self._held)
             ev = self._queue.popleft() if self._queue else self._read_event()
             if ev is None:
                 return
@@ -213,6 +249,13 @@ class App:
                 self.devices.add(ev.get("device", ""))
             elif cmd == "extensions":
                 self.extensions = list(ev.get("items", []))
+            elif cmd == "paste":
+                self.pasted = str(ev.get("text", ""))
+                if clip.field(clip.page_rows(self._page)):
+                    self._typing.extend(self.pasted)
+                    self._field = None
+                    continue
+                ev = {"cmd": "key", "key": "ctrl-v"}        # no field here: the app may know what to do with it
             elif cmd == "quit":
                 return
             yield ev
@@ -387,6 +430,7 @@ class App:
     # --- commands the app can issue -------------------------------------
     def screen(self, title: str, lines: list[str], status: str = "") -> None:
         if self._drawn_pages:
+            self._page = {"cmd": "screen", "title": title, "lines": lines}
             canvas, self._page_buttons = page_canvas(*self._page_size, title, lines, status)
             self.present(canvas)
             return
@@ -453,6 +497,11 @@ class App:
                 self.ai_error = "quit"
                 return []
             self._queue.append(ev)
+
+    def copy(self, text: str) -> None:
+        """Say what the owner's Ctrl-C copies here (call it on the key "ctrl-c"; refused at any other time).
+        Without it the OS copies the line with the cursor, the picked row or the page."""
+        self.send({"cmd": "request", "action": "copy", "text": text[:clip.MAX_TEXT]})
 
     def request_status(self, topic: str) -> None:
         """Ask how 'mouse', 'keyboard' or 'display' stands (needs 'ask:status'). The answer is an event:

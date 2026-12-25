@@ -6,7 +6,7 @@ look before you save. Saving asks the OS (``service keyboard.change``) and the O
 layout then works in every app.
 
 It never opens a device and it cannot type into another app: what you type here stays here and is not kept.
-Up/Down pick a setting, Left/Right change it, Enter saves, Esc puts back what is in force. Ctrl-C is the OS's.
+Up/Down pick a setting, Left/Right change it, Enter saves, Esc puts back what is in force. Ctrl-Q is the OS's.
 """
 
 import unicodedata
@@ -212,7 +212,7 @@ def under(kb, width):
         lines.append("This is a terminal: it uses its own layout. Yours works on the KOS screen itself.")
     elif kb.saved["layout"] != "us":
         lines.append("Passwords are still typed as on a US keyboard, as at start-up.")
-    keeps = [f"{k}: {v}" for k, v in kb.fields.items() if k in ("Ctrl-C", "Windows key")]
+    keeps = [f"{k}: {v}" for k, v in kb.fields.items() if k in ("Ctrl-C", "Ctrl-Q", "Windows key")]
     if keeps:
         lines.append("   ".join(keeps))
     return lines

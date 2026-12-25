@@ -2,7 +2,7 @@
 Run with: python3 -m unittest tests.test_shortcuts_app
 
 What is checked: a key of the owner's can only make a move the desktop already has, open an app, or be off; it can
-never be Ctrl-C, the bare Windows key or ordinary typing; every key that is accepted is one the keyboard really sends;
+never be Ctrl-C, Ctrl-V, Ctrl-Q, the bare Windows key or ordinary typing; every key that is accepted is one the keyboard really sends;
 reading and changing need the password; the file is sealed and a damaged one costs the keys, never the desktop; the
 running desktop gets a change at once; and the app does all of it by scripted keys against the real services."""
 
@@ -64,7 +64,7 @@ class TestWhatAKeyMayBe(unittest.TestCase):
             self.assertEqual((shortcuts.own_chord(a), shortcuts.own_chord(b)), (want, want))
 
     def test_the_os_keys_and_ordinary_typing_are_refused(self):
-        for bad in ("Ctrl + C", "ctrl-c", "Ctrl + Shift + C", "Ctrl + Alt + C", "Win + Ctrl + C", "Win", "Ctrl", "a", "Enter",
+        for bad in ("Ctrl + C", "Ctrl + V", "Ctrl + Q", "Ctrl + Shift + V", "ctrl-c", "Ctrl + Shift + C", "Ctrl + Alt + C", "Win + Ctrl + C", "Win", "Ctrl", "a", "Enter",
                     "Esc", "Tab", "Shift + A", "Shift + Tab", "Ctrl + Tab", "Ctrl + Up", "", "+", "Win + ", "Win + Banana",
                     "Ctrl + Alt + Shift + Win + Backspace", "Win + \x1b", "Win + e\n+ x"):
             with self.assertRaises(shortcuts.ShortcutError, msg=repr(bad)):
@@ -121,6 +121,12 @@ class TestOwnKeys(Env):
         with self.assertRaisesRegex(shortcuts.ShortcutError, "installed"):
             shortcuts.set_own(self.paths, self.auth(), "Win + B", "open:nope", lambda: ["calculator"])
         self.assertEqual(self.own(), {})
+
+    def test_a_key_chosen_before_the_os_took_it_costs_only_that_key(self):
+        shortcuts.set_own(self.paths, self.auth(), "Win + B", "files")
+        with self.auth().authorize("shortcuts.change") as g:
+            shortcuts._save_own(self.paths, g, {"super-b": "files", "ctrl-q": "home", "ctrl-v": "search"})
+        self.assertEqual(self.own(), {"super-b": "files"})
 
     def test_own_keys_go_on_top_of_any_profile_and_come_off_again(self):
         shortcuts.choose(self.paths, self.auth(), "windows")

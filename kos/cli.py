@@ -24,7 +24,7 @@
     kos overlay show [FOLDER]       the merged files and who provides each (password)
     kos overlay conflicts           every file more than one mod provides, who wins (password)
     kos ps                          list apps opened with 'kos open'
-    kos attach ID                   connect your terminal to an open app (Ctrl-C detaches)
+    kos attach ID                   connect your terminal to an open app (Ctrl-Q detaches)
     kos close ID                    stop an app opened with 'kos open'
     kos control ID mouse move X Y / click BUTTON X Y / scroll DY X Y
     kos control ID keyboard KEY [KEY...]   drive a booted device with a command
@@ -36,7 +36,7 @@
     kos permit NAME                 give an app permission to run (password still needed every run)
     kos permit --revoke NAME        take that away
     kos scan file PATH              scan a file or zip right now (no password needed)
-    kos scan watch DIR...           scan every file written here until Ctrl-C (password to start)
+    kos scan watch DIR...           scan every file written here until Ctrl-C, or Ctrl-Q in the KOS shell (password)
     kos update all --from DIR       update every installed app that's newer in DIR, scanned first
     kos optimize                    recompress apps, prune dead state, reclaim disk space
     kos debian check|upgrade|confirm|undo|status   upgrade this Debian machine to KOS in place
@@ -1160,7 +1160,7 @@ def cmd_scan(args, paths: Paths) -> int:
         for d in protected_dirs:
             print(f"unlocked (protected): {d}")
         print(f"watching {', '.join(args.dirs)} - every file written here is scanned. "
-              "Ctrl-C to stop; a protected directory relocks the instant this stops.")
+              "Ctrl-C to stop (Ctrl-Q in the KOS shell); a protected directory relocks the instant this stops.")
 
         def on_hit(hit: "ScanHit") -> None:
             try:
@@ -1870,6 +1870,12 @@ def cmd_runtimes(args, paths: Paths) -> int:
 def cmd_line(args, paths: Paths) -> int:
     """The line shell. Every line is a command - in any language in the
     lexicon - or it is refused. Code is never run here."""
+    from .lang import HELP, run_shell
+    from .term import ctrl_c_stops_nothing
+    if sys.stdin.isatty():
+        print("KOS - every line is a command, in your own language. Type 'help'.")
+    with ctrl_c_stops_nothing():
+        return run_shell(_execute_line, input, print, explain=args.explain)
     from .lang import run_shell
     from .quickai import Assistant
     assistant = Assistant(paths, lambda: _authority(paths)[0], _known)

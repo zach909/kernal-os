@@ -274,9 +274,9 @@ class TestDisplayAndInput(unittest.TestCase):
         self.assertIn((255, 204, 0), {fb.pixel(x, 50) for x in range(160)})   # overlay border drawn last
 
     def test_key_parser(self):
-        ev = KeyParser().feed(b"a\x1b[A\r\x03\x1b[<0;5;3M")
+        ev = KeyParser().feed(b"a\x1b[A\r\x03\x11\x1b[<0;5;3M")
         self.assertEqual([e.get("key", e["type"]) for e in ev],
-                         ["a", "up", "enter", "interrupt", "button"])
+                         ["a", "up", "enter", "ctrl-c", "interrupt", "button"])
         self.assertEqual((ev[-1]["x"], ev[-1]["y"]), (4, 2))
 
     def test_evdev_translate(self):
@@ -915,7 +915,7 @@ def _stop_leftover_brokers(paths) -> None:
 class TestOpenAttachClose(Env):
     """The `open`/`ps`/`attach`/`close` lifecycle, exercised in cmd mode so
     no real terminal is needed: `open` launches the app in the background
-    under a broker, `attach` drives it, Ctrl-C detaches (app keeps running),
+    under a broker, `attach` drives it, Ctrl-Q detaches (app keeps running),
     `close` actually stops it."""
 
     def tearDown(self):
@@ -966,7 +966,7 @@ class TestOpenAttachClose(Env):
         devices.push(*keys("y"), *keys(PW), {"type": "key", "key": "enter"})   # mouse
         devices.push(*keys("y"), *keys(PW), {"type": "key", "key": "enter"})   # keyboard
         devices.push({"type": "button", "button": "left", "pressed": True, "x": 1, "y": 1})
-        devices.push({"type": "interrupt"})  # Ctrl-C: must DETACH, not kill the app
+        devices.push({"type": "interrupt"})  # Ctrl-Q: must DETACH, not kill the app
         code = s.run(first_frame_timeout=0.2)
         os.close(w_fd)
         self.assertEqual(code, 0)
@@ -2360,17 +2360,17 @@ class TestDesktopNavigation(unittest.TestCase):
 
         return Desktop(home, library, attach).run(), calls
 
-    def test_starts_on_the_taskbar_and_ctrl_c_there_leaves(self):
+    def test_starts_on_the_taskbar_and_ctrl_q_there_leaves(self):
         code, calls = self.run_desktop([{"exit_code": 0}])
         self.assertEqual(code, 0)
         self.assertEqual([c[0] for c in calls], ["taskbar-111111"])
         self.assertEqual(calls[0][1]["right_click_to"], "library-222222")
 
-    def test_ctrl_c_in_an_app_returns_to_the_taskbar_not_out_of_the_desktop(self):
+    def test_ctrl_q_in_an_app_returns_to_the_taskbar_not_out_of_the_desktop(self):
         code, calls = self.run_desktop([
             {"switch": ("instance", "hello-333333"), "booted": ["mouse", "keyboard"]},
-            {"switch": None},            # Ctrl-C inside hello -> back home
-            {"exit_code": 0}])           # Ctrl-C on the taskbar -> leave
+            {"switch": None},            # Ctrl-Q inside hello -> back home
+            {"exit_code": 0}])           # Ctrl-Q on the taskbar -> leave
         self.assertEqual([c[0] for c in calls], ["taskbar-111111", "hello-333333", "taskbar-111111"])
         self.assertEqual(calls[1][1]["preboot"], ("mouse", "keyboard"))   # devices carried over
         self.assertEqual(calls[2][1]["preboot"], ("mouse", "keyboard"))

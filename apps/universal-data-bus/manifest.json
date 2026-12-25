@@ -7,5 +7,5 @@
     "tui"
   ],
   "permissions": [],
-  "description": "Universal Data Bus - Not built: apps cannot pass rich objects to each other. They share records only through shared folders the owner grants (`kos grant`, `kos spaces`); there is no common clipboard o"
+  "description": "Universal Data Bus - Not built: apps cannot pass rich objects to each other. They share records only through shared folders the owner grants (`kos grant`, `kos spaces`); copy and paste moves plain tex"
 }

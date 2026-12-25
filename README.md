@@ -359,7 +359,7 @@ power on
 | Password on everything | `kos/auth.py`: scrypt-derived master key; every action (`app.run`, `device.mouse`, `file.view`, ...) needs the password typed for *that* action. All decisions go to a tamper-evident audit log: hash-chained, with every grant anchored to your password (`kos audit`, `kos audit --verify`). |
 | 7 KiB core (`micro/`) | `micro/`, `make -C micro check`: a separate C99 core with the KOS rules in miniature (password for every action, bytecode apps verified at every launch, default-deny requests, audit ring, hostile-input checks) in **512 bytes of RAM** measured on the host (globals 248 + peak stack 264) against a 7,168 byte budget, fuzzed under ASan/UBSan. **Not covered:** never run on a real microcontroller or emulator; no encryption; no password hashing (the board supplies `hal_pw_check`); no network or firewall; no persistence or installer; no hardware memory protection. See `micro/README.md`. |
 | Apps are zip files that are never unzipped | `kos/kapp.py`, `kos/loader.py`: the zip is stored as-is, sealed with a password-derived key. At run time it's copied into a sealed in-RAM file (memfd) and run from there. A modified zip refuses to run. |
-| Mouse/keyboard are "booted" | `kos/devices.py`, `kos/session.py`: apps never touch devices. The OS reads them and sends **commands** (`key`, `pointer`, `button`) to the app; the app answers with commands (`screen`, `frame`) that the OS checks and draws. Password prompts are an OS overlay the app can't see or cover. Ctrl-C always quits. |
+| Mouse/keyboard are "booted" | `kos/devices.py`, `kos/session.py`: apps never touch devices. The OS reads them and sends **commands** (`key`, `pointer`, `button`) to the app; the app answers with commands (`screen`, `frame`) that the OS checks and draws. Password prompts are an OS overlay the app can't see or cover. Ctrl-Q always leaves the app; Ctrl-C copies and Ctrl-V pastes (`kos/clip.py`), and neither ever stops anything. |
 | Everything goes through the security system | Apps run as `nobody` under Landlock + namespaces + a seccomp denylist (`kos/sandbox.py`): no reading your files, no writing, no network unless you allow it with your password, no `bpf`/`io_uring`/`perf`/keyring syscalls, 1 GiB of memory and 64 MiB per file at most. If the kernel can't enforce Landlock, apps don't start. The seccomp filter is x86_64 only (`kos doctor` says so). |
 | Multi-kernel in parallel | `kos/cells.py`: a *cell* is a separate Linux kernel (KVM micro-VM) pinned to its own CPU cores. `run hello --cell c1` runs the app inside it over the same command protocol. |
 | Virus scanning | `kos/scan.py`: a static/heuristic scanner (EICAR + hand-written rules for reverse shells, obfuscated `eval`, credential-file reads, fork bombs, curl-pipe-shell, ...) that recurses into zips without extracting them. Every `install` and `update` is scanned *before* the password prompt; a flagged file is quarantined, never installed. `kos scan watch DIR` scans every file written under a directory - started with your password, like a cell, so it's bounded and visible, not a silent background daemon. |
@@ -422,7 +422,7 @@ what is wrong without being asked:
 
 The best copy is the valid one with the highest generation (ties: the value most copies hold). It asks the
 OS for `storage` and nothing else. Keys: up/down change the number, `c` check now, `d` damage a copy so you
-can watch it heal, Ctrl-C back.
+can watch it heal, Ctrl-Q back.
 
 ```
 kos pack store/apps/healing -o dist/healing.kapp
@@ -569,9 +569,19 @@ kos shortcuts mine                           # your own keys (password); kos sho
 **The Shortcuts app** lists every key the desktop takes, lets you choose the system whose keys you know, and lets you
 give any key something else to do: one of the desktop's moves (search, App Library, home, the app before, Files,
 Settings, Activity, Terminal, Help), any installed app, or nothing. Press `n` and hold the keys, or type them. A key of
-your own needs Ctrl, Alt or Win (or an F key), so it can never swallow typing; Ctrl+C and the Windows key alone stay the
+your own needs Ctrl, Alt or Win (or an F key), so it can never swallow typing; Ctrl+C, Ctrl+V, Ctrl+Q and the Windows key alone stay the
 OS's. One password shows the list, one more makes each change, and the OS's prompt names the key and what it will do. A
 change made in the app works as soon as you leave it; one made with `kos shortcuts` works from the next desktop boot.
+
+**Copy and paste.** Ctrl+C copies and never stops a program. It copies the line you are on (the text field with the
+cursor, or the picked row of a list), or the whole page when there is none; Ctrl+Shift+C is always the whole page (on
+KOS's own screen: a terminal sends it as Ctrl+C). Ctrl+V types the text into the text field you are in, in the same app
+or another one on the desktop. The status bar says what was copied. No app can read the clipboard: it gets the text
+only when you press Ctrl+V in it. The clipboard is in memory only and gone when the desktop ends. **Ctrl+Q** leaves an
+app, also one that hangs: on the desktop the app stays open (`kos close ID` stops it), and an app
+started with `kos run` ends. In the KOS shell Ctrl+Q stops the command that is running. Not there yet: selecting text
+with the mouse, copying the part of a line that runs off the screen, more than 10,000 characters, pictures, and a
+clipboard history. Copy does not work in an app that draws its text as shapes, and password prompts take no paste.
 
 **Scripts.** Press `s` in the Shortcuts app to write a script: a saved list of KOS commands, one on each line, such as
 `open calculator` or `backup list`. Start it from the app, or give it a key (`k`, or
@@ -647,7 +657,7 @@ kos remove NAME / kos list
 run [graphical|text|cmd] NAME   run in the foreground: text page, graphical, plain text, or raw command stream
 kos open [graphical|text|cmd] NAME   open in the background, return immediately
 kos ps                     apps opened with 'kos open'
-kos attach ID               connect your terminal to one (Ctrl-C detaches, doesn't kill it)
+kos attach ID               connect your terminal to one (Ctrl-Q detaches, doesn't kill it)
 kos close ID                actually stop one
 kos ai set|show|clear       the one AI endpoint (password; key from $KOS_AI_KEY or a hidden prompt, never argv)
 kos model fetch|start|tune|stop|status|list|remove   the assistant's own model on this computer (kos setup offers it)
@@ -664,7 +674,7 @@ kos grant APP space:NAME    opens the Shared Folders app: let an app into a shar
 kos spaces                  opens the Shared Folders app: who has access to what
 kos dirs APP                an app's cache / data / run folders
 kos scan file PATH          opens the Scanner app (it asks the password to read the file)
-kos scan watch DIR...       scan every file written here until Ctrl-C (password to start)
+kos scan watch DIR...       scan every file written here until Ctrl-C, or Ctrl-Q in the KOS shell (password)
 kos scan watch DIR... --background   same, but backgrounded like 'kos open'
 kos scan jobs / kos scan stop ID     list / stop a background watch
 kos update all --from DIR   update every installed app that's newer in DIR, all scanned first
@@ -780,7 +790,7 @@ picture just appears. `load-preview` is a small demo app that does all of this o
 Several apps can be open at once: `kos open` launches one in the background
 and hands your shell straight back. `kos ps` lists what's open, `kos attach
 ID` connects your terminal/mouse/keyboard to one of them (each device still
-needs booting with the password for that terminal), and Ctrl-C detaches
+needs booting with the password for that terminal), and Ctrl-Q detaches
 without killing it - only `kos close` does that. There's no multi-app
 desktop view unless you ask for one with `kos boot desktop`.
 
@@ -1062,7 +1072,7 @@ installed app, and a bar along the bottom with Start and what is open; the plain
 `desktop` is not installed), the **App Library** and the **search** popup as background apps and moves your terminal
 between running apps: desktop → pick an app → attach; **right mouse anywhere → App Library**; **Windows key anywhere
 → search popup** (type letters, up/down, enter opens, escape goes back);
-Ctrl-C returns home; Ctrl-C on the home screen leaves (nothing is closed).
+Ctrl-Q returns home; Ctrl-Q on the home screen leaves (nothing is closed).
 Mouse and keyboard are booted once, with your password, and carry over as you
 move. Opening a new app from the library asks for your password in the OS's own
 prompt, which no app can see or cover. Any app can be part of this: give it

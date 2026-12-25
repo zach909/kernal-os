@@ -20,8 +20,8 @@ What a shortcut can do, and what it can never do
   (kos/crypto.py), so nothing else can add a key to it: a file that was edited, swapped or half written is
   refused whole, and the desktop then uses the profile alone and says so. It can name only what this file
   allows, checked again on every read.
-* **Some keys are never a shortcut.** Ctrl-C is the OS's in every form (it leaves the app; on Windows it
-  copies: say so to people), and while the OS's password prompt is up no key reaches anything but the
+* **Some keys are never a shortcut.** Ctrl-Q is the OS's (it leaves the app), and so are Ctrl-C and Ctrl-V
+  (copy and paste, kos/clip.py: they never stop anything). While the OS's password prompt is up no key reaches anything but the
   prompt. A binding for a reserved key is a test failure, not a setting.
 * **A key the OS takes never reaches the app.** That is the cost of a shortcut. A key whose action KOS
   does not have yet (lock, screenshot, clipboard history...) is not taken: it goes to the app as before,
@@ -75,7 +75,7 @@ ACTIONS: dict = {a.id: a for a in (
     Action("screenshot", "Take a screenshot",
            missing="apps cannot read the screen by design, and the OS has no capture of its own yet"),
     Action("clipboard-history", "Clipboard history",
-           missing="there is no clipboard shared between apps (apps never talk to each other directly)"),
+           missing="the clipboard holds one text, the last one you copied"),
     Action("power-menu", "Power menu", missing="not built yet: use the computer's power button"),
     Action("sign-out", "Sign out", missing="KOS has one owner and no sessions to sign out of"),
     Action("console-switch", "Switch text console",
@@ -86,9 +86,9 @@ ACTIONS: dict = {a.id: a for a in (
            missing="use Activity to see what is open and 'kos close ID' to stop it"),
 )}
 
-# Keys no profile may take. Ctrl-C (in every form) is the OS's interrupt; the translator never sends it as
-# a key, but a binding naming it would read as if it worked.
-RESERVED = frozenset({"ctrl-c", "ctrl-shift-c"})
+# Keys no profile may take, nor the owner's own keys. Ctrl-Q is the OS's interrupt; the translator never sends it
+# as a key, but a binding naming it would read as if it worked. The others copy and paste.
+RESERVED = frozenset({"ctrl-q", "ctrl-c", "ctrl-shift-c", "ctrl-v", "ctrl-shift-v"})
 
 
 # ---- writing a chord the way people write it ------------------------------------------------------------
@@ -154,13 +154,13 @@ PROFILES: dict = {p.name: p for p in (
         ("Win", "search"), ("Win + E", "files"), ("Win + I", "settings"), ("Win + R", "search"),
         ("Win + X", "app-library"), ("Win + D", "home"), ("Win + L", "lock"), ("Win + Shift + S", "screenshot"),
         ("Win + V", "clipboard-history"), ("Ctrl + Shift + Esc", "task-manager"), ("Alt + Tab", "switch"),
-    ), notes=("Ctrl+C leaves the app in KOS (it is the OS's), it does not copy.",
+    ), notes=("Ctrl+C copies and Ctrl+V pastes. Ctrl+Q leaves the app.",
               "Ctrl+Alt+Del is not a shortcut in KOS.")),
     Profile("debian", "Debian / Ubuntu (GNOME)", (
         ("Super", "search"), ("Ctrl + Alt + T", "terminal"), ("Ctrl + Alt + F1", "console-switch"),
         ("Super + D", "home"), ("Ctrl + Alt + D", "home"), ("Super + L", "lock"), ("Alt + F2", "search"),
         ("Print", "screenshot"), ("Alt + Tab", "switch"), ("Super + Tab", "switch"),
-    ), notes=("Ctrl+C in a terminal app still stops the app: in KOS it leaves it.",
+    ), notes=("Ctrl+C copies, it never stops a program: Ctrl+Q does that.",
               "Ctrl+L to clear the screen is up to each app.")),
     Profile("macos", "macOS", (
         ("Cmd + Space", "search"), ("Cmd + Tab", "switch"), ("Cmd + Shift + 3", "screenshot"),
@@ -168,7 +168,7 @@ PROFILES: dict = {p.name: p for p in (
         ("Cmd + Option + Esc", "task-manager"), ("Cmd + Shift + .", "hidden-files"),
         ("Cmd + Ctrl + Q", "lock"), ("Cmd + Q", "force-quit"),
     ), notes=("Command is the key KOS calls super (the Windows key on a PC keyboard).",
-              "Cmd+C / Cmd+V are up to each app; KOS has no shared clipboard.",
+              "Cmd+C copies and Cmd+V pastes, like Ctrl+C and Ctrl+V.",
               "Cmd+W is left to the app (a browser closes a tab with it).")),
     Profile("chromeos", "ChromeOS", (
         ("Search", "search"), ("Ctrl + Alt + /", "help"), ("Ctrl + Alt + ?", "help"), ("Shift + Search + L", "lock"),
@@ -306,7 +306,9 @@ def own_chord(text: str) -> str:
     if c in _MODS.values():
         raise ShortcutError("a shortcut needs a key as well as Ctrl, Alt, Shift or Win")
     if key == "c" and "ctrl" in mods:
-        raise ShortcutError("Ctrl+C is the OS's: it always leaves the app")
+        raise ShortcutError("Ctrl+C is the OS's: it copies")
+    if c in RESERVED:
+        raise ShortcutError("Ctrl+Q is the OS's: it always leaves the app" if key == "q" else "Ctrl+V is the OS's: it pastes")
     if not set(mods) - {"shift"} and (mods or not _ALONE.match(key)):       # Shift + F1 is sent as F1
         raise ShortcutError("a shortcut needs Ctrl, Alt or Win held (or an F key), so that typing still works")
     if mods == ["ctrl"] and len(key) > 1 and key not in _PUNCTUATION:
@@ -363,10 +365,12 @@ def load_own(paths: Paths, grant) -> dict:
         doc = json.loads(crypto.open_(dek, PURPOSE, blob))
         if not isinstance(doc, dict) or doc.get("format") != _FORMAT or len(doc["keys"]) > MAX_OWN:
             raise ValueError
-        for c, does in doc["keys"].items():
+        # a key chosen before the OS took it (Ctrl+Q, Ctrl+V) is the OS's now; the others still count
+        keys = {c: does for c, does in doc["keys"].items() if c not in ("ctrl-q", "ctrl-v", "ctrl-shift-v")}
+        for c, does in keys.items():
             if own_chord(c) != c or check_does(does) != does:
                 raise ValueError
-        return doc["keys"]
+        return keys
     except (ValueError, KeyError, TypeError, AttributeError, ShortcutError):
         raise crypto.CryptoError() from None
     finally:
@@ -524,7 +528,8 @@ def describe(p: Profile) -> list:
             tail = f"{keys[act]}  ({a.title})" if act in keys and a.move else (
                 a.title if a.move else f"not in KOS yet: {a.missing}")
             lines.append(f"  {g:<{w}}{tail}")
-    lines += ["", "  Always: Ctrl-C leaves the app; right mouse button opens the App Library;",
+    lines += ["", "  Always: Ctrl-C copies, Ctrl-V pastes, Ctrl-Q leaves the app;",
+              "  the right mouse button opens the App Library;",
               "  the Windows/Command/Search key alone opens search."]
     lines += [f"  {n}" for n in p.notes]
     return lines

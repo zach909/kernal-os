@@ -2,7 +2,7 @@
 Run with: python3 -m unittest tests.test_keyboard
 
 What is checked: every layout is complete and can be drawn; the real-key translator reads it, dead keys, AltGr
-and Caps Lock included; a layout never changes what a password prompt takes, and never moves Ctrl-C out of
+and Caps Lock included; a layout never changes what a password prompt takes, and never moves Ctrl-Q out of
 reach; an app never sees the password reading of a key; changing takes the password and only known names are
 stored or believed; the app draws, types and saves, by key and by click."""
 
@@ -113,11 +113,12 @@ class TestTranslating(unittest.TestCase):
         self.assertEqual(typed(reader().feed(held)), ["a"] * 4)
         self.assertEqual(typed(reader(repeat="off").feed(held)), ["a"])
 
-    def test_ctrl_c_is_the_key_that_types_c_in_every_layout_and_form(self):
+    def test_ctrl_q_leaves_and_ctrl_c_copies_with_the_keys_that_type_q_and_c_in_every_layout(self):
         for lay in LAYOUTS.values():
-            code = next(c for row in keylayout.ROWS for c in row if lay.levels(c)[0] == "c")
-            for mods in ((CTRL,), (CTRL, SHIFT), (CTRL, ALT), (CTRL, 125)):
-                self.assertEqual(reader(lay.name).feed(tap(*mods, code)), [{"type": "interrupt"}], (lay.name, mods))
+            q, c = (next(k for row in keylayout.ROWS for k in row if lay.levels(k)[0] == ch) for ch in "qc")
+            self.assertEqual(reader(lay.name).feed(tap(CTRL, q)), [{"type": "interrupt"}], lay.name)
+            for mods, key in (((CTRL,), "ctrl-c"), ((CTRL, SHIFT), "ctrl-shift-c"), ((CTRL, ALT), "ctrl-c"), ((CTRL, 125), "ctrl-c")):
+                self.assertEqual(typed(reader(lay.name).feed(tap(*mods, c))), [key], (lay.name, mods))
 
     def test_everything_a_layout_can_send_is_one_the_guard_knows(self):
         g = Guard()

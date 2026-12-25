@@ -1,11 +1,11 @@
 """Tracks apps opened with ``kos open`` so they can run concurrently.
 
 ``run APP`` owns your terminal for the app's whole life and ends it on
-Ctrl-C. ``open APP`` is different: it launches the app in the background,
+Ctrl-Q. ``open APP`` is different: it launches the app in the background,
 under a small relay process (the *broker*, see ``broker.py``), and returns
 your shell immediately. You can have several open at once. ``kos ps`` lists
 them; ``kos attach ID`` connects your terminal, mouse and keyboard to one of
-them (detach with Ctrl-C, the app keeps running); ``kos close ID`` actually
+them (detach with Ctrl-Q, the app keeps running); ``kos close ID`` actually
 stops it.
 
 One JSON file per instance under ``<state>/appdata/<app>/run/<id>.json`` is both

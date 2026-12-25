@@ -1253,7 +1253,7 @@ ENTRIES: list = [
          "reach. Semantic Graph can show its own data as of a past date."),
     none("Universal Data Bus",
          "Not built: apps cannot pass rich objects to each other. They share records only through shared "
-         "folders the owner grants (`kos grant`, `kos spaces`); there is no common clipboard or drag-and-drop."),
+         "folders the owner grants (`kos grant`, `kos spaces`); copy and paste moves plain text only, and there is no drag-and-drop."),
     app("Structured Terminal Pipelines", make_pipelines, "partial",
         "Tables of records and pipelines of stages joined by | (from, where, sort, select, head, count, sum, group) "
         "that pass rows, not text. Works on tables you type in; it cannot pipe OS commands, which still print text."),

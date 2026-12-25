@@ -8,7 +8,7 @@ Events are plain dicts, the same shape the evdev backend produces:
     {"type": "pointer", "x": col, "y": row}             (0-based cells)
     {"type": "button", "button": "left", "pressed": True, "x": col, "y": row}
     {"type": "scroll", "dy": 1, "x": col, "y": row}
-    {"type": "interrupt"}                                (Ctrl-C: OS-reserved)
+    {"type": "interrupt"}                                (Ctrl-Q: OS-reserved, leaves the app)
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import os
 import re
 import termios
 import tty
+from contextlib import contextmanager
 
 _CSI_KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end"}
 _TILDE_KEYS = {"1": "home", "2": "insert", "3": "delete", "4": "end", "5": "pageup", "6": "pagedown"}
@@ -73,7 +74,7 @@ class KeyParser:
                 i += 1  # garbage; drop the ESC
                 continue
             i += 1
-            if c == 0x03:
+            if c == 0x11:          # Ctrl-Q. Ctrl-C (0x03) is a key like the others: it copies (kos/clip.py)
                 events.append({"type": "interrupt"})
             elif c in (0x0D, 0x0A):
                 events.append({"type": "key", "key": "enter"})
@@ -102,6 +103,25 @@ def _mouse_event(m: re.Match) -> dict:
         return {"type": "pointer", "x": col, "y": row}
     button = {0: "left", 1: "middle", 2: "right"}.get(code & 3, "left")
     return {"type": "button", "button": button, "pressed": final == b"M", "x": col, "y": row}
+
+
+@contextmanager
+def ctrl_c_stops_nothing(fd: int = 0):
+    """For the KOS line shell: Ctrl-Q stops the command that is running, the way Ctrl-C does elsewhere, and
+    Ctrl-C stops nothing. Put back on the way out. Nothing to do when ``fd`` is not a terminal."""
+    try:
+        old = termios.tcgetattr(fd)
+    except (termios.error, OSError):
+        yield
+        return
+    new = termios.tcgetattr(fd)
+    new[0] &= ~termios.IXON                  # Ctrl-Q would only mean "go on printing"
+    new[6][termios.VINTR] = b"\x11"
+    try:
+        termios.tcsetattr(fd, termios.TCSADRAIN, new)
+        yield
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
 class RawTerminal:
