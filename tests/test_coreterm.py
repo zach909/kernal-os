@@ -15,6 +15,7 @@ from kos import corelaunch, coreterm, termtext
 from kos.coreterm import TermError, Writer, _text
 from kos.display import Framebuffer, Modal, TerminalBackend, modal_lines, parse_color
 from kos.termtext import TerminalText, box_text, shown
+from kos.textdraw import TextDrawSurface
 from kos.textsurface import TextSurface
 from kos.tui import TUISurface
 from tests.test_corelaunch import NATIVE, Native
@@ -142,6 +143,102 @@ class TestSameAsPython(Term):
         self.assertEqual(shots(True), shots(False))
 
 
+class TestChars(Term):
+    """The chars mode: kos/textdraw.py with and without kos-core."""
+
+    def surfaces(self, cols=40, rows=12, ascii_only=True, name="hello"):
+        out = []
+        for native in (True, False):
+            with mock.patch.object(corelaunch, "available", return_value=native):
+                out.append(TextDrawSurface(-1, cols, rows, name, ascii_only=ascii_only))
+            self.assertEqual(out[-1].writer is not None, native)
+            self.addCleanup(out[-1].close)
+        return out
+
+    def alike(self, pair, what=""):
+        ours, theirs = pair
+        self.assertEqual((ours.last_dropped, ours.dropped), (theirs.last_dropped, theirs.dropped), what)
+        a, b = ours.grid, theirs.grid
+        if a != b:
+            r, c = next((r, c) for r in range(ours.body) for c in range(ours.cols) if a[r][c] != b[r][c])
+            self.fail(f"cell {c},{r} is {a[r][c]}, not {b[r][c]}: {str(what)[:600]}")
+        self.assertEqual(ours.compose(), theirs.compose(), what)
+
+    def test_random_drawing(self):
+        rng = random.Random(20261225)
+
+        def place():
+            return rng.choice((rng.randint(-40, 260), rng.randint(-40, 160), rng.randint(0, 40), rng.choice((-16384, 16384, 0, -1, 6, 12))))
+
+        def op():
+            c = "#%06x" % rng.choice((0, 0xFFFFFF, rng.randrange(1 << 24)))
+            return rng.choice((
+                lambda: ["rect", place(), place(), *(rng.choice((0, 1, 2, 3, 5, 6, 12, 13, 24, 36, rng.randint(0, 300))) for _ in "wh"), c],
+                lambda: ["line", place(), place(), place(), place(), c],
+                lambda: ["line", (x := place()), place(), x, place(), c],
+                lambda: ["line", place(), (y := place()), place(), y, c],
+                lambda: ["text", place(), place(), "".join(rng.choice("aZ -|+é漢\x1b\u0301\u3000") for _ in range(rng.randrange(20))), c,
+                         rng.randint(1, 8)],
+                lambda: ["clear", c]))()
+        for cols, rows in ((40, 12), (8, 4), (80, 24), (400, 200), (9, 40)):
+            for ascii_only in (True, False):
+                pair = self.surfaces(cols, rows, ascii_only)
+                for n in range(12 if cols == 400 else 60):
+                    ops = [op() for _ in range(rng.randrange(1, 12))]
+                    mouse = rng.choice(((-1, 5), (0, 0), (0, 1), (cols - 1, rows - 2), (cols, 1), (2, rows - 1),
+                                        (rng.randrange(cols), rng.randrange(rows))))
+                    status, modal = rng.choice(("", "KOS | mouse", "é\x1b漢" * 50)), rng.choice((None, None, Modal("Password", ["type it 漢"], 0)))
+                    for s in pair:
+                        s.present({"ops": ops})
+                        s.set_pointer(*mouse)
+                        s.set_status(status)
+                        s.set_modal(modal)
+                    self.alike(pair, (cols, rows, ascii_only, ops, mouse))
+
+    def test_every_character(self):
+        if not SAME_UNICODE:
+            self.skipTest("printable.s was written by a Python with another Unicode")
+        every = [chr(c) for c in range(0x110000)]
+        for ascii_only in (False, True):
+            pair = self.surfaces(400, 200, ascii_only)
+            for i in range(0, 0x110000 if not ascii_only else 0x10000, 400 * 198):
+                for s in pair:
+                    s.present({"ops": [["clear", "#000000"]] + [["text", 0, r * 12, "".join(every[i + r * 400:i + (r + 1) * 400]), "#ffffff", 1]
+                                                                for r in range(198)]})
+                self.assertEqual(*(s.grid for s in pair))
+        pair = self.surfaces(400, 4)
+        for i in [*range(0, 0x3400, 350), 0xD700, 0xE000, 0xFE00, 0x1F600, 0x10FFA0]:      # and in our own bars
+            for s in pair:
+                s.app = s.status = "".join(every[i:i + 350])
+            self.assertEqual(*(s.compose() for s in pair))
+
+    def test_work_is_bounded_the_same(self):
+        for ops in ([["clear", "#ffffff"]] * 40, [["line", -16384, -16384, 16384, 16384, "#ffffff"]] * 300,
+                    [["rect", 0, 0, 16384, 16384, "#ffffff"]] * 9 + [["text", 0, 0, "x", "#000000", 1]],
+                    [["text", 0, 0, "x" * 256, "#ffffff", 1]] * 2000,
+                    [["line", -2 ** 31 + 1, 0, 2 ** 31 - 1, 0, "#ffffff"], ["rect", 2 ** 31 - 1, 0, 2 ** 31 - 1, 9, "#ffffff"]]):
+            pair = self.surfaces(400, 200)
+            for s in pair:
+                s.present({"ops": ops})
+            self.assertGreater(pair[0].last_dropped + (len(ops) < 3), 0)
+            self.alike(pair, ops[0])
+        pair = self.surfaces(400, 200)                      # to the last cell, and one more
+        for s in pair:
+            s.present({"ops": [["clear", "#000000"]] * 5 + [["text", 0, 0, "x" * 4000, "#ffffff", 1], ["text", 0, 12, "y", "#ffffff", 1]]})
+            self.assertEqual((s.last_dropped, s.grid[0][0][0], s.grid[1][0][0]), (1, "x", " "))
+
+    def test_what_is_not_an_op_is_left_out_the_same(self):
+        bad = [[], ["bogus"], ["rect", "a", 1, 2, 3, "#ffffff"], ["rect", 1, 2], ["line", None, 0, 0, 0, "#ffffff"], ["text", 0, 0, 5, "#ffffff", 1],
+               ["text", 0, 0, ["a"], "#ffffff"], ["rect", 1.5, 0, 9, 9, "#ffffff"], ["rect", 2 ** 31, 0, 9, 9, "#ffffff"], "rect", 7, None, {}]
+        odd = [["text", 0, 0, "ok", 12345, 1], ["text", 0, 12, "ok", "#ffffff", -4], ["text", 0, 24, "ok", "#ffffff", 2.5], ["clear", "#-1234"],
+               ["rect", 0, 0, -5, 10, "#ffffff"], ["rect", 0, 0, 50, 50, "#fff"]]
+        pair = self.surfaces()
+        for s in pair:
+            s.present({"ops": bad + odd})
+            self.assertEqual(s.last_dropped, len(bad))
+        self.alike(pair)
+
+
 class TestAnAppStaysText(Term):
     EVIL = "\x1b[2J\x1b]0;pwned\x07\x9b31m\u202eback\u2066\r\nKOS| Password:\x00\x7f\ud83d"
 
@@ -190,25 +287,32 @@ class TestTheHelper(Term):
 
     def test_wrong_requests_end_it(self):
         n = struct.Struct("<I").pack
-        empty = n(0)
+        empty, op = n(0), coreterm.OP.pack
         good = self.request(3, empty)
         self.assertEqual(self.raw(good, good), (126, bytes(8)))             # 126: the pipe closed, two answers
         self.assertEqual(self.raw(self.request(2, b""), good), (126, bytes(8)))
         self.assertEqual(self.raw(self.request(4, empty * 2 + bytes(64)))[1][-4:], empty)
         a = _text("a")
         for command, body in (
-                (0, empty), (5, empty), (1, b""), (1, empty * 5), (1, empty * 7), (1, empty * 6 + b"x"),
+                (0, empty), (8, empty), (1, b""), (1, empty * 5), (1, empty * 7), (1, empty * 6 + b"x"),
                 (1, a * 4 + n(2) + a + empty), (1, a * 4 + n(2) + a * 2 + empty),           # more lines than the page has
                 (1, a * 4 + n(2 ** 31) + empty), (1, n(2 ** 32 - 1) + a * 9), (1, n(2) + b"abcd"),
                 (2, b"abc"), (2, n(2) + a), (2, n(0)), (2, n(1) + n(2) + b"abcd"), (2, n(0) + n(1) + n(0x110000)),
                 (3, b""), (3, n(1)), (3, n(2001) + empty * 2001), (3, n(2 ** 32 - 1)),
                 (4, b""), (4, empty * 2), (4, empty * 2 + bytes(63)), (4, empty * 2 + bytes(65)), (4, empty * 2 + bytes(128)),
-                (4, _text("abcde") + empty + bytes(64))):                   # a status wider than the screen
+                (4, _text("abcde") + empty + bytes(64)),                    # a status wider than the screen
+                (5, b""), (5, n(2)), (5, empty + bytes(23)), (5, empty + op(4, 0, 0, 0, 0, 0)), (5, empty + op(3, 0, 0, 0, 0, 0)),
+                (5, empty + op(3, 0, 0, -1, 0, 0)), (5, empty + op(3, 0, 0, 1, 1, 0)), (5, empty + op(3, 0, 0, 1, 1, 0) + n(0x110000)),
+                (5, empty + op(3, 0, 0, 1, -1, 0) + bytes(8)), (6, b""), (6, n(2) + a * 2 + n(0) * 4), (6, n(0) + a * 2 + n(0) * 3),
+                (6, n(0) + a * 2 + n(0) * 4 + b"x"), (7, empty)):
             code, out = self.raw(self.request(command, body), good)
             self.assertEqual(code, 126, (command, body[:40]))
             self.assertNotEqual(out[-4:], empty, (command, body[:40]))      # never a finished answer
         chars = coreterm.REQUEST_MAX // 4 - 1                                # one character too many, all of it sent
         self.assertEqual(self.raw(self.request(2, n(1) + n(chars) + n(65) * chars), size=(16000, 3)), (126, b""))
+        for size in ((4, 2), (401, 3), (4, 201)):                            # not a size for the chars mode
+            for command, body in ((5, empty), (6, empty * 7), (7, b"")):
+                self.assertEqual(self.raw(self.request(command, body), size=size), (126, b""))
         for size in ((0, 5), (5, 0), (16385, 1), (1, 16385), (2000, 2000), ("", 5), ("-1", 5), (5,), (5, 5, 5)):
             r = subprocess.run([str(self.exe), "terminal", *map(str, size)], capture_output=True, stdin=subprocess.DEVNULL)
             self.assertIn(b"refused", r.stderr, size)
@@ -219,7 +323,10 @@ class TestTheHelper(Term):
         for _ in range(500):
             command, body = rng.choice(((1, a * 4 + struct.pack("<I", 1) + a + struct.pack("<I", 1) + a),
                                         (2, struct.pack("<I", 1) + a + struct.pack("<I", 0) + a),
-                                        (3, struct.pack("<I", 2) + a * 2), (4, a + struct.pack("<I", 1) + a + bytes(64))))
+                                        (3, struct.pack("<I", 2) + a * 2), (4, a + struct.pack("<I", 1) + a + bytes(64)),
+                                        (5, bytes(4) + b"".join(coreterm.OP.pack(*v) for v in ((1, 1, 1, 90, 90, 255), (2, -9, 3, 90, 5, 0),
+                                                                                            (0, 0, 0, 0, 0, 9), (3, 0, 9, 1, 3, 7))) + a[4:]),
+                                        (6, bytes(4) + a * 2 + struct.pack("<IiiI", 1, 1, 1, 1) + a)))
             body = bytearray(body)
             for _ in range(rng.randint(1, 4)):
                 body[rng.randrange(len(body))] = rng.choice((0, 1, 255, 128, rng.randrange(256)))
