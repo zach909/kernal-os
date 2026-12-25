@@ -15,8 +15,6 @@ the owner has booted that device for that app with the password.
 
 Ctrl-Q is reserved by the OS in every mode: it always leaves the app, so an app
 can never trap you. Ctrl-C never stops anything: it copies (kos/clip.py).
-Ctrl-C is reserved by the OS in every mode: it always ends the app session, so
-an app can never trap you.
 
 Where ``kos-core`` is built, it works out what the raw records of a real keyboard and mouse mean
 (kos/coreinput.py, store/core/native/input.s) and ``EvdevTranslator`` here is the fallback. The two must give

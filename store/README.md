@@ -70,7 +70,7 @@ character there is.
 It works out what a real keyboard and mouse mean, too. `kos-core input` is one helper per open keyboard
 (`kos/coreinput.py`), in strict seccomp. Python opens the devices, takes them for itself and passes on the raw records;
 the helper knows the 12 layouts, accents, Caps Lock, chords and what a password prompt must read, and it wipes the keys
-after each answer. Ctrl-C comes out as the interrupt in every layout. The tables in `layouts.s` are written by
+after each answer. Ctrl-Q comes out as the interrupt in every layout. The tables in `layouts.s` are written by
 `mklayouts.py` from `kos/keylayout.py`. `tests/test_coreinput.py` compares it with `kos/devices.py` for every key,
 layout and modifier. Bytes from a terminal (keys, escape sequences, mouse reports, UTF-8) go through the same helper and are
 compared with `kos/term.py`.

@@ -12,8 +12,8 @@
 #              reads them. A sequence cut off at the end waits for the next request. Answer: as for command 1.
 #
 # It does the same as EvdevTranslator in kos/devices.py, which says what the events mean; the tables are in
-# layouts.s. Ctrl-C is the event "interrupt" in every layout and with every other modifier, so an app can
-# never keep it. Anything out of range ends the process with status 126.
+# layouts.s. Ctrl and the key that types q is the event "interrupt" in every layout, so an app can never
+# keep it. Ctrl-C is an ordinary key, "ctrl-c", also with Alt or the Windows key held. Anything out of range ends the process with status 126.
 #
 # It enters strict seccomp before it reads a request, and wipes keys from its memory after each answer: some
 # of them are passwords.
@@ -24,7 +24,7 @@
 # A key is one 64-bit number, so that two are the same key exactly when the numbers are the same:
 #   low half   the character, or NAMED + a place in key_names
 #   high half  M_* of the modifiers in front of its name (only M_CTRL: "ctrl-x"; more: a chord, "ctrl-shift-x")
-# 0 is no key, INTERRUPT is Ctrl-C.
+# 0 is no key, INTERRUPT is Ctrl-Q.
 
 .equ EVENT_SIZE, 24
 .equ EVENTS_MAX, 64 << 10
@@ -602,7 +602,7 @@ key_now:
     jz      7f
     cmp     dword ptr [rip + in_ctrl], 0
     je      8f
-    cmp     edx, 'c'
+    cmp     edx, 'q'
     je      6f
     mov     ecx, M_CTRL
     jmp     5f
@@ -615,7 +615,12 @@ key_now:
     cmp     edx, 'c'
     jne     4f
     cmp     dword ptr [rip + in_ctrl], 0
-    jne     6f
+    je      4f
+    mov     ecx, r9d
+    or      ecx, dword ptr [rip + in_meta]
+    jz      4f
+    mov     ecx, M_CTRL                             # Ctrl-C with Alt or the Windows key is still Ctrl-C
+    jmp     5f
 4:  mov     ecx, dword ptr [rip + in_meta]          # M_META, M_SHIFT, M_ALT, M_CTRL from the top bit down
     lea     ecx, [rcx*2]
     or      ecx, dword ptr [rip + in_shift]
@@ -656,7 +661,7 @@ terminal:
     je      2f
     call    term_char
     jmp     .Lterm
-1:  cmp     eax, 3
+1:  cmp     eax, 0x11                               # Ctrl-Q
     jne     1f
     call    put_interrupt
     jmp     .Lterm

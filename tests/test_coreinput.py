@@ -113,9 +113,9 @@ class TestTerminal(Input):
 
     def test_keys_and_sequences(self):
         pair = self.pair()
-        self.assertEqual([e.get("key") for e in self.same(pair, b"a\r\n\t\x7f\x08\x01\x1b\x1b[A\x1bOB\x1b[1;5C\x1b[3~\x1b[5;2~\x03")],
+        self.assertEqual([e.get("key") for e in self.same(pair, b"a\r\n\t\x7f\x08\x01\x1b\x1b[A\x1bOB\x1b[1;5C\x1b[3~\x1b[5;2~\x03\x11")],
                          ["a", "enter", "enter", "tab", "backspace", "backspace", "ctrl-a", "escape", "up", "down", "right", "delete",
-                          "pageup", None])
+                          "pageup", "ctrl-c", None])
         self.assertEqual(self.same(pair, b"\x1b[<0;5;3M\x1b[<2;1;1m\x1b[<1;9;9M\x1b[<3;9;9M\x1b[<35;7;8M\x1b[<64;1;2M\x1b[<65;0;0M")[0],
                          {"type": "button", "button": "left", "pressed": True, "x": 4, "y": 2})
         for c in range(256):
@@ -149,7 +149,7 @@ class TestTerminal(Input):
 
     def test_random_bytes(self):
         rng = random.Random(5)
-        pieces = (b"\x1b", b"\x1b[", b"\x1bO", b"\x1b[<", b";", b"1", b"35", b"M", b"m", b"~", b"A", b"\x03", b"\xf0\x9f\x98\x80", b"\xe2\x82", b"\xff")
+        pieces = (b"\x1b", b"\x1b[", b"\x1bO", b"\x1b[<", b";", b"1", b"35", b"M", b"m", b"~", b"A", b"\x03", b"\x11", b"\xf0\x9f\x98\x80", b"\xe2\x82", b"\xff")
         for _ in range(60):
             pair = self.pair()
             for _ in range(60):
@@ -170,12 +170,14 @@ class TestTerminal(Input):
 
 
 class TestTheHelper(Input):
-    def test_ctrl_c_always_gets_out(self):
+    def test_ctrl_q_always_gets_out_and_ctrl_c_never_does(self):
         for name, lay in LAYOUTS.items():
-            code = next(c for c in ROW_KEYS if lay.levels(c)[0] == "c")
-            for mods in ((CTRL,), (97,), (CTRL, SHIFT), (CTRL, ALT), (CTRL, META), (CTRL, ALT, SHIFT, META)):
+            q, c = (next(k for k in ROW_KEYS if lay.levels(k)[0] == ch) for ch in "qc")
+            for ctrl in (CTRL, 97):
                 t, _ = self.pair(Settings(name))
-                self.assertEqual(t.feed(tap(*mods, code)), [{"type": "interrupt"}], (name, mods))
+                self.assertEqual(t.feed(tap(ctrl, q)), [{"type": "interrupt"}], name)
+                self.assertEqual([e["key"] for mods in ((), (ALT,), (META,), (ALT, SHIFT, META), (SHIFT,)) for e in t.feed(tap(ctrl, *mods, c))],
+                                 ["ctrl-c"] * 4 + ["ctrl-shift-c"], name)
 
     def test_it_can_only_read_write_and_exit(self):
         t, _ = self.pair()
