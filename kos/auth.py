@@ -39,7 +39,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from .paths import Paths, atomic_write, hand_over
 from . import corecheck
 from .paths import Paths, atomic_write, hand_over
 from .secret import SecretBytes
@@ -166,7 +165,6 @@ ACTIONS: dict[str, str] = {
     "shortcuts.profile": "choose which keyboard shortcuts the desktop answers",
     "shortcuts.read": "see your keyboard shortcuts and scripts",
     "keyboard.change": "change your keyboard layout, key repeat and Caps Lock",
-    "shortcuts.read": "see your keyboard shortcuts",
     "shortcuts.change": "change a keyboard shortcut",
     "agent.run": "run a local AI agent",
     "agent.tool": "let a local AI agent use a tool",
@@ -746,7 +744,6 @@ class Authority:
         from . import elevate
         app = self.asking_app
         kind = self.elevation.decide(action, bool(app))
-        kind = elevate.decide(action, bool(app))
         if kind == elevate.NEEDS_PASSWORD:
             return None
         status = self.elevation.status()
