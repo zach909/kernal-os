@@ -91,6 +91,20 @@ class Permissions:
                 return
         raise PermissionError_(f"{app} does not own {resource}")
 
+    def data_sealed(self, resource: str) -> bool:
+        """Is this shared folder sealed with its level's keys? Once it is, nothing reads it in clear."""
+        e = next((e for e in self._load() if e["resource"] == resource and e["level"] == "own"), None)
+        return bool(e and e.get("data_sealed") is True)
+
+    def set_data_sealed(self, app: str, resource: str) -> None:
+        entries = self._load()
+        for e in entries:
+            if e["app"] == app and e["resource"] == resource and e["level"] == "own":
+                e["data_sealed"] = True
+                self._save(entries)
+                return
+        raise PermissionError_(f"{app} does not own {resource}")
+
     def owner_of(self, resource: str) -> Optional[str]:
         return next((e["app"] for e in self._load() if e["resource"] == resource and e["level"] == "own"), None)
 

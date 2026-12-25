@@ -110,7 +110,7 @@ CHANGE = frozenset({
     "compute.choose", "link.remove", "link.scope", "sync.run", "movein.copy", "shortcuts.profile",
     "shortcuts.change", "keyboard.change", "ai.undo",
     "search.index", "autofill.remember", "autofill.change", "credential.add", "model.fetch", "model.start",
-    "model.stop", "model.remove", "norestart.refresh", "norestart.stop",
+    "model.stop", "model.remove", "norestart.refresh", "norestart.stop", "app.storage",
     *layers.USE_ACTIONS,
 })
 

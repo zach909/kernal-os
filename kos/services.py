@@ -202,7 +202,27 @@ def _files_read(ctx: Ctx, path: str, limit: int) -> dict:
     head = data[:limit]
     binary = b"\x00" in head
     text = head.decode("utf-8", errors="replace").replace("\t", "    ")
-    return {"size": len(data), "shown": len(head), "binary": binary, "text": text}
+    # A control character in a string is made visible (see scrub), and a line ending is one: so the lines, too.
+    return {"size": len(data), "shown": len(head), "binary": binary, "text": text, "lines": text.splitlines()}
+
+
+@service("files.text")
+def _files_text(ctx: Ctx, path: str, at: int, back: bool, codes: bool) -> dict:
+    from . import textfile
+    try:
+        real = textfile.real_path(path)
+        named = os.path.abspath(os.path.expanduser(path))
+        # a link's own words come from the disk, so they are made safe before they reach the password prompt
+        shown = escape_text(real if real == named else f"{real} (that is where {named} leads)")
+        with ctx.authority.authorize("file.view", shown):
+            part = textfile.PART
+            while True:
+                out = {"path": real, **textfile.read_part(real, at, back, codes, part)}
+                if part <= textfile.SMALLEST or len(json.dumps(scrub(out))) <= MAX_REPLY - 1000:
+                    return out
+                part //= 2          # mostly characters that take several to write: send less of the file at once
+    except textfile.TextFileError as e:
+        raise ServiceError(str(e)) from None
 
 
 @service("scan.file")

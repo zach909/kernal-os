@@ -133,7 +133,7 @@ def make_agent_bridge(host, entry=None):
         if d.get('binary') or d.get('shown', 0) < d.get('size', 0):
             return message('Agent Bridge', ['Refused: a plan is a text file of at most 20,000 bytes.', 'Nothing ran.'])
         try:
-            plan = check_plan(d.get('text', ''))
+            plan = check_plan('\n'.join(d.get('lines', [])))
         except PlanRefused as e:
             return message('Agent Bridge', [f'Refused: {e}', '', 'Nothing ran. The plan was not kept.'])
         return ('push', PlanView(host, plan, path))
