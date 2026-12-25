@@ -62,6 +62,7 @@ MAX_WRITE = 262_144
 MAX_LIST = 200
 MAX_FINAL = 8000
 MAX_BAD_IN_A_ROW = 2
+QUICK_TOKENS, QUICK_TIMEOUT = 1024, 120      # one step of the model KOS runs: a slow computer needs the time to write it
 
 
 class AgentError(Exception):
@@ -191,9 +192,11 @@ def http_model(paths: Paths, ep: ai.Endpoint) -> Model:
             if ep.key:
                 headers["authorization"] = "Bearer " + ep.key
             body = {"model": ep.model, "messages": [{"role": "system", "content": system}, *messages]}
+            if ep.quick:          # held to one JSON object by the server: no prose around it, no refused replies
+                body.update(max_tokens=QUICK_TOKENS, temperature=0, response_format={"type": "json_object"})
         req = urllib.request.Request(ep.url, data=json.dumps(body).encode(), headers=headers, method="POST")
         try:
-            with ai._opener(ep).open(req, timeout=ai.TIMEOUT) as r:
+            with ai._opener(ep).open(req, timeout=QUICK_TIMEOUT if ep.quick else ai.TIMEOUT) as r:
                 raw = r.read(ai.MAX_REPLY_BYTES)
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             ai.log(paths, "agent", ep.host, "failed")
