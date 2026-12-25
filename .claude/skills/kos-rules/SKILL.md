@@ -35,7 +35,6 @@ disagree, say so and fix whichever is wrong. Do not paper over it.
      exactly one of `LOOK`, `CHANGE`, `ASK`, `PASSWORD` there (a test fails otherwise); a new
      `Authority(...)` asks for the password unless it is given `elevation=` on purpose. One app
      run as administrator (`kos run --admin`) gets the same for its own run (`elevate.AppRun`). Other
-     `Authority(...)` asks for the password unless it is given `elevation=` on purpose. Other
      checks (scan, seal, `requires`) add to the password, never replace it.
    - Work side: nothing is done until you ran it and checked it.
    - **Nothing runs unproven** (`kos/proof.py`). Every `.kapp` carries
