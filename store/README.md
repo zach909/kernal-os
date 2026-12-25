@@ -76,6 +76,12 @@ after each answer. Ctrl-Q comes out as the interrupt in every layout. The tables
 layout and modifier. Bytes from a terminal (keys, escape sequences, mouse reports, UTF-8) go through the same helper and are
 compared with `kos/term.py`.
 
+And it puts together what KOS writes on a terminal. `kos-core terminal` is one helper per session shown on one
+(`kos/coreterm.py`), in strict seccomp: the text page, the plain transcript, a graphical app's picture in half blocks, and
+the password box. Controls, marks that turn text around and half surrogate pairs come out as `?`, so the only escape
+sequences are its own. The table in `printable.s` is written by `mkprintable.py`. `tests/test_coreterm.py` compares it
+with `kos/termtext.py` byte for byte, for every character there is. The `chars` mode is still Python.
+
 ```
 make -C store/core/native        # needs only make, as and ld; writes kos/corebin/kos-core
 kos doctor                       # "sandbox launcher      : compiled (kos-core)"

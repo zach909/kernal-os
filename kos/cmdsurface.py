@@ -19,7 +19,8 @@ import json
 import os
 from typing import Optional
 
-from .display import Modal, render_text_modal
+from . import termtext
+from .display import Modal, modal_lines
 
 
 class CmdSurface:
@@ -29,6 +30,7 @@ class CmdSurface:
         self.fd = out_fd
         self.cols, self.rows = cols, rows
         self.app = app_name
+        self.writer = termtext.terminal(cols, rows)
         self.has_content = True  # no "first frame" to wait for; commands print as they arrive
         self.modal: Optional[Modal] = None
         self.pointer = None
@@ -60,7 +62,7 @@ class CmdSurface:
 
     def render(self) -> None:
         if self.modal:
-            os.write(self.fd, render_text_modal(self.modal, self.cols, self.rows).encode())
+            termtext.write_all(self.fd, self.writer.box(modal_lines(self.modal)))
 
     def close(self) -> None:
-        pass
+        self.writer.close()

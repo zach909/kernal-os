@@ -30,7 +30,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import coredraw, font, pointer
+from . import coredraw, font, pointer, termtext
 
 
 def _now_ms() -> int:
@@ -214,18 +214,8 @@ def modal_lines(modal: Modal) -> list[str]:
 
 
 def render_text_modal(modal: Modal, cols: int, rows: int) -> str:
-    """A centered box of real terminal text (used by the terminal backends)."""
-    lines = modal_lines(modal)
-    w = min(cols - 2, max(len(l) for l in lines) + 4)
-    top = max(0, (rows - len(lines) - 2) // 2)
-    left = max(1, (cols - w) // 2 + 1)
-    out = [f"\x1b[{top + 1};{left}H\x1b[0;1;33;44m" + "+" + "-" * (w - 2) + "+"]
-    for i, l in enumerate(lines):
-        style = "1;33" if i == 0 else "0;37"
-        out.append(f"\x1b[{top + 2 + i};{left}H\x1b[0;44;1;33m|\x1b[0;44;{style}m "
-                   f"{l[:w - 4].ljust(w - 4)} \x1b[0;44;1;33m|")
-    out.append(f"\x1b[{top + 2 + len(lines)};{left}H\x1b[0;1;33;44m+" + "-" * (w - 2) + "+")
-    return "".join(out) + "\x1b[0m"
+    """The box as terminal text (kos/textdraw.py)."""
+    return termtext.box_text(modal_lines(modal), cols, rows)
 
 
 class HeadlessBackend:
@@ -245,57 +235,25 @@ class HeadlessBackend:
 
 
 class TerminalBackend:
-    """Renders 2 vertical pixels per cell with '▀' and 24-bit color."""
+    """Two pixels per character cell with '▀' and 24-bit color (kos/termtext.py)."""
+
+    text_overlay = True
 
     def __init__(self, out_fd: int, cols: int, rows: int):
         self.fd = out_fd
         self.cols, self.rows = cols, rows
         self.width, self.height = cols, (rows - 1) * 2
-        self._prev: list[Optional[bytes]] = [None] * (rows - 1)
         self.status = ""
-        self._status_drawn: Optional[str] = None
-        self._modal_rows: list[int] = []
-
-    text_overlay = True
+        self.writer = termtext.terminal(cols, rows)
 
     def show(self, fb: Framebuffer, modal: Optional[Modal] = None) -> None:
-        out = []
-        stride = fb.width * 4
-        if self._modal_rows:
-            for r in self._modal_rows:  # force repaint of what the overlay covered
-                if r < len(self._prev):
-                    self._prev[r] = None
-            self._modal_rows = []
-        for row in range(self.height // 2):
-            top = fb.buf[(2 * row) * stride:(2 * row + 1) * stride]
-            bot = fb.buf[(2 * row + 1) * stride:(2 * row + 2) * stride]
-            key = bytes(top) + bytes(bot)
-            if self._prev[row] == key:
-                continue
-            self._prev[row] = key
-            out.append(f"\x1b[{row + 1};1H")
-            last = None
-            for x in range(fb.width):
-                i = x * 4
-                pair = (top[i + 2], top[i + 1], top[i], bot[i + 2], bot[i + 1], bot[i])
-                if pair != last:
-                    out.append("\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm" % pair)
-                    last = pair
-                out.append("▀")
-        if self.status != self._status_drawn:
-            self._status_drawn = self.status
-            out.append(f"\x1b[{self.rows};1H\x1b[0;7m{self.status[:self.cols].ljust(self.cols)}")
-        if modal:
-            out.append(render_text_modal(modal, self.cols, self.rows))
-            self._modal_rows = list(range(self.rows - 1))
-        out.append("\x1b[0m")
-        os.write(self.fd, "".join(out).encode())
+        termtext.write_all(self.fd, self.writer.picture(fb.buf, self.status, modal_lines(modal) if modal else []))
 
     def set_status(self, text: str) -> None:
         self.status = text
 
     def close(self) -> None:
-        pass
+        self.writer.close()
 
 
 FBIOGET_VSCREENINFO = 0x4600
