@@ -35,28 +35,15 @@ Standard library only; whole numbers only.
 
 from __future__ import annotations
 
-import os
 import time
 from typing import Callable, Optional
 
+from . import termtext
 from .display import Modal
+from .termtext import APP_PREFIX, OS_PREFIX, plain
 
-OS_PREFIX = "KOS| "
-APP_PREFIX = "app| "
 MIN_GAP_MS = 250
 MIN_WIDTH = 20
-
-
-def plain(s: str) -> str:
-    """Printable characters only; every other character becomes '?'. The second line of defence
-    behind ``protocol.clean_text``, so the guarantee does not depend on the caller."""
-    return "".join(c if c.isprintable() else "?" for c in str(s))
-
-
-def wrap(text: str, width: int) -> list[str]:
-    """Split ``text`` into pieces of at most ``width`` characters (an empty line stays one empty line)."""
-    width = max(1, width)
-    return [text[i:i + width] for i in range(0, len(text), width)] or [""]
 
 
 class TextSurface:
@@ -69,6 +56,7 @@ class TextSurface:
         self.fd = out_fd
         self.cols, self.rows = max(MIN_WIDTH, cols), rows
         self.app = plain(app_name)
+        self.writer = termtext.terminal(self.cols, rows)
         self.clock = clock
         self.title = ""
         self.lines: list[str] = []
@@ -106,16 +94,17 @@ class TextSurface:
         return x, y
 
     def close(self) -> None:
-        pass
+        self.writer.close()
 
     # --- output -------------------------------------------------------------------------
-    def _os(self, text: str) -> list[str]:
-        return [OS_PREFIX + part for part in wrap(plain(text), self.cols - len(OS_PREFIX))]
+    # Lines are (is it from the app?, text) until termtext cuts them to the width and says who each piece is from.
+    def _os(self, text: str) -> list[tuple[bool, str]]:
+        return [(False, text)]
 
-    def _app(self, text: str) -> list[str]:
-        return [APP_PREFIX + part for part in wrap(plain(text), self.cols - len(APP_PREFIX))]
+    def _app(self, text: str) -> list[tuple[bool, str]]:
+        return [(True, text)]
 
-    def _prompt_block(self, modal: Modal) -> list[str]:
+    def _prompt_block(self, modal: Modal) -> list[tuple[bool, str]]:
         out = self._os("== SECURE PROMPT: what you type next goes to KOS, never to the app ==")
         out += self._os(modal.title)
         for line in modal.lines:
@@ -125,7 +114,7 @@ class TextSurface:
         return out
 
     def render(self) -> None:
-        out: list[str] = []
+        out: list[tuple[bool, str]] = []
         # 1. The OS's own prompt comes first and is never held back. It is printed once, when it
         #    appears; typing into it prints nothing (a password's length is not a secret to share).
         if self.modal is not None:
@@ -157,10 +146,4 @@ class TextSurface:
             self._printed_status = self.status
             out += self._os(self.status.strip())
         if out:
-            self._write(("\r\n".join(out) + "\r\n").encode("utf-8", "replace"))
-
-    def _write(self, data: bytes) -> None:
-        view = memoryview(data)
-        while view:
-            n = os.write(self.fd, view)
-            view = view[n:]
+            termtext.write_all(self.fd, self.writer.transcript(out))

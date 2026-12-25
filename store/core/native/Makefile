@@ -5,7 +5,7 @@ OUT ?= ../../../kos/corebin
 
 all: $(OUT)/kos-core
 
-$(OUT)/kos-core: kos-core.s launch.s sha256.s hmac.s scrypt.s check.s messages.s draw.s pointer.s font.s input.s layouts.s linux.inc
+$(OUT)/kos-core: kos-core.s launch.s sha256.s hmac.s scrypt.s check.s messages.s draw.s pointer.s font.s input.s layouts.s terminal.s printable.s linux.inc
 	@mkdir -p $(OUT)
 	$(AS) --64 --fatal-warnings -o $@.o kos-core.s
 	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -z noexecstack -z separate-code -z relro -z now \

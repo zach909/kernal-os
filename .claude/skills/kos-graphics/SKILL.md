@@ -29,6 +29,8 @@ app --screen/frame--> protocol.py (validated) --> surface --> backend --> screen
 | Pointer mark, arrow, colour, speed bend (the bend stops above the status line; neither is drawn while a password box is up) | `kos/pointer.py` |
 | The same drawing in assembly, used when `kos-core` is built | `store/core/native/draw.s`, `pointer.s`, `font.s`, `kos/coredraw.py` |
 | Text page surface (`run NAME`) | `kos/tui.py` |
+| The bytes for a terminal: text page, picture in half blocks, password box | `kos/termtext.py` |
+| The same bytes from assembly, used when `kos-core` is built: change both (`tests/test_coreterm.py`) | `store/core/native/terminal.s`, `kos/coreterm.py` |
 | Raw command stream, no drawing (`run cmd NAME`) | `kos/cmdsurface.py` |
 | Built-in bitmap font | `kos/font.py` |
 | What an app may send | `kos/protocol.py` |
