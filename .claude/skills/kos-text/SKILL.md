@@ -25,7 +25,9 @@ addressing); this is the layer under it.
 
 | Piece | File |
 |---|---|
-| The surface | `kos/textsurface.py` (`TextSurface`, `plain`, `wrap`) |
+| The surface | `kos/textsurface.py` (`TextSurface`) |
+| The bytes that are written (`plain`, `wrap`, `TerminalText`) | `kos/termtext.py` |
+| The same bytes from assembly, used when `kos-core` is built: change both (`tests/test_coreterm.py`) | `store/core/native/terminal.s`, `kos/coreterm.py` |
 | Terminal without escape sequences | `kos/term.py` (`RawTerminal(plain=True)`) |
 | Mode helpers | `kos/kapp.py` (`RUN_MODES`, `supports_mode`, `wire_mode`) |
 | The guard | `kos/guard.py` (`page-budget`) |
