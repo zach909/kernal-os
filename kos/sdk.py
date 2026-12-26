@@ -201,6 +201,16 @@ class App:
                 return ev
         return None
 
+    def more(self) -> bool:
+        """Is another event already here? An app that takes long to draw can skip to the last mouse position."""
+        if self._queue or self._typing:
+            return True
+        self._sock.setblocking(False)
+        try:
+            return bool(self._rfile.peek(1))
+        finally:
+            self._sock.setblocking(True)
+
     def _type_next(self) -> Optional[dict]:
         """The next pasted character as a key, or None when the field it went into is gone (a page without one
         takes letters as commands). A line break in a field of one line is a space: it must not send it off."""

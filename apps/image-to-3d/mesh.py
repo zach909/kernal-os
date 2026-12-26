@@ -336,9 +336,37 @@ def thicken(m, k):
     return out
 
 
-def draw(m, turn, tilt, width, height, lamp=(-0.45, 0.55, 0.7), dark=0.38, zoom=1.0):
+class Bend:
+    """Space pushed outward around a point (x, y, z) of the view: most near it, nothing at ``reach`` and beyond. What
+    is there goes along, so a line in space becomes a curve around the point."""
+    FORCE = 0.8                     # below 1, space is never folded over itself
+    DEEP = 0.35                     # depth counts half: what is behind the point is bent as well
+
+    def __init__(self, x, y, z, reach):
+        self.x, self.y, self.z, self.reach = x, y, z, reach
+
+    def __call__(self, x, y, z):
+        dx, dy, dz = x - self.x, y - self.y, z - self.z
+        near = 1 - (dx * dx + dy * dy + (dz * self.DEEP) ** 2) / self.reach ** 2
+        if near <= 0:
+            return x, y, z
+        k = 1 + self.FORCE * near * near
+        return self.x + dx * k, self.y + dy * k, self.z + dz * k
+
+
+def _facing(a, b, c, d):
+    """The way a face with these corners looks, as a unit vector."""
+    ux, uy, uz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+    vx, vy, vz = d[0] - b[0], d[1] - b[1], d[2] - b[2]
+    x, y, z = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    n = math.sqrt(x * x + y * y + z * z) or 1.0
+    return x / n, y / n, z / n
+
+
+def draw(m, turn, tilt, width, height, lamp=(-0.45, 0.55, 0.7), dark=0.38, zoom=1.0, bend=None):
     """The mesh seen after turning it ``turn`` degrees round its upright axis and tipping it ``tilt`` degrees towards
-    you: a list of (r, g, b) whole numbers or None (nothing there), row by row. The lamp stays where it is."""
+    you: a list of (r, g, b) whole numbers or None (nothing there), row by row. The lamp stays where it is. ``bend``: a
+    Bend in the places of this view (x right, y down, z towards you), or None."""
     ct, st = math.cos(math.radians(turn)), math.sin(math.radians(turn))
     cp, sp = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
     k = min(width, height) * 0.47 / m.size * zoom
@@ -347,7 +375,10 @@ def draw(m, turn, tilt, width, height, lamp=(-0.45, 0.55, 0.7), dark=0.38, zoom=
     for x, y, z in m.points:
         x, z = x * ct + z * st, z * ct - x * st
         y, z = y * cp - z * sp, z * cp + y * sp
-        seen.append((mx + x * k, my - y * k, z))
+        seen.append((mx + x * k, my - y * k, z * k))
+    flat = seen
+    if bend:
+        seen = [bend(*p) for p in flat]
     # the lamp and the eye, turned the other way: cheaper than turning every face
     def undo(x, y, z):
         y, z = y * cp + z * sp, z * cp - y * sp
@@ -371,6 +402,11 @@ def draw(m, turn, tilt, width, height, lamp=(-0.45, 0.55, 0.7), dark=0.38, zoom=
             continue
         z = sum(p[2] for p in ring) / len(ring)
         shade = nx * lx + ny * ly + nz * lz
+        if bend and any(seen[i] is not flat[i] and seen[i] != flat[i] for i in f):     # the light sees the bend too
+            four = f[0], f[1], f[2], f[-1]
+            a, b = _facing(*(flat[i] for i in four)), _facing(*(seen[i] for i in four))
+            # in the view y runs down, so these faces look the other way round
+            shade += ((a[0] - b[0]) * lamp[0] - (a[1] - b[1]) * lamp[1] + (a[2] - b[2]) * lamp[2]) / n
         shade = dark + (1.04 - dark) * (shade if shade > 0 else 0.0)
         paint = None
         for y in range(y0, y1 + 1):

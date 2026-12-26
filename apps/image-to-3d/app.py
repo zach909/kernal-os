@@ -16,6 +16,7 @@ from kos.sdk import App, Canvas
 from pictures import PictureError, open_picture
 
 BG, BAR, INK, DIM, KEY = "#101820", "#1f3a5f", "#ffffff", "#8aa4c0", "#24405f"
+NET = "#2f5272"
 SHAPES = (None, *solid.KINDS)
 SHAPE_NAMES = {None: "auto", solid.ROUND: "round", solid.MIRROR: "mirror", solid.TWIST: "twist (S)", solid.SIDE: "S from the side",
                solid.PLAIN: "one-sided"}
@@ -34,6 +35,8 @@ class Screen:
         self.solid = self.mesh = self.picture = None
         self.turn, self.tilt, self.thick, self.kind, self.seed = 30, 15, 4, None, None      # thick: in quarters
         self.drag = None                # where the mouse was when it began to turn the solid
+        self.bends, self.hover = True, None     # does the mouse bend space, and where it is over the solid
+        self.still = None               # (what it was drawn from, the drawing commands of the picture's half)
         self.typing = None              # ("open" or "save", the text so far)
         self.folder, self.entries, self.at = "", [], 0
         self.buttons = []
@@ -240,16 +243,44 @@ class Screen:
         else:
             (x, y, side), (sx, sy, big) = self.layout()
             s = self.solid
-            self.draw_picture(c, x, y, side, 1300, s.mask if s else None)
+            before, half = (self.picture, s, x, y, side), len(c.ops)
+            if self.still and all(a is b or a == b for a, b in zip(self.still[0], before)):
+                c.ops += self.still[1]              # only the solid changes while the mouse moves
+            else:
+                self.draw_picture(c, x, y, side, 1300, s.mask if s else None)
+                if s:
+                    size = self.shown(side)[0]
+                    self.edge(c, s.mask, x, y, size, "#5aff8c")
+                    self.draw_lamp(c, x, y, size)
+                self.still = before, c.ops[half:]
             if s:
-                size = self.shown(side)[0]
-                self.edge(c, s.mask, x, y, size, "#5aff8c")
-                self.draw_lamp(c, x, y, size)
-                n = min(64 if self.drag else 112, big)
-                got = mesh.draw(self.thicker(self.mesh), self.turn, self.tilt, n, n)
+                n = min(64 if self.drag else 80 if self.hover else 112, big)
+                bend = self.bend(n / big, sx, sy, n) if self.hover and self.bends else None
+                self.draw_space(c, sx, sy, big, n, bend)
+                got = mesh.draw(self.thicker(self.mesh), self.turn, self.tilt, n, n, bend=bend)
                 self.cells(c, [got[i:i + n] for i in range(0, n * n, n)], sx, sy, big, 5000 - len(c.ops) - 60)
         self.draw_keys(c)
         app.present(c)
+
+    def bend(self, scale, x, y, n):
+        """The bend at the mouse, in the places of a view of ``n`` by ``n``: at the solid's near side."""
+        return mesh.Bend((self.hover[0] - x) * scale, (self.hover[1] - y) * scale, 0.2 * n, 0.42 * n)
+
+    def draw_space(self, c, x, y, big, n, bend):
+        """Empty space, as a net of lines behind the solid. The mouse bends it like everything else."""
+        lines, parts = 12, 36
+        for across in (False, True):
+            for i in range(lines + 1):
+                flat = [(i * (n - 1) / lines, k * (n - 1) / parts) for k in range(parts + 1)]
+                flat = [(*(p if across else p[::-1]), -0.3 * n) for p in flat]
+                bent = [bend(*p) for p in flat] if bend else flat
+                moved = [p != q for p, q in zip(flat, bent)]
+                # a straight stretch is one line; a bent one is many short ones
+                turns = [q for k, q in enumerate(bent) if k in (0, parts) or any(moved[k - 1:k + 2])]
+                spots = [(x + max(0, min(big - 1, int(u * big / n))), y + max(0, min(big - 1, int(v * big / n)))) for u, v, _ in turns]
+                for one, two in zip(spots, spots[1:]):
+                    if one != two:
+                        c.line(*one, *two, NET)
 
     def draw_lamp(self, c, x, y, size):
         """A line from the thing towards the light, as far as the light is to the side."""
@@ -268,7 +299,8 @@ class Screen:
         if not self.picture:
             return [("enter", "Open" if self.entries else "Look for pictures"), ("o", "Type a path")]
         return [("o", "Open"), ("left", "<"), ("right", ">"), ("up", "^"), ("down", "v"), ("-", "Thin"), ("+", "Thick"),
-                ("b", "Shape: " + SHAPE_NAMES[self.kind]), ("s", "Save")]
+                ("b", "Shape: " + SHAPE_NAMES[self.kind]),
+                *([("m", "Bend: " + ("on" if self.bends else "off"))] if self.app.mode == "graphical" else []), ("s", "Save")]
 
     def draw_keys(self, c):
         h, x = self.app.height, 6
@@ -362,6 +394,8 @@ class Screen:
         elif k in ("+", "=", "-", "_"):
             self.thick = max(1, min(12, self.thick + (1 if k in "+=" else -1)))
             self.note = f"Thickness: {self.thick * 25} percent"
+        elif k == "m":
+            self.bends = not self.bends
         elif k == "b":
             self.kind = SHAPES[(SHAPES.index(self.kind) + 1) % len(SHAPES)]
             self.make()
@@ -371,11 +405,20 @@ class Screen:
             return False
         return True
 
+    def over(self, x, y):
+        """The mouse moved with no button down. True when there is something new to draw."""
+        was, self.hover = self.hover, None
+        if self.solid and self.picture and not self.typing and self.bends:
+            _, (sx, sy, big) = self.layout()
+            if sx <= x < sx + big and sy <= y < sy + big:
+                self.hover = (x, y)
+        return self.hover != was
+
     def mouse(self, ev):
         x, y, cmd = ev["x"], ev["y"], ev["cmd"]
         if cmd == "pointer":
             if not self.drag:
-                return False
+                return self.over(x, y)
             dx, dy = x - self.drag[0], y - self.drag[1]
             if abs(dx) + abs(dy) < 4:
                 return False
@@ -415,18 +458,21 @@ class Screen:
 def main():
     app = App()
     s = Screen(app)
+    late = False
     for ev in app.events():
         cmd = ev.get("cmd")
         if cmd == "hello":
             s.note = "Look for a picture in your folders, or type its path"
         elif cmd == "key":
-            if not s.key(ev["key"]):
+            if not s.key(ev["key"]) and not late:
                 continue
         elif cmd in ("pointer", "button", "scroll") and app.mode == "graphical":
-            if not s.mouse(ev):
-                continue
+            late = s.mouse(ev) or late
+            if not late or cmd == "pointer" and app.more():
+                continue                            # a newer place of the mouse is already here: draw that one
         elif cmd == "result" and ev.get("action") == "write":
             s.note = ("saved: " if ev.get("ok") else "not saved: ") + str(ev.get("detail", ""))
-        else:
+        elif not late:
             continue
+        late = False
         s.draw()
