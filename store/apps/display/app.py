@@ -24,12 +24,12 @@ def tui_lines(state):
 
 
 def draw_graphical(app, state):
-    c = Canvas().clear("#101820").rect(0, 0, app.width, 18, "#1f3a5f").text(6, 5, TITLE.upper(), "#ffffff")
+    c = Canvas().clear("#1e1e20").window(app.width, TITLE)
     y = 28
     for n, v in rows(state):
-        c.text(8, y, (n + "  " + v).upper()[:60], "#a0ffa0")
+        c.text(8, y, (n + "  " + v)[:60], "#f2f2f4")
         y += 12
-    c.text(6, app.height - 12, "R REFRESH  CTRL-Q BACK", "#6080a0")
+    c.text(6, app.height - 12, "R refresh   Ctrl-Q back", "#a8a8b0")
     app.present(c)
 
 

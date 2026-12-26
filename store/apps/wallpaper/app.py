@@ -36,15 +36,15 @@ def tui_lines(state):
 
 
 def draw_graphical(app, state):
-    c = Canvas().clear("#101820").rect(0, 0, app.width, 18, "#1f3a5f").text(6, 5, "WALLPAPER", "#ffffff")
+    c = Canvas().clear("#1e1e20").window(app.width, "Wallpaper")
     per = max(1, (app.width - GAP) // (SW + GAP))
     for n, (name, color) in enumerate(SWATCHES):
         x, y = GAP + (n % per) * (SW + GAP), TOP + (n // per) * (SH + GAP)
         if n == state["sel"]:
             c.rect(x - 2, y - 2, SW + 4, SH + 4, "#ffffff")
         c.rect(x, y, SW, SH, color)
-    c.text(6, 24, SWATCHES[state["sel"]][0].upper(), "#ffcc00")
-    c.text(6, app.height - 12, "ENTER SAVE" + ("  " + state["note"].upper()[:40] if state["note"] else ""), "#6080a0")
+    c.text(6, 24, SWATCHES[state["sel"]][0], "#f2f2f4")
+    c.text(6, app.height - 12, "Enter saves" + ("  " + state["note"][:40] if state["note"] else ""), "#a8a8b0")
     app.present(c)
 
 

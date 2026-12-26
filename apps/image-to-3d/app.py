@@ -12,11 +12,11 @@ import time
 import mesh
 import outline
 import solid
-from kos.sdk import App, Canvas
+from kos.sdk import App, Canvas, look
 from pictures import PictureError, open_picture
 
-BG, BAR, INK, DIM, KEY = "#101820", "#1f3a5f", "#ffffff", "#8aa4c0", "#24405f"
-NET = "#2f5272"
+BG, INK, DIM, KEY, CHOSEN = look.BODY, look.INK, look.DIM, look.BUTTON, look.ACCENT
+NET = "#4c4c54"
 SHAPES = (None, *solid.KINDS)
 SHAPE_NAMES = {None: "auto", solid.ROUND: "round", solid.MIRROR: "mirror", solid.TWIST: "twist (S)", solid.SIDE: "S from the side",
                solid.PLAIN: "one-sided"}
@@ -124,9 +124,7 @@ class Screen:
         self.app.present(c)
 
     def top(self, c, text=""):
-        w = self.app.width
-        c.rect(0, 0, w, 16, BAR).text(6, 4, "IMAGE TO 3D", INK)
-        c.text(84, 4, short(text, max(8, (w - 90) // 6)), DIM)
+        c.window(self.app.width, "Image to 3D", text)
 
     def layout(self):
         """(picture's x, y, size), (solid's x, y, size): beside each other, or one above the other on a narrow screen."""
@@ -304,10 +302,11 @@ class Screen:
 
     def draw_keys(self, c):
         h, x = self.app.height, 6
-        c.text(6, h - 26, self.note[:self.app.width // 6 - 2], DIM)
+        c.text(6, h - 30, self.note[:self.app.width // 6 - 2], DIM)
         for key, label in self.keys():
             wide = len(label) * 6 + 8
-            c.rect(x, h - 15, wide, 13, KEY).text(x + 4, h - 12, label, INK)
+            look.box(c, x, h - 15, wide, 13, 4, CHOSEN if key in ("s", "enter") else KEY, BG)
+            c.text(x + 4, h - 12, label, "#ffffff")
             self.buttons.append((x, h - 15, wide, 13, key))
             x += wide + 4
 
@@ -320,8 +319,8 @@ class Screen:
         for i, e in enumerate(self.entries[first:first + self.rows()]):
             y = 36 + 12 * i
             if first + i == self.at:
-                c.rect(4, y - 2, self.app.width - 8, 12, KEY)
-            c.text(8, y, (e["name"] + ("/" if e["dir"] else ""))[:self.app.width // 6 - 3], INK if not e["dir"] else DIM)
+                look.box(c, 4, y - 3, self.app.width - 8, 13, 4, CHOSEN, BG)
+            c.text(8, y, (e["name"] + ("/" if e["dir"] else ""))[:self.app.width // 6 - 3], INK if not e["dir"] or first + i == self.at else DIM)
 
     def draw_text(self):
         w, h = self.app.width, self.app.height
