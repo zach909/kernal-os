@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import difflib
 import re
+import shlex
 import unicodedata
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -569,6 +570,13 @@ def interpret(line: str) -> Line:
         return Line("empty")
     if _ADDRESS_LINE.match(text):
         return Line("command", argv=("open", text), verb="open", language="en", word="(address)")
+    said = text.split(None, 1)
+    if said[0].lower() == "kos":        # the full command, as every message and the README write it
+        try:
+            argv = tuple(shlex.split(said[1])) if len(said) > 1 else ("help",)
+        except ValueError:              # a quote that is never closed
+            return Line("unknown")
+        return Line("command", argv=argv, verb=argv[0] if argv else "", language="en", word="kos")
     tagged = _TAGGED_CODE.match(text)
     if tagged:
         lang = tagged.group(1).lower()
@@ -655,6 +663,7 @@ Every line you type is a command. Say what you want, in your own language:
   permit hello         let an app run at all   revoke hello   take that away
   admin                the elevated administrator keyboard
   ai on                say anything: the assistant on this computer answers with a command (ai off)
+  kos COMMAND ...      any KOS command in full: kos help lists them all, kos desktop install sets up the apps
   help / exit
 
 Code is a command too: a line of code is run as a sandboxed one-shot app

@@ -24,6 +24,10 @@ Only the OS touches hardware. Apps get commands, never devices.
 
 `kos doctor` shows which of these exist on the machine.
 
+The kernel makes every device node root's alone. `kos-init` (`give_devices` in `kos/init.py`) gives the owner
+`/dev/fb0`, `/dev/kvm` and `/dev/input/event*` at each login; a new kind of device needs a line in
+`OWNER_DEVICES`. A mouse is recognised by what it can do, not by a `mouse0` handler, which the KOS kernel lacks.
+
 ## Rules that apply here
 
 - Opening a device is gated by the password (device boot) or by the booted

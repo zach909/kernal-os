@@ -66,6 +66,8 @@ install -d "$work/root/opt/kos" "$work/root/opt/kos/bin"
 cp -r "$repo/kos" "$work/root/opt/kos/"
 cp -r "$repo/examples" "$work/root/opt/kos/"
 cp -r "$repo/apps" "$work/root/opt/kos/"   # one folder per function of the OS: taskbar, App Library, ...
+install -d "$work/root/opt/kos/store"
+cp -r "$repo/store/apps" "$work/root/opt/kos/store/"   # the taskbar, the App Library, ...: "kos desktop install" reads them here
 cp "$repo/bin/kos" "$repo/bin/run" "$work/root/opt/kos/bin/"
 # The compiled part of the core. "required" makes the OS refuse to run apps if kos-core ever goes
 # missing, instead of falling back to the Python launcher.
@@ -80,7 +82,7 @@ install -m 0644 /dev/null "$work/root/opt/kos/kos/corebin/required"
 # launch, and buys nothing here because anyone able to swap a .pyc in this root-owned tree
 # could swap the .py too. Best effort: purely a speed-up.
 find "$work/root/opt/kos" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
-chroot "$work/root" /usr/bin/python3 -m compileall -q -j 0 /opt/kos/kos /opt/kos/apps /opt/kos/examples \
+chroot "$work/root" /usr/bin/python3 -m compileall -q -j 0 /opt/kos/kos /opt/kos/apps /opt/kos/store /opt/kos/examples \
     || echo "warning: could not precompile bytecode; apps will start a little slower"
 install -D -m 0600 "$repo/boot/firmware.allow" "$work/root/etc/kos/firmware.allow"
 cat > "$work/root/sbin/kos-init" <<'INIT'

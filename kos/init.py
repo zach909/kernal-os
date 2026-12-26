@@ -25,6 +25,7 @@ import grp
 import os
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import termios
@@ -46,6 +47,8 @@ MS_NOSUID, MS_NODEV, MS_NOEXEC = 2, 4, 8
 MOUNTS = [
     ("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, "hidepid=invisible"),
     ("sysfs", "/sys", "sysfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, ""),
+    # where the KOS kernel module shows itself (kos/kernel.py): unmounted, KOS cannot see its own kernel
+    ("securityfs", "/sys/kernel/security", "securityfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, ""),
     ("devpts", "/dev/pts", "devpts", MS_NOSUID | MS_NOEXEC, "mode=0620,ptmxmode=0666"),
     ("tmpfs", "/dev/shm", "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=1777"),
     ("tmpfs", "/run", "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755"),
@@ -82,7 +85,11 @@ BANNER = r"""
 
 def mount_all() -> None:
     for src, target, fstype, flags, data in MOUNTS:
-        os.makedirs(target, exist_ok=True)
+        try:
+            os.makedirs(target, exist_ok=True)
+        except OSError as e:        # a kernel without it (/sys takes no new folders); PID 1 must go on
+            print(f"kos-init: mount {target} failed: {e.strerror}")
+            continue
         if os.path.ismount(target):
             continue
         if _libc.mount(src.encode(), target.encode(), fstype.encode(),
@@ -107,6 +114,25 @@ def _owner_groups() -> list[int]:
         except KeyError:
             pass
     return out
+
+
+# What the OS opens for the owner: the screen, the keyboards and mice, and KVM for cells. An app reaches none
+# of them (Landlock and the KOS kernel module).
+OWNER_DEVICES = ("fb0", "kvm", "input/event*")
+
+
+def give_devices(dev: Path = Path("/dev"), gid: int = OWNER_UID) -> None:
+    """The kernel makes every device root's alone and KOS runs no udev, so without this the owner's side of the
+    OS can open neither the screen nor the mouse. Done at each login: a mouse plugged in later works after the
+    next one."""
+    for pattern in OWNER_DEVICES:
+        for node in sorted(dev.glob(pattern)):
+            try:
+                if stat.S_ISCHR(os.lstat(node).st_mode):
+                    os.chown(node, 0, gid, follow_symlinks=False)
+                    os.chmod(node, 0o660)
+            except OSError as e:
+                print(f"kos-init: {node}: {e.strerror}")
 
 
 # After login every line is a command (see kos/lang.py), not a program for /bin/sh.
@@ -279,6 +305,7 @@ def login_loop(paths: Paths, console: str) -> None:
             prompter.info("Unlocked. Every line you type is a command - say what you want "
                           "('help' lists them). 'admin on': one password, then none for a while. "
                           "'exit' locks.\n")
+        give_devices()
         start_shell(console, as_root=as_root, **_admin_session(paths, prompter, admin_key))
         keyboard.shutdown()
         elevate.end(paths)
