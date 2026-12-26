@@ -19,14 +19,14 @@ the assistant's notes) passes through ``plain`` first."""
 import sys
 from pathlib import Path
 
-from kos.sdk import App, Canvas
+from kos.sdk import App, Canvas, look
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from commands import COMMANDS, TIERS  # noqa: E402
 
 SYSTEM = ("desktop", "taskbar", "app-library", "search")
 LIBRARY, HOMES = "app-library", ("desktop", "taskbar")
-BACKGROUND, ACCENT, PANEL = "#101820", "#2f6db5", "#222c40"
+BACKGROUND, ACCENT, PANEL = "#101820", "#5a5a60", "#2c2c30"
 MAX_QUERY, ROWS, ROW_H = 40, 7, 14
 MAX_COMMANDS, MAX_FOUND = 4, 20
 TIER_COLOR = {"look": "#80c080", "change": "#e0c060", "lasting": "#f08060", "admin": "#ff5050"}
@@ -131,19 +131,21 @@ def draw_graphical(app, st):
     top = window(len(every), st["sel"])
     hits = every[top:top + ROWS]
     ph = 40 + ROW_H * max(1, len(hits)) + 22
-    c.rect(x - 2, y - 2, pw + 4, ph + 4, ACCENT).rect(x, y, pw, ph, PANEL)
-    c.rect(x + 8, y + 8, pw - 16, 20, "#0e141e")
-    c.text(x + 14, y + 15, ("SEARCH  " + st["query"] + "_").upper()[:60], "#ffffff")
+    behind = dim(st["background"])
+    look.box(c, x - 1, y - 1, pw + 2, ph + 2, 11, ACCENT, behind)
+    look.box(c, x, y, pw, ph, 10, PANEL)
+    look.box(c, x + 8, y + 8, pw - 16, 20, 6, "#1a1a1d", PANEL)
+    c.text(x + 14, y + 15, ("Search  " + st["query"] + "_")[:(pw - 28) // 6], "#ffffff")
     for n, e in enumerate(hits):
         ry = y + 36 + n * ROW_H
         if n + top == st["sel"]:
-            c.rect(x + 8, ry - 2, pw - 16, ROW_H, "#3a5a8a")
+            look.box(c, x + 8, ry - 3, pw - 16, ROW_H, 4, look.ACCENT, PANEL)
         colour = TIER_COLOR.get(e.get("tier"), "#ffffff") if e["kind"] == "command" else \
             ("#8fc8ff" if e["kind"] != "app" else "#ffffff")
-        c.text(x + 14, ry, plain(label(e), 50).upper(), colour)
+        c.text(x + 14, ry, plain(label(e), 50), colour)
     if not hits:
-        c.text(x + 14, y + 36, "NOTHING MATCHES", "#a0a0a0")
-    c.text(x + 8, y + ph - 14, plain(st["note"] or "ENTER OPEN  ESC BACK", 60).upper(), "#ffcc00" if st["note"] else "#8090b0")
+        c.text(x + 14, y + 36, "Nothing matches", "#a8a8b0")
+    c.text(x + 8, y + ph - 14, plain(st["note"] or "Enter opens, Esc goes back", 60), "#ffcc00" if st["note"] else "#a8a8b0")
     app.present(c)
 
 

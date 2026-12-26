@@ -270,7 +270,7 @@ class TestDesktopApp(unittest.TestCase):
     def test_the_bar_shows_running_apps_but_not_the_desktop_itself(self):
         op = [{"name": n, "mode": "g", "id": n + "-1", "status": "running"} for n in ("desktop", "search", "notes", "browser")]
         op.append({"name": "mouse", "mode": "g", "id": "m", "status": "stopped"})
-        self.assertEqual([c[4] for c in self.d.chips(640, op)], ["NOTES", "BROWSER"])
+        self.assertEqual([self.d.nice(n) for _, n, inst in self.d.dock(640, [], op)[0] if inst and n != self.d.SEARCH], ["Notes", "Browser"])
 
     def test_every_frame_it_draws_passes_the_protocol_even_for_hostile_names(self):
         class Fake:
@@ -390,7 +390,7 @@ class TestDesktopTopBar(unittest.TestCase):
     def test_the_clock_is_whole_numbers_and_reads_the_local_time(self):
         hm, date, stamp = self.d.now_parts(0)
         self.assertRegex(hm, r"^[0-2][0-9]:[0-5][0-9]$")
-        self.assertRegex(date, r"^[A-Z]{3} [0-9]{1,2} [A-Z]{3}$")
+        self.assertRegex(date, r"^[A-Z][a-z]{2} [0-9]{1,2} [A-Z][a-z]{2}$")
         self.assertTrue(all(type(v) is int for v in stamp))
 
     def test_a_full_desktop_with_the_bar_hovered_still_fits_the_frame_budget(self):

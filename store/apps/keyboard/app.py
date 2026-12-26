@@ -256,7 +256,7 @@ def draw_text(kb, cols, rows):
     return ["".join(row).rstrip() for row in grid[:rows]], boxes
 
 
-INK, DIM, BACK, KEY, SPECIAL_KEY, ON, BLUE = ("#ffffff", "#8fa6bd", "#101820", "#2b3a4a", "#1d2935", "#3fa36b", "#2a6fb0")
+INK, DIM, BACK, KEY, SPECIAL_KEY, ON, BLUE = ("#ffffff", "#a8a8b0", "#1e1e20", "#4a4a4e", "#343438", "#2f9a55", "#0a60d0")
 
 
 def scale_for(width, height):
@@ -269,7 +269,7 @@ def draw_graphical(kb, width, height):
     cw, ch = CELL_W * s, CELL_H * s
     cols, rows = width // cw, height // ch
     boxes, y, left = place(kb, cols, rows)
-    c = Canvas().clear(BACK).rect(0, 0, width, ch, "#1f3a5f").text(cw, 2 * s, TITLE, INK, s)
+    c = Canvas().clear(BACK).window(width, TITLE, height=ch)
 
     def text(x, row, t, color):
         c.text(x * cw, row * ch + 2 * s, t, color, s)

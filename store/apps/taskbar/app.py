@@ -12,14 +12,14 @@ Mods: a mod the owner switched on for the taskbar (``kos extend NAME``) arrives 
 and this app decides how to show it. A pinned entry is a *request* to open an address, like any
 other: the OS still asks for your password."""
 
-from kos.sdk import App, Canvas
+from kos.sdk import App, Canvas, look
 
 HOME, LIBRARY = "taskbar", "app-library"
 TOP_LINES = 3          # tui: first app sits on this line (hit-testing for clicks)
 CHIP_W, CHIP_H, CHIP_GAP, BAR_H = 96, 20, 4, 28
 PIN_KEYS = "abcdefghi"
 PIN_H = 18
-ACCENT = "#2f6db5"
+ACCENT = "#0a60d0"
 BACKGROUND = "#101820"   # the desktop background unless the wallpaper app saved another
 
 
@@ -99,11 +99,13 @@ def draw_graphical(app, state):
     c = Canvas().clear(state["background"])
     color = accent(state["ext"])
     pins = pin_chips(w, pinned(state["ext"]))
-    c.rect(0, 0, w, BAR_H, "#1f3a5f")
+    c.rect(0, 0, w, BAR_H, look.BAR)
     for x, y, cw, ch, label, _ in chips(w, state["open"]):
-        c.rect(x, y, cw, ch, color).text(x + 6, y + 6, label, "#ffffff")
+        look.box(c, x, y, cw, ch, 5, color)
+        c.text(x + 6, y + 6, label, "#ffffff")
     for x, y, cw, ch, label, _ in pins:
-        c.rect(x, y, cw, ch, color).text(x + 6, y + 5, label, "#ffffff")
+        look.box(c, x, y, cw, ch, 5, color)
+        c.text(x + 6, y + 5, label, "#ffffff")
     top = BAR_H + (PIN_H + 8 if pins else 0)
     c.text(6, top + 10, "OPEN APPS", "#ffcc00")
     y = top + 26
