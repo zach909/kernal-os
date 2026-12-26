@@ -16,7 +16,8 @@ from .corehelper import Helper
 REQUEST_MAX = 9 << 20
 ANSWER_MAX = 1 << 27
 BOX_LINES = 2000
-PAGE, TRANSCRIPT, BOX, PICTURE = 1, 2, 3, 4
+PAGE, TRANSCRIPT, BOX, PICTURE, CHARS_DRAW, CHARS_SCREEN, CHARS_GRID = 1, 2, 3, 4, 5, 6, 7
+OP = struct.Struct("<IiiiiI")          # as in kos/coredraw.py
 
 
 class TermError(RuntimeError):
@@ -76,6 +77,29 @@ class Writer(Helper):
 
     def box(self, lines: list[str]) -> bytes:
         return self._ask(BOX, self._lines(lines, BOX_LINES))
+
+    def chars_draw(self, ops: list[list], ascii_only: bool) -> int:
+        """Draw ops that ``textdraw.well_formed`` let through; how many were left out for being too much work."""
+        out = [struct.pack("<I", ascii_only)]
+        for op in ops:
+            kind = op[0]
+            if kind == "clear":
+                out.append(OP.pack(0, 0, 0, 0, 0, op[1]))
+            elif kind == "text":
+                raw = op[3].encode("utf-32-le", "surrogatepass")
+                out.append(OP.pack(3, op[1], op[2], op[5], len(raw) // 4, op[4]) + raw)
+            else:
+                out.append(OP.pack(1 if kind == "rect" else 2, *op[1:]))
+        return struct.unpack("<I", self._ask(CHARS_DRAW, b"".join(out)))[0]
+
+    def chars_screen(self, app: str, status: str, dropped: int, mouse, box: list[str], ascii_only: bool) -> bytes:
+        return self._ask(CHARS_SCREEN, struct.pack("<I", ascii_only) + self._strings((app, status))
+                         + struct.pack("<Iii", dropped, *(mouse or (-1, -1))) + self._lines(box, BOX_LINES))
+
+    def chars_grid(self) -> list[list[tuple]]:
+        """Per row, per cell: (character, brightness, is it reversed?)."""
+        cells = [(chr(ch), light, bool(rev)) for ch, light, rev in struct.iter_unpack("<IBBxx", self._ask(CHARS_GRID, b""))]
+        return [cells[i:i + self.cols] for i in range(0, len(cells), self.cols)]
 
     def picture(self, pixels, status: str, box: list[str]) -> bytes:
         return self._ask(PICTURE, self._strings((status,)) + self._lines(box, BOX_LINES) + bytes(pixels))

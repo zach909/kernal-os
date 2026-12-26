@@ -6,7 +6,7 @@
 #   kos-core messages                        check and rebuild what apps send (messages.s)
 #   kos-core draw OUTFD WIDTH HEIGHT         draw the screen, pointer and password box (draw.s, pointer.s, font.s)
 #   kos-core input WIDTH HEIGHT              what the keys and the mouse mean (input.s, layouts.s)
-#   kos-core terminal COLS ROWS              what to write on a terminal (terminal.s, printable.s)
+#   kos-core terminal COLS ROWS              what to write on a terminal (terminal.s, chars.s, printable.s)
 #   kos-core sha256 FD                       print the SHA-256 of an open file (sha256.s; for tests)
 #
 # No C library, no dynamic linker, no heap: it talks to the kernel with `syscall` and nothing else,
@@ -205,5 +205,6 @@ parse_fd:
 .include "pointer.s"
 .include "input.s"
 .include "terminal.s"
+.include "chars.s"
 
 .section .note.GNU-stack, "", @progbits             # the stack is never executable

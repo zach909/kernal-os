@@ -12,11 +12,12 @@
 #   command 3  the password box alone.
 #   command 4  the picture. The status as a string, the box, then COLS x 2*(ROWS-1) pixels of 0x00RRGGBB. Only
 #              the rows that changed since the last picture are in the answer.
+#   commands 5 to 7  the `chars` mode: see chars.s
 #   a string:  u32 characters, and then 32-bit code points
 #   lines:     u32 how many, then a string each. The box is lines too; 0 lines is no box.
 # Anything out of range ends the process with status 126.
 #
-# It does the same as TerminalText in kos/display.py. It enters strict seccomp before it reads a request.
+# It does the same as TerminalText in kos/termtext.py. It enters strict seccomp before it reads a request.
 #
 # Always:  r12 = next byte of the answer, r15 = next byte of the request, rbp = its end.
 
@@ -26,6 +27,9 @@
 .equ TERM_ROOM, 256                     # more than anything written between two looks at the room left
 .equ BOX_LINES, 2000
 .equ PREFIX_LEN, 5
+.equ FILTER_SHOWN, 0                   # which characters come out as "?": see put_shown
+.equ FILTER_PRINTABLE, 1
+.equ FILTER_SAFE, 2
 
 .section .rodata
 word_terminal:  .asciz "terminal"
@@ -61,7 +65,7 @@ term_box_w:     .skip 8
 term_box_x:     .skip 8
 term_box_y:     .skip 8
 term_drawn:     .skip 4                 # term_before is what the terminal shows
-term_plain:     .skip 4                 # this is the transcript
+term_filter:    .skip 4                 # FILTER_*
 term_status_n:  .skip 4                 # characters of the status it shows, + 1; 0 is nothing yet
 .balign 8
 term_strings:   .skip 4 * 16            # of command 1: where, how many
@@ -111,7 +115,7 @@ cmd_terminal:                                       # rdi = argv
     xor     ecx, ecx
     cmp     eax, 2
     sete    cl
-    mov     dword ptr [rip + term_plain], ecx
+    mov     dword ptr [rip + term_filter], ecx      # FILTER_PRINTABLE for the transcript
     dec     eax
     jz      1f
     dec     eax
@@ -119,8 +123,20 @@ cmd_terminal:                                       # rdi = argv
     dec     eax
     jz      3f
     dec     eax
+    jz      5f
+    dec     eax
+    jz      6f
+    dec     eax
+    jz      7f
+    dec     eax
     jnz     strict_exit
-    call    term_picture
+    call    chars_dump
+    jmp     4f
+5:  call    term_picture
+    jmp     4f
+6:  call    chars_draw
+    jmp     4f
+7:  call    chars_screen
     jmp     4f
 1:  call    term_page
     jmp     4f
@@ -292,15 +308,17 @@ put_utf8:
 
 # Character eax, or "?" if a terminal could take it for something else: controls, the marks that turn text
 # around, and half a surrogate pair. The transcript shows printable characters only (`plain` in
-# kos/textsurface.py); everything else follows `shown` in kos/display.py. Changes rax, rcx, rdx, r8 and r11.
+# kos/termtext.py), the bars of the chars mode one safe character a cell (safe_char in chars.s); everything else
+# follows `shown` in kos/termtext.py. Changes rax, rcx, rdx, r8 and r11.
 put_shown:
     lea     ecx, [rax - 0x20]
     cmp     ecx, 0x7E - 0x20
     jbe     put_utf8
     cmp     eax, 0x10FFFF
     ja      strict_exit
-    cmp     dword ptr [rip + term_plain], 0
-    jne     put_printable
+    cmp     dword ptr [rip + term_filter], FILTER_PRINTABLE
+    je      put_printable
+    ja      put_safe
     cmp     eax, 0xA0
     jb      1f
     lea     ecx, [rax - 0x2028]                     # 2028 to 202E
@@ -313,6 +331,11 @@ put_shown:
     cmp     ecx, 0xDFFF - 0xD800
     ja      put_utf8
 1:  mov     eax, '?'
+    jmp     put_utf8
+put_safe:
+    push    r9
+    call    safe_char
+    pop     r9
     jmp     put_utf8
 put_printable:
     lea     r8, [rip + unprintable]

@@ -78,9 +78,9 @@ compared with `kos/term.py`.
 
 And it puts together what KOS writes on a terminal. `kos-core terminal` is one helper per session shown on one
 (`kos/coreterm.py`), in strict seccomp: the text page, the plain transcript, a graphical app's picture in half blocks, and
-the password box. Controls, marks that turn text around and half surrogate pairs come out as `?`, so the only escape
+the password box. In `chars` mode (`chars.s`) it keeps the grid too, and draws the app's shapes on it. Controls, marks that turn text around and half surrogate pairs come out as `?`, so the only escape
 sequences are its own. The table in `printable.s` is written by `mkprintable.py`. `tests/test_coreterm.py` compares it
-with `kos/termtext.py` byte for byte, for every character there is. The `chars` mode is still Python.
+with `kos/termtext.py` and `kos/textdraw.py` byte for byte, for every character there is.
 
 ```
 make -C store/core/native        # needs only make, as and ld; writes kos/corebin/kos-core
