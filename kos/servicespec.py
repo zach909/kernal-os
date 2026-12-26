@@ -155,6 +155,10 @@ SPECS: dict[str, Spec] = _specs(
     Spec("files.read", {"path": path(), "limit": num(1, 262_144, 65_536)}, "the start of a file, as text"),
     Spec("files.text", {"path": path(), "at": num(-1, 1 << 60, 0), "back": flag(False), "codes": flag(False)},
          "one part of a text file of any size as lines, from byte at, or (back) the part that ends there; -1 is the end"),
+    # pictures only (kos/picfile.py): what an app that works on a picture needs, and no way to read anything else
+    Spec("picture.list", {"path": path()}, "the folders and pictures in one folder, names only"),
+    Spec("picture.open", {"path": path(), "at": num(0, 1 << 30, 0)},
+         "one part of a picture file's bytes, as base64; the password is asked for the first part and covers that file"),
     Spec("scan.file", {"path": path()}, "scan a file or zip for known-bad patterns"),
     # the firewall
     Spec("firewall.list", {}, "the owner's rules, the kernel's state, the recent connection log"),

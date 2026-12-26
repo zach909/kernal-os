@@ -821,10 +821,11 @@ def _keyboard_settings():
 def _build_surface(mode, name, term):
     from .cmdsurface import CmdSurface
     from .devices import EvdevDevices, TerminalDevices
-    from .display import FbdevBackend, GraphicalSurface, TerminalBackend
+    from .display import FbdevBackend, TerminalBackend
     from .textdraw import TextDrawSurface
     from .textsurface import TextSurface
     from .tui import TUISurface
+    from .windows3d import StandingSurface, settings
 
     cols, rows = term.size()
     use_fb = (mode == "graphical" and os.path.exists("/dev/fb0") and _on_console_vt()
@@ -839,9 +840,9 @@ def _build_surface(mode, name, term):
         return TextDrawSurface(1, cols, rows, name), TerminalDevices(term, cell_to_pixels=False)
     if use_fb:
         backend = FbdevBackend(tty_fd=0)
-        return (GraphicalSurface(backend, status_in_frame=True),
+        return (StandingSurface(backend, status_in_frame=True, look=settings(Paths.from_env())),
                 EvdevDevices(backend.width, backend.height, _keyboard_settings()))
-    return GraphicalSurface(TerminalBackend(1, cols, rows)), TerminalDevices(term, cell_to_pixels=True)
+    return StandingSurface(TerminalBackend(1, cols, rows), look=settings(Paths.from_env())), TerminalDevices(term, cell_to_pixels=True)
 
 
 def _extensions_for(paths: Paths, name: str) -> dict:
