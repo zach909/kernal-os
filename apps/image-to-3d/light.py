@@ -137,8 +137,34 @@ def _fit(samples, way):
     return left, first
 
 
-def find(rgb, w, h, mask, which, groups, normals):
-    """The light on the thing. ``normals``: the way each cell of the first shape faces."""
+def by_shadow(mask, shadow, w, h):
+    """The direction (an angle in the picture) to the sun, measured from the shadow the thing throws, or None. A shadow
+    is the thing's own outline moved straight away from the sun: the move that covers the dark cells best is found."""
+    dark = [p for p in range(w * h) if shadow[p]]
+    cells = [p for p in range(w * h) if mask[p]]
+    if len(dark) < max(30, 0.05 * len(cells)):
+        return None
+    free = bytearray(not m for m in mask)
+    some = [(p % w, p // w) for p in cells[::max(1, len(cells) // 500)]]
+    share = len(cells) / len(some)
+
+    def fit(angle, far):
+        dx, dy = far * math.cos(angle), far * math.sin(angle)
+        hit = out = 0
+        for x, y in some:
+            x, y = int(x + dx + 0.5), int(y + dy + 0.5)
+            if 0 <= x < w and 0 <= y < h and free[y * w + x]:
+                out += 1
+                hit += shadow[y * w + x]
+        return hit * share / (len(dark) + (out - hit) * share), angle, far
+    best = max(fit(math.radians(a), far) for a in range(0, 360, 15) for far in range(3, max(w, h) // 2, 4))
+    best = max(fit(best[1] + math.radians(a), best[2] + far) for a in (-9, -6, -3, 0, 3, 6, 9) for far in (-2, 0, 2))
+    return best[1] + math.pi if best[0] > 0.6 else None
+
+
+def find(rgb, w, h, mask, which, groups, normals, sun=None):
+    """The light on the thing. ``normals``: the way each cell of the first shape faces. ``sun``: its direction in the
+    picture when the thrown shadow has measured it."""
     out = Light()
     used = three_points(rgb, w, groups)
     out.lines = [p for p, _ in used]
@@ -171,10 +197,12 @@ def find(rgb, w, h, mask, which, groups, normals):
                     left *= 1.3 - 0.3 * math.cos(a - guess)
                 if left < best[0]:
                     best = (left, way, fit)
-    tried([k * math.pi / 12 for k in range(24)], [math.radians(e) for e in (10, 25, 40, 55, 70, 85)])
+    if sun is not None:
+        guess = sun
+    tried([k * math.pi / 12 for k in range(24)] if sun is None else [sun], [math.radians(e) for e in (10, 25, 40, 55, 70, 85)])
     way = best[1]
     a, e = math.atan2(way[1], way[0]), math.asin(way[2])
-    tried([a + math.radians(d) for d in (-8, -4, 0, 4, 8)], [min(1.55, max(0.05, e + math.radians(d))) for d in (-10, -5, 0, 5, 10)])
+    tried([a + math.radians(d) for d in ((-8, -4, 0, 4, 8) if sun is None else (-3, 0, 3))], [min(1.55, max(0.05, e + math.radians(d))) for d in (-10, -5, 0, 5, 10)])
     _, out.way, (base, slope) = best
     out.shade = min(0.95, max(0.12, base / (base + slope))) if base + slope > 0 else 0.5
     # each patch's own paint: what its cells would show in full light

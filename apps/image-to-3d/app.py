@@ -17,7 +17,8 @@ from pictures import PictureError, open_picture
 
 BG, BAR, INK, DIM, KEY = "#101820", "#1f3a5f", "#ffffff", "#8aa4c0", "#24405f"
 SHAPES = (None, *solid.KINDS)
-SHAPE_NAMES = {None: "auto", solid.ROUND: "round", solid.MIRROR: "mirror", solid.TWIST: "twist (S)", solid.PLAIN: "one-sided"}
+SHAPE_NAMES = {None: "auto", solid.ROUND: "round", solid.MIRROR: "mirror", solid.TWIST: "twist (S)", solid.SIDE: "S from the side",
+               solid.PLAIN: "one-sided"}
 MOST_TEXT = 200_000             # what one guarded write takes
 RAMP = " .:-=+*#%@"
 
@@ -85,12 +86,15 @@ class Screen:
 
     def about(self):
         s = self.solid
-        kind = "a box, from the corner where three lines meet" if s.corner else \
+        kind = "a cylinder, the same all the way round" if s.cylinder else \
+            "a box, from the corner where three lines meet" if s.corner else \
             {solid.ROUND: "the same all the way round", solid.MIRROR: "mirrored", solid.TWIST: "twisted, like an S",
+             solid.SIDE: "an S seen from the side, the hidden half made from the other",
              solid.PLAIN: "not symmetrical"}[s.symmetry.kind]
         x, y, _ = s.light.way
         side = " ".join(w for w in (("top" if y < 0 else "bottom") if abs(y) > 0.3 else "",
                                     ("left" if x < 0 else "right") if abs(x) > 0.3 else "") if w) or "the front"
+        kind += ", with the label in front of it taken off" if s.label else ""
         return f"Shape: {kind}. Light from {side}. {len(s.own_directions)} perspective points."
 
     def save(self, path):

@@ -6,14 +6,16 @@
 2.  the perspective points of the whole picture (``perspective.py``);
 3.  the first shape. A thin even sheet with the outline's shape is blown up like a balloon, held down where the
     negative space touches it, until it holds the volume that the distances from the negative space predict;
-4.  the light on that shape and the shadows (``light.py``);
+4.  the sun, a thing to measure with like the perspective points: its direction from the thrown shadow when there is one;
+    the light on that shape and the shadows (``light.py``);
 5.  the perspective points of the thing itself, once more, with the shadows taken away. A box's near corner found
     here gives its flat sides exactly, and they are used in place of the balloon;
 6.  depth from the gradient: inside a patch of one colour, how dark a cell is says its angle to the light, and the
     balloon's surface is turned to that angle. A change of colour says nothing about depth;
 7.  symmetry: the same all the way round (half of it is enough to see that), mirrored, twisted like an S, or none.
     It evens out the front and makes the back;
-8.  the back is kept more even than the front: nothing in the picture says what is on it;
+8.  the back is kept more even than the front: nothing in the picture says what is on it. It grows into the room there
+    is: where two fronts of negative space touch, the further from the outline, the more;
 9.  colour: the middle of the nearby cells of the same patch without the extremes, light taken out.
 
 Heights are in cells, towards you. Standard library only.
@@ -24,11 +26,12 @@ import math
 import light as lighting
 import outline
 import perspective
+import turned
 from outline import around
 
 GRID = 96                       # the longest side of the picture as it is worked on
-ROUND, MIRROR, TWIST, PLAIN = "round", "mirrored", "twisted", "none"
-KINDS = (ROUND, MIRROR, TWIST, PLAIN)
+ROUND, MIRROR, TWIST, SIDE, PLAIN = "round", "mirrored", "twisted", "twisted, from the side", "none"
+KINDS = (ROUND, MIRROR, TWIST, SIDE, PLAIN)     # SIDE is never found, only chosen: from the side an S is a plain line
 SHADING = 0.65                  # how much of the turn the light asks for is made
 SURE = 0.07                     # brightness that differs less than this from the first shape's is left alone
 
@@ -36,6 +39,7 @@ SURE = 0.07                     # brightness that differs less than this from th
 class Solid:
     """The finished thing and every step on the way. ``front`` and ``back``: heights per cell (back below front);
     ``color`` and ``back_color``: (r, g, b) per cell."""
+    cylinder = side = None
 
 
 def _neighbours(mask, w, h):
@@ -329,6 +333,16 @@ def build(picture, seed=None, kind=None):
     s = Solid()
     s.picture, s.w, s.h = picture, w, h
     s.outline = o = outline.find(picture, seed)
+    s.label = None                                  # what lay in front of it
+    if kind in (None, ROUND, SIDE):
+        clear = turned.uncover(rgb, o.mask, w, h)
+        if clear:
+            o.mask, rgb, s.label = clear
+            o.away = outline.distance(o.mask, w, h)
+            o.holes = bytearray(w * h)
+        s.cylinder = turned.cylinder(rgb, o.mask, w, h) if kind != SIDE else None
+        s.side = turned.Side(o.mask, w, h) if kind == SIDE else None
+    s.seen = rgb                                    # the picture's colours, without the label
     s.mask = mask = o.mask
     s.lines = perspective.lines(rgb, w, h)
     s.directions = perspective.directions(s.lines, w, h)
@@ -337,14 +351,18 @@ def build(picture, seed=None, kind=None):
     clean = lighting.calm(rgb, w, h, mask)
     which, groups = lighting.patches(clean, w, h, mask)
     s.patches = len([g for g in groups if len(g) >= 24])
-    s.light = lamp = lighting.find(clean, w, h, mask, which, groups, normals(slopes(z, mask, w, h)))
+    s.sun = lighting.by_shadow(mask, o.shadow, w, h)
+    s.light = lamp = lighting.find(clean, w, h, mask, which, groups, normals(slopes(z, mask, w, h)), s.sun)
 
     # once more without the shadows: the thing's own lines
     wide = outline.distance([not m for m in mask], w, h)
     own = bytearray(d < 2.5 and not (o.shadow[p] and d > 1.5) and not lamp.shadow[p] for p, d in enumerate(wide))
     s.own_lines = perspective.lines(rgb, w, h, own)
     s.own_directions = perspective.directions(s.own_lines, w, h, 2) if len(s.own_lines) >= 3 else []
-    s.corner = perspective.corner(s.own_lines, s.own_directions, o.away, w, h) if _angular(mask, w, h) else None
+    s.corner = None
+    if _angular(mask, w, h) and not s.cylinder:
+        s.corner = perspective.corner(s.own_lines, s.own_directions, o.away, w, h)
+        s.corner = _sides(s, clean, groups)
     if not s.corner:                                # two lines are enough at a corner; anywhere else it takes three
         s.own_directions = [d for d in s.own_directions if len(d.lines) >= 3]
     s.camera = perspective.camera(s.own_directions, w, h)
@@ -357,13 +375,22 @@ def build(picture, seed=None, kind=None):
             sym.middle = sum(p % w for p in cells) / len(cells), sum(p // w for p in cells) / len(cells)
     if s.corner and kind in (None, TWIST):
         _box(s)
+    elif s.cylinder:
+        s.corner, sym.kind = None, ROUND
+        sym.middle, sym.axis = s.cylinder.middle, s.cylinder.up
+        cells = [p for p in range(w * h) if mask[p]]
+        s.front, s.back = [0.0] * (w * h), [0.0] * (w * h)
+        for p in cells:                             # the far side is the near side turned half way round the middle
+            s.front[p] = s.cylinder.height(p % w, p // w)
+            s.back[p] = min(s.front[p], -s.cylinder.height(2 * sym.middle[0] - p % w, 2 * sym.middle[1] - p // w))
+        s.light = lamp = lighting.find(clean, w, h, mask, which, groups, normals(slopes(s.front, mask, w, h)), s.sun)
     else:
         s.corner = None
         if sym.kind == ROUND:
             z = revolved(mask, w, h, sym)
         first = normals(slopes(z, mask, w, h))
         if sym.kind == ROUND:                       # a better first shape tells the light better
-            s.light = lamp = lighting.find(clean, w, h, mask, which, groups, first)
+            s.light = lamp = lighting.find(clean, w, h, mask, which, groups, first, s.sun)
         z = by_light(clean, w, h, mask, which, lamp, first, z)
         if sym.kind != PLAIN:                       # what one half shows, the other half has too
             z = _halves(z, mask, w, h, sym)
@@ -373,9 +400,51 @@ def build(picture, seed=None, kind=None):
             even = [_at(even, mask, w, h, *sym.twin(p % w, p // w), even[p]) if mask[p] else 0.0 for p in range(w * h)]
         elif sym.kind == PLAIN:
             even = [0.85 * v for v in even]
+        if sym.kind != ROUND:                       # you cannot see the back: there it may fill all the room there is
+            room = smooth(grown(mask, w, h, o.away), mask, w, h, 2)
+            even = [max(a, b) for a, b in zip(even, room)]
         s.back = [-v for v in even]
     _colors(s, clean, which)
     return s
+
+
+def grown(mask, w, h, away):
+    """The negative space comes in from all sides at once. Where two of its fronts touch, there is room for a ball that
+    reaches just to them, so the further from the outline they touch, the bigger it is. All those balls together."""
+    out = [0.0] * (w * h)
+    for p in range(w * h):
+        r = away[p]
+        if not mask[p] or any(away[q] >= r + 0.8 for q in around(p, w, h, True)):
+            continue                                # the front is still on its way here, it touches no other
+        x, y, reach = p % w, p // w, int(r)
+        for yy in range(max(0, y - reach), min(h, y + reach + 1)):
+            for xx in range(max(0, x - reach), min(w, x + reach + 1)):
+                k = r * r - (xx - x) ** 2 - (yy - y) ** 2
+                if k > out[yy * w + xx] and mask[yy * w + xx]:
+                    out[yy * w + xx] = k            # squared until the end
+    return [math.sqrt(v) for v in out]
+
+
+def _sides(s, clean, groups):
+    """The box's near corner that fits the shades best: the one the lines gave, or one looked for by the sides. A side
+    is the same colour in a different shade; what is another colour is paint and says nothing here."""
+    w, h, mask = s.w, s.h, s.mask
+    cells = [p for p in range(w * h) if mask[p] and s.outline.away[p] > 2]
+    if len(cells) < 60:
+        return s.corner
+    usual = turned._middle_color([clean[p] for p in cells])
+    level = sum(usual) or 1.0
+    tone = {}
+    for p in cells[::max(1, len(cells) // 700)]:
+        here = sum(clean[p]) or 1.0
+        if max(abs(a / here - b / level) for a, b in zip(clean[p], usual)) < 0.07:
+            tone[p] = lighting.brightness(clean[p])
+    if len(tone) < 0.5 * len(cells) / max(1, len(cells) // 700):
+        return s.corner                             # painted all over
+    band = _hull([(p % w + dx, p // w + dy) for p in range(w * h) if mask[p] for dx in (0, 1) for dy in (0, 1)])
+    found, good = perspective.by_shade(band, tone, w)
+    known = perspective.shades(s.corner, tone, w) if s.corner else 0.0
+    return found if good > 0.75 and known < 0.8 else s.corner
 
 
 def _angular(mask, w, h):
@@ -427,6 +496,27 @@ def _box(s):
     s.symmetry = Symmetry(TWIST, (mx, my), s.symmetry.axis, s.symmetry.scores)
 
 
+def _box_light(sides, sun):
+    """The way to the light from the shades of the sides: [(the way it faces, how bright)]. The darker a side, the
+    closer it is to parallel with the sun's rays; past parallel it gets only the light that is everywhere."""
+    best = (1e18, (0.0, -0.6, 0.8))
+    for a in range(0, 360, 10) if sun is None else (0,):
+        turn = math.radians(a) if sun is None else sun
+        for e in range(8, 88, 4):
+            high = math.radians(e)
+            way = (math.cos(turn) * math.cos(high), math.sin(turn) * math.cos(high), math.sin(high))
+            fall = [(max(0.0, sum(a * b for a, b in zip(n, way))), v) for n, v in sides]
+            # brightness = everywhere + strength * fall; nearly a third of full light is everywhere in most pictures
+            for rest in (0.2, 0.3, 0.4, 0.5):
+                k = [rest + (1 - rest) * f for f, _ in fall]
+                size = sum(a * v for a, (_, v) in zip(k, fall)) / sum(a * a for a in k)
+                left = sum((v - size * a) ** 2 for a, (_, v) in zip(k, fall)) * (1 + abs(rest - 0.3))
+                left += 0.5 + 0.02 * abs(e - 45)    # when several fit, the least odd one
+                if left < best[0]:
+                    best = (left, way)
+    return best[1]
+
+
 def _at(z, mask, w, h, x, y, other):
     """The height at a place between cells; ``other`` when the thing is not there."""
     x0, y0 = int(math.floor(x)), int(math.floor(y))
@@ -459,14 +549,7 @@ def _colors(s, clean, which):
         for k, c in cells.items():
             for p in c:
                 lit[p] = max(0.2, tone[k] / most)
-        # the brightness of the three sides is the light's direction, one number for each
-        way = [0.0, 0.0, 0.0]
-        least = min(tone.values())
-        for k, v in tone.items():
-            for i in range(3):
-                way[i] += ways[k][i] * (v - least * 0.8)
-        n = math.sqrt(sum(v * v for v in way)) or 1.0
-        lamp.way = tuple(v / n for v in way)
+        lamp.way = _box_light([(ways[k], v) for k, v in tone.items()], s.sun)
         lamp.lit = lit
     lit = lamp.lit
     flat = []

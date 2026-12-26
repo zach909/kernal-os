@@ -314,3 +314,58 @@ def _square(flat):
         n = math.sqrt(1 + z * z)
         out.append((x / n, y / n, -z / n))
     return out
+
+
+def shades(c, tone, w):
+    """How well the corner's three sides explain the shades: a side is one colour in one shade, so inside a side the
+    shade stays and between sides it changes. 1: they explain all of it. ``tone``: {cell: brightness}."""
+    sums = {}
+    total = whole = square = 0.0
+    for p, b in tone.items():
+        t = sums.setdefault(c.side(p % w, p // w)[:2], [0, 0.0])
+        t[0], t[1] = t[0] + 1, t[1] + b
+        total, whole, square = total + 1, whole + b, square + b * b
+    spread = square - whole * whole / total
+    if len(sums) < 3 or min(n for n, _ in sums.values()) < 0.03 * total or spread < total * 9:
+        return 0.0                                  # a side is missing, or it is all one shade
+    return (sum(b * b / n for n, b in sums.values()) - whole * whole / total) / spread
+
+
+def by_shade(band, tone, w):
+    """(corner, how well it explains the shades) from the outline and the shades, for when the edges inside cannot be
+    followed. A box's outline has six corners, and three of them, every other one, are joined to the near corner."""
+    six = list(band)
+    size = abs(_area(six))
+    while len(six) > 6:                             # the corner that matters least goes first
+        i = min(range(len(six)), key=lambda k: abs(_area([six[k - 1], six[k], six[(k + 1) % len(six)]])))
+        del six[i]
+    if len(six) < 6 or abs(_area(six)) < 0.94 * size:
+        return None, 0.0
+    ox, oy = sum(x for x, _ in six) / 6, sum(y for _, y in six) / 6
+    best = (0.0, None)
+
+    def at(x, y, three):
+        ways = [(vx - x, vy - y) for vx, vy in three]
+        if min(math.hypot(*v) for v in ways) < 3:
+            return 0.0, None
+        square = _square([(a / math.hypot(a, b), b / math.hypot(a, b)) for a, b in ways])
+        c = Corner(x, y, square) if square else None
+        return (shades(c, tone, w), c) if c else (0.0, None)
+    for three in (six[0::2], six[1::2]):
+        x, y = sum(v[0] for v in three) - 2 * ox, sum(v[1] for v in three) - 2 * oy
+        now = at(x, y, three)
+        for step in (6, 3, 1.5, 0.7):               # the camera is not endlessly far: the true place is near this one
+            moved = True
+            while moved:
+                moved = False
+                for dx, dy in ((step, 0), (-step, 0), (0, step), (0, -step)):
+                    new = at(x + dx, y + dy, three)
+                    if new[0] > now[0] + 1e-4:
+                        now, x, y, moved = new, x + dx, y + dy, True
+        if now[0] > best[0]:
+            best = now
+    return best[1], best[0]
+
+
+def _area(points):
+    return sum(a[0] * b[1] - a[1] * b[0] for a, b in zip(points, points[1:] + points[:1])) / 2

@@ -14,6 +14,10 @@ class Mesh:
 
 def make(s, step=1):
     """The mesh of a Solid. ``step`` 2 makes faces of 2 x 2 cells, for a smaller file."""
+    if s.cylinder:
+        return _all_round(s, step)
+    if s.side:
+        return _from_the_side(s, step)
     w, h = s.w, s.h
     if step > 1:
         small = _coarse(s, step)
@@ -76,6 +80,150 @@ def make(s, step=1):
             m.faces.append(ring(p, p % w, p // w, back, s.back)[::-1])
             m.colors.append(s.back_color[p])
     m.normals = _normals(m, 0 if s.corner else 1)
+    m.size = max(math.sqrt(x * x + y * y + z * z) for x, y, z in m.points)
+    return m
+
+
+def _one_color(s):
+    """The cylinder's colour when it has only one, else None. On polished metal the light makes stripes that run from
+    end to end, all of one hue; print and paint do not. Such stripes are light, and light is not a colour."""
+    c, columns = s.cylinder, []
+    for i in range(-7, 8):
+        a, column = i / 7 * 1.2, []
+        for k in range(-8, 9):
+            x, y, _ = c.place(k / 10, a)
+            p = int(math.floor(y + 0.5)) * s.w + int(math.floor(x + 0.5))
+            if 0 <= p < s.w * s.h and s.mask[p]:
+                column.append(s.seen[p])
+        if len(column) < 9:
+            return None
+        columns.append(column)
+    every = [v for column in columns for v in column]
+    cut = len(every) // 4                           # the middle, without the extremes
+    usual = tuple(sum(sorted(v[i] for v in every)[cut:-cut]) / (len(every) - 2 * cut) for i in range(3))
+    level = sum(usual) or 1.0
+    odd = 0
+    for column in columns:
+        mean = sorted(sum(v) for v in column)[len(column) // 2]
+        for v in column:
+            here = sum(v) or 1.0
+            hue = max(abs(a / here - b / level) for a, b in zip(v, usual))
+            odd += abs(here - mean) > 75 or hue > 0.06 and here > 90
+    if odd >= 0.08 * len(every):
+        return None
+    # as bright as where the light falls on it, though not as bright as its brightest gleam
+    bright = sorted(sum(v) for v in every)[len(every) * 4 // 5]
+    return tuple(min(255.0, v * bright / level) for v in usual)
+
+
+def _all_round(s, step):
+    """A cylinder, exactly round. What the picture shows is on the side towards you; the far side is the same again,
+    seen as in a mirror, so the colours meet at the edges."""
+    c, m = s.cylinder, Mesh()
+    around, along = max(12, 72 // step), max(4, 32 // step)
+    rounds = max(2, 8 // step)
+    m.points, m.faces, m.colors = [], [], []
+    usual = [s.color[p] for p in range(s.w * s.h) if s.mask[p]]
+
+    def color(x, y):
+        x, y = int(math.floor(x + 0.5)), int(math.floor(y + 0.5))
+        if 0 <= x < s.w and 0 <= y < s.h and s.mask[y * s.w + x]:
+            return s.color[y * s.w + x]
+        return usual[len(usual) // 2]
+    whole = _one_color(s)
+
+    def ring(where, r):
+        first = len(m.points)
+        for i in range(around):
+            x, y, z = c.place(where, 2 * math.pi * i / around, r)
+            m.points.append((x - c.middle[0], c.middle[1] - y, z))
+        return [first + i for i in range(around)]
+    rings = [ring(2 * k / along - 1, c.radius) for k in range(along + 1)]
+    inner = 1 - 1.2 / c.radius                      # the outermost cells are half background
+    for k in range(along):
+        # not from the rim itself: there the round side and the round end are in one cell
+        where = max(-0.95, min(0.93, (2 * k + 1) / along - 1))
+        for i in range(around):
+            j, angle = (i + 1) % around, 2 * math.pi * (i + 0.5) / around
+            a = math.atan2(math.sin(angle) * inner, abs(math.cos(angle)))       # the far side is the near side again
+            x, y, _ = c.place(where, a, c.radius)
+            m.faces.append([rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]])
+            m.colors.append(whole or color(x, y))
+    for end, edge in ((1, rings[-1]), (-1, rings[0])):          # the end you see, and the other one just like it
+        for k in range(rounds, 0, -1):
+            r = c.radius * (k - 1) / rounds
+            next_edge = ring(end, r) if k > 1 else None
+            if k == 1:
+                x, y, z = c.place(end, 0.0, 0.0)
+                m.points.append((x - c.middle[0], c.middle[1] - y, z))
+            for i in range(around):
+                j = (i + 1) % around
+                face = [edge[i], edge[j]] + ([next_edge[j], next_edge[i]] if next_edge else [len(m.points) - 1])
+                x, y, _ = c.place(1, 2 * math.pi * (i + 0.5) / around, c.radius * (k - 0.5) / rounds * 0.93)
+                m.faces.append(face if end > 0 else face[::-1])
+                m.colors.append(whole or color(x, y))
+            edge = next_edge
+    if volume(m) < 0:
+        m.faces = [f[::-1] for f in m.faces]
+    m.normals = _normals(m, 0)
+    m.size = max(math.sqrt(x * x + y * y + z * z) for x, y, z in m.points)
+    return m
+
+
+def _from_the_side(s, step):
+    """An S that lies in the line of sight: a tube along its path. Each place takes the colours the picture has at that
+    height; the half you do not see is the half you see, turned round the middle."""
+    d, m = s.side, Mesh()
+    m.points, m.faces, m.colors = [], [], []
+    path, around = d.path[::max(1, min(step, 4))], max(8, 32 // step)       # both halves stay the same: 96 and 64 divide
+    ax, ay = d.axis
+    usual = [s.color[p] for p in range(s.w * s.h) if s.mask[p]]
+
+    def color(t, v):
+        x, y = d.middle[0] + t * ax - v * ay, d.middle[1] + t * ay + v * ax
+        x, y = int(math.floor(x + 0.5)), int(math.floor(y + 0.5))
+        if 0 <= x < s.w and 0 <= y < s.h and s.mask[y * s.w + x]:
+            return s.color[y * s.w + x]
+        return usual[len(usual) // 2]
+    # round ends: the last places get narrower, out to a point one radius further on
+    stops = []
+    for i, (t, z, r) in enumerate(path):
+        a, b = path[max(0, i - 1)], path[min(len(path) - 1, i + 1)]
+        k = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+        stops.append((t, z, r, (b[0] - a[0]) / k, (b[1] - a[1]) / k))
+    if d.full:
+        first, last = stops[0], stops[-1]
+        for sign, (t, z, r, dt, dz) in ((-1, first), (1, last)):
+            for angle in (25, 50, 72):
+                c = math.radians(angle)
+                more = (t + sign * r * math.sin(c) * dt, z + sign * r * math.sin(c) * dz, r * math.cos(c), dt, dz)
+                stops = [more] + stops if sign < 0 else stops + [more]
+
+    def point(t, z, v):
+        x, y = t * ax - v * ay, t * ay + v * ax
+        m.points.append((x, -y, z))
+        return len(m.points) - 1
+    rings = []
+    for t, z, r, dt, dz in stops:
+        turn = [2 * math.pi * i / around for i in range(around)]
+        rings.append([point(t - r * math.cos(a) * dz, z + r * math.cos(a) * dt, r * math.sin(a)) for a in turn])
+    for k in range(len(rings) - 1):
+        t, r = (stops[k][0] + stops[k + 1][0]) / 2, (stops[k][2] + stops[k + 1][2]) / 2
+        for i in range(around):
+            j = (i + 1) % around
+            v = 0.9 * r * math.sin(2 * math.pi * (i + 0.5) / around)
+            m.faces.append([rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]])
+            one, two = color(t, v), color(-t, -v)   # the twin half: both get the middle of the two
+            m.colors.append(tuple((a + b) / 2 for a, b in zip(one, two)))
+    for ring, (t, z, r, dt, dz), sign in ((rings[0], stops[0], -1), (rings[-1], stops[-1], 1)):
+        tip = point(t + sign * dt * r * 0.3 * d.full, z + sign * dz * r * 0.3 * d.full, 0.0)
+        for i in range(around):
+            j = (i + 1) % around
+            m.faces.append([ring[j], ring[i], tip] if sign < 0 else [ring[i], ring[j], tip])
+            m.colors.append(color(t, 0.0))
+    if volume(m) < 0:
+        m.faces = [f[::-1] for f in m.faces]
+    m.normals = _normals(m, 1 if d.full else 0)
     m.size = max(math.sqrt(x * x + y * y + z * z) for x, y, z in m.points)
     return m
 

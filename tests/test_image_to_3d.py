@@ -179,6 +179,37 @@ def box(x, y, middle=(42, 42), size=22):
     return best
 
 
+def can(tilt=20, r=22, long=48, roll=0):
+    """A cylinder seen from above by ``tilt`` degrees."""
+    st, ct = math.sin(math.radians(tilt)), math.cos(math.radians(tilt))
+    sr, cr = math.sin(math.radians(roll)), math.cos(math.radians(roll))
+
+    def f(x, y):
+        dx, dy = x - 42, y - 42
+        up, v = dx * sr - dy * cr, dx * cr + dy * sr
+        if abs(v) >= r:
+            return None
+        c = math.sqrt(r * r - v * v)
+        a = (up + c * st) / ct
+        if -long / 2 <= a <= long / 2:              # the round side
+            n = (v / r * cr - c / r * st * sr, v / r * sr + c / r * st * cr, c / r * ct)
+            return a * st + c * ct, n
+        c = (long / 2 * ct - up) / st               # the round end
+        if a > 0 and c * c + v * v < r * r:
+            return long / 2 * st + c * ct, (ct * sr, -ct * cr, st)
+        return None
+    return f
+
+
+def labelled(p):
+    """The same picture with an orange label over the lower right."""
+    rgb = list(p.rgb)
+    for y in range(58, 70):
+        for x in range(42, 94):
+            rgb[y * 96 + x] = (30, 30, 30) if 62 <= y < 66 and x % 5 < 2 else (240, 180, 80)
+    return pictures.Picture(96, 96, rgb)
+
+
 def truth(surface, s):
     """How well the heights found go with the true ones: 1 is perfectly."""
     a, b = [], []
@@ -392,6 +423,105 @@ def closed(test, m):
     for (a, b), n in edges.items():
         test.assertEqual((n, edges.get((b, a))), (1, 1))
     return len(m.points) - len(edges) // 2 + len(m.faces)
+
+
+class TestAllTheWayRound(unittest.TestCase):
+    def test_a_can_seen_from_above_is_a_cylinder(self):
+        for tilt, roll in ((12, 0), (20, 0), (35, 0), (20, 30), (20, 90), (20, 180)):
+            f = can(tilt, roll=roll)
+            s = solid.build(scene(f, shadow=False))
+            self.assertEqual(s.symmetry.kind, solid.ROUND)
+            self.assertIsNotNone(s.cylinder, (tilt, roll))
+            self.assertAlmostEqual(math.degrees(math.asin(s.cylinder.tilt)), tilt, delta=5)
+            self.assertAlmostEqual(s.cylinder.radius, 22, delta=1)
+            self.assertAlmostEqual(s.cylinder.reach, 24, delta=2.5)
+            self.assertGreater(s.cylinder.up[0] * math.sin(math.radians(roll)) - s.cylinder.up[1] * math.cos(math.radians(roll)), 0.98)
+            self.assertGreater(truth(f, s), 0.98)
+            for step in (1, 2, 3, 4, 6):
+                m = mesh.make(s, step)
+                self.assertEqual(closed(self, m), 2)
+            self.assertAlmostEqual(mesh.volume(mesh.make(s)) / (math.pi * 22 ** 2 * 48), 1, delta=0.15)
+
+    def test_a_label_in_front_does_not_hide_that_it_is_symmetrical(self):
+        f = can(20)
+        s = solid.build(labelled(scene(f, shadow=False)))
+        self.assertIsNotNone(s.label)
+        self.assertGreater(fits(f, s), 0.95)
+        self.assertIsNotNone(s.cylinder)
+        for c in mesh.make(s).colors:               # nothing of the orange is left on it
+            self.assertGreater(c[0], 1.8 * c[1])
+
+    def test_what_belongs_to_the_thing_is_not_taken_for_a_label(self):
+        def handle(x, y):
+            return can(20)(x, y) or ring(x, y, 66, 42, 12, 4) and tube(lambda a, b: ring(a, b, 66, 42, 12, 4))(x, y)
+        s = solid.build(scene(handle, shadow=False))
+        self.assertIsNone(s.label)
+        for f in (ball(), box, tube(letter_s), tube(ring), vase):
+            s = solid.build(scene(f))
+            self.assertIsNone(s.label)
+            self.assertIsNone(s.cylinder)
+
+    def test_stripes_of_light_are_not_a_colour_but_print_is(self):
+        def grey(x, y):
+            v = 90 + 130 * (math.sin((x - 20) / 4) > 0.3)
+            return v, v, v
+        p = scene(can(), grey, shadow=False)        # polished metal in front of white paper
+        white = [c if can()(i % 96 + 0.5, i // 96 + 0.5) else (250, 250, 250) for i, c in enumerate(p.rgb)]
+        bare = solid.build(pictures.Picture(96, 96, white))
+        self.assertIsNotNone(bare.cylinder)
+        self.assertEqual(len(set(mesh.make(bare).colors)), 1)
+        printed = solid.build(scene(can(), lambda x, y: (240, 220, 90) if 38 < y < 50 else (190, 60, 50), shadow=False))
+        self.assertGreater(len(set(mesh.make(printed).colors)), 2)
+
+    def test_an_s_from_the_side_looks_like_a_line_and_gets_its_other_half(self):
+        def stick(x, y):
+            return x - 42, y - max(17, min(67, y)), 5
+        s = solid.build(scene(tube(stick), shadow=False), None, solid.SIDE)
+        self.assertTrue(s.side.full)
+        for step in (1, 2, 3, 6):
+            m = mesh.make(s, step)
+            self.assertEqual(closed(self, m), 2)
+        m = mesh.make(s)
+        points = {tuple(round(v, 3) + 0.0 for v in p) for p in m.points}
+        for x, y, z in list(points)[::7]:           # turned half way round the line across, it is the same again
+            self.assertTrue(any(abs(a - x) < 0.01 and abs(b + y) < 0.01 and abs(c + z) < 0.01 for a, b, c in points))
+        front = sum(p is not None for p in mesh.draw(m, 0, 0, 96, 96))
+        beside = sum(p is not None for p in mesh.draw(m, 90, 0, 96, 96))
+        self.assertGreater(beside, 1.8 * front)
+        thick = solid.build(scene(can(), shadow=False), None, solid.SIDE)
+        self.assertFalse(thick.side.full)
+        self.assertEqual(closed(self, mesh.make(thick)), 2)
+
+    def test_the_back_grows_where_the_negative_spaces_touch(self):
+        s = solid.build(scene(ball()))
+        room = solid.grown(s.mask, 96, 96, s.outline.away)
+        self.assertAlmostEqual(max(room), 28, delta=1.5)
+        s = solid.build(scene(tube(ring)))
+        self.assertAlmostEqual(max(solid.grown(s.mask, 96, 96, s.outline.away)), 8, delta=1.5)
+
+
+class TestTheSun(unittest.TestCase):
+    def test_the_thrown_shadow_measures_where_the_sun_is(self):
+        for f in (ball(), box, tube(letter_s), vase):
+            s = solid.build(scene(f))
+            self.assertIsNotNone(s.sun)             # the shadow lies 14 to the right and 16 down
+            self.assertGreater(math.cos(s.sun - math.atan2(-16, -14)), math.cos(math.radians(8)))
+        self.assertIsNone(solid.build(scene(ball(), shadow=False)).sun)
+
+    def test_a_side_is_the_same_colour_in_another_shade(self):
+        s = solid.build(scene(box))
+        tone = {p: solid.lighting.brightness(s.picture.rgb[p]) for p in range(96 * 96) if s.outline.away[p] > 2}
+        cells = [p for p in range(96 * 96) if s.mask[p]]
+        band = solid._hull([(p % 96 + a, p // 96 + b) for p in cells for a in (0, 1) for b in (0, 1)])
+        c, good = perspective.by_shade(band, tone, 96)
+        self.assertGreater(good, 0.9)
+        self.assertLess(math.hypot(c.x - s.corner.x, c.y - s.corner.y), 3)
+        flat = perspective.by_shade(band, dict.fromkeys(tone, 100.0), 96)
+        self.assertLess(flat[1], 0.1)
+
+    def test_the_light_on_a_box_follows_from_its_sides(self):
+        s = solid.build(scene(box, shadow=False))
+        self.assertGreater(sum(a * b for a, b in zip(s.light.way, LAMP)), 0.85)
 
 
 class TestMesh(unittest.TestCase):
