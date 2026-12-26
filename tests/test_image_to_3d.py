@@ -7,10 +7,12 @@ itself; the mesh is closed; the OS hands over pictures only, asks once for each 
 the real app runs in the real sandbox. What is not: real photographs. No test here has one."""
 
 import base64
+import importlib.util
 import json
 import math
 import os
 import random
+import socket
 import struct
 import sys
 import unittest
@@ -30,9 +32,10 @@ import pictures  # noqa: E402
 import solid  # noqa: E402
 sys.path.remove(str(APP))
 
-from kos import picfile  # noqa: E402
+from kos import picfile, protocol  # noqa: E402
 from kos.kapp import pack  # noqa: E402
 from kos.proof import ProofError  # noqa: E402,F401
+from kos.sdk import App  # noqa: E402
 from kos.services import MAX_REPLY, ServiceHost  # noqa: E402
 import test_system_apps  # noqa: E402
 from test_system_apps import PW, Os  # noqa: E402
@@ -567,6 +570,68 @@ class TestMesh(unittest.TestCase):
         faces = [line for line in text.split("\n") if line.startswith("f ")]
         self.assertEqual(len(faces), len(m.faces))
         self.assertEqual({int(v) for f in faces for v in f.split()[1:]} - set(range(1, len(m.points) + 1)), set())
+
+
+class TestBend(unittest.TestCase):
+    def test_space_bends_outward_and_only_near_the_mouse(self):
+        b = mesh.Bend(50, 50, 0, 30)
+        self.assertEqual(b(50, 50, 0), (50, 50, 0))
+        self.assertEqual(b(81, 50, 0), (81, 50, 0))
+        last = 50
+        for x in range(51, 82):                     # nothing is folded over
+            now = b(x, 50, 0)[0]
+            self.assertGreaterEqual(now, x)
+            self.assertGreater(now, last)
+            last = now
+
+    def test_the_solid_bends_and_is_whole_again_when_the_mouse_is_gone(self):
+        m = mesh.make(solid.build(scene(ball())))
+        before = list(m.points)
+        still = mesh.draw(m, 0, 0, 80, 80)
+        bent = mesh.draw(m, 0, 0, 80, 80, bend=mesh.Bend(70, 40, 16, 34))
+        self.assertNotEqual(still, bent)
+        self.assertEqual(still, mesh.draw(m, 0, 0, 80, 80, bend=mesh.Bend(500, 500, 0, 30)))
+        self.assertEqual(before, m.points)          # what is saved is not bent
+        self.assertEqual([p for i, p in enumerate(bent) if i % 80 < 30], [p for i, p in enumerate(still) if i % 80 < 30])
+
+    def test_the_app_draws_the_bend_where_the_mouse_is(self):
+        spec = importlib.util.spec_from_file_location("image_to_3d_app", ROOT / "apps" / "image-to-3d" / "app.py")
+        program = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(program)
+
+        class Screen:
+            mode, width, height, ops = "graphical", 640, 400, None
+
+            def present(self, c):
+                self.ops = protocol.validate_app_message({"cmd": "frame", "ops": c.ops}, "graphical")["ops"]
+        a = Screen()
+        s = program.Screen(a)
+        s.picture = scene(ball())
+        s.make()
+        s.draw()
+        still = a.ops
+        self.assertFalse(s.mouse({"cmd": "pointer", "x": 20, "y": 100}))        # not over the solid
+        self.assertTrue(s.mouse({"cmd": "pointer", "x": 430, "y": 200}))
+        s.draw()
+        self.assertGreater(sum(o[0] == "line" for o in a.ops), sum(o[0] == "line" for o in still) + 50)
+        self.assertTrue(s.mouse({"cmd": "pointer", "x": 20, "y": 100}))         # it leaves: straight again
+        s.draw()
+        self.assertEqual(a.ops, still)
+        self.assertTrue(s.key("m"))
+        self.assertFalse(s.mouse({"cmd": "pointer", "x": 430, "y": 200}))
+
+    def test_the_sdk_says_when_another_event_waits(self):
+        a, b = socket.socketpair()
+        with a, b:
+            app = App(b)
+            self.assertFalse(app.more())
+            a.sendall(b'{"cmd":"pointer","x":1,"y":1}\n{"cmd":"pointer","x":2,"y":2}\n')
+            events = app.events()
+            self.assertTrue(app.more())
+            self.assertEqual(next(events)["x"], 1)
+            self.assertTrue(app.more())             # already read from the socket, not yet given out
+            self.assertEqual(next(events)["x"], 2)
+            self.assertFalse(app.more())
 
 
 class TestService(Os):

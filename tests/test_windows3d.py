@@ -132,6 +132,43 @@ class TestStanding(unittest.TestCase):
             self.assertTrue(all(any(o is op for o in rest) for op in page))
 
 
+class TestBend(unittest.TestCase):
+    PART = [["clear", "#808080"], ["rect", 140, 80, 40, 30, "#c00000"]]
+
+    def pull(self, mouse):
+        return W.pull(W.parts(self.PART, *SIZE)[0], mouse, *SIZE)
+
+    def test_the_foot_goes_towards_the_mouse_from_every_side(self):
+        self.assertGreater(self.pull((220, 95))[0], 3)
+        self.assertLess(self.pull((100, 95))[0], -3)
+        self.assertGreater(self.pull((160, 150))[1], 3)
+        self.assertLess(self.pull((160, 40))[1], -3)
+        self.assertEqual(self.pull((160, 95)), (0, 0))
+        self.assertEqual(self.pull((300, 95)), (0, 0))       # too far away
+        self.assertEqual(self.pull(None), (0, 0))
+
+    def test_it_comes_and_goes_without_a_jump(self):
+        last = 0
+        for x in range(319, 159, -1):
+            now = self.pull((x, 95))[0]
+            self.assertLessEqual(abs(now - last), 1)
+            self.assertLessEqual(now, x - 160)               # never past the mouse
+            last = now
+
+    def test_faces_and_words_stay_where_they_are(self):
+        flat = paint(PAGE)
+        for mouse in ((90, 95), (130, 72), (230, 160), (0, 0), (319, 199)):
+            out = W.stand(PAGE, (160, 100), LIGHT, *SIZE, mouse)
+            protocol.validate_app_message({"cmd": "frame", "ops": out}, "graphical")
+            rest = iter(out)
+            self.assertTrue(all(any(o is op for o in rest) for op in PAGE))
+            deep = paint(out)
+            for x, y, w, h in ((0, 0, 320, 16), (60, 60, 60, 24), (240, 150, 50, 30)):
+                for yy in range(y, y + h):
+                    a, b = (yy * SIZE[0] + x) * 4, (yy * SIZE[0] + x + w) * 4
+                    self.assertEqual(flat[a:b], deep[a:b])
+
+
 class TestArriving(unittest.TestCase):
     def test_every_part_starts_small_overshoots_and_ends_at_its_size(self):
         frames = W.arrive(PAGE, *SIZE)
@@ -227,7 +264,10 @@ class TestSurface(unittest.TestCase):
         s.render()
         s.set_pointer(5, 5)
         s.render()
-        self.assertEqual(bytes(self.pixels(s)), self.reference(PAGE, s.eye))
+        t = self.surface(on=False, three_d=False)
+        self.show(t, W.stand(PAGE, s.eye, LIGHT, *SIZE, s.mouse))
+        t.render()
+        self.assertEqual(bytes(self.pixels(s)), bytes(self.pixels(t)))
         s.set_pointer(6, 6)
         self.assertFalse(s.queue)
 

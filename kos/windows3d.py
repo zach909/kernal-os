@@ -7,6 +7,8 @@ module looks at the drawing commands of one frame, finds those parts, and adds w
 * **Sides.** The mouse is the vanishing point: a part's foot lies towards it, more the further the part is off to the
   side, so a part shows the side that faces the mouse. **The face itself never moves**: it stays exactly where the app drew it and only its foot
   reaches back, so what you click is always what the app thinks is there.
+* **Bend.** The mouse bends the space around it: the foot of every part near it is drawn towards it, and the
+  sides curve on their way there. Big panels stay as they are, and the face stays where it is here as well.
 * **Shadow.** Each part throws a shadow away from the light, in a darker shade of what it stands on.
 * **Arriving.** When an app opens, its parts grow out of points, the large ones first and then the small ones, a
   little too far, and close on their real size like a rubber band. Then the whole page is there.
@@ -33,6 +35,7 @@ MAX_UNDER = 300                 # how many rectangles are looked at to find what
 SMALL_W, SMALL_H = 16, 9        # anything smaller is a detail of the page, not a part of the window
 MAX_ADDED = 4000                # drawing commands for sides and shadows in one frame
 STEPS = (1, 3, 5, 7, 9, 8)      # sizes on arrival, in eighths: a little too far, then back
+BEND_REACH = 3                  # the mouse bends space this far around it, in fifths of the screen's height
 MAX_KEPT = 20_000               # drawing commands kept to draw the page again when the mouse has moved
 DEFAULTS = {"on": True, "three_d": True, "light": (-1, -1), "ms": 16}
 
@@ -163,17 +166,36 @@ def _toward(middle: int, eye: int, lift: int, size: int) -> int:
     return (d + size) // (2 * size) if d >= 0 else -((size - d) // (2 * size))
 
 
-def solid(p: Part, eye: tuple, light: tuple, lift: int, width: int, height: int) -> list:
+def pull(p: Part, mouse: Optional[tuple], width: int, height: int) -> tuple:
+    """How far the bent space moves this part's foot, towards the mouse. Nothing right at the mouse and nothing at the
+    rim of the bend, so no part jumps when the mouse comes near."""
+    if mouse is None or p.area * 3 > width * height:
+        return 0, 0
+    reach = min(width, height) * BEND_REACH // 5
+    dx, dy = mouse[0] * 2 - p.x0 - p.x1, mouse[1] * 2 - p.y0 - p.y1             # twice, to stay whole
+    far = 4 * reach * reach - dx * dx - dy * dy
+    if far <= 0:
+        return 0, 0
+    size = 4 * 16 * reach ** 4                      # half the way at most, before it falls off
+    return tuple((v * far * far * 2 + size) // (2 * size) if v >= 0 else -((-v * far * far * 2 + size) // (2 * size)) for v in (dx, dy))
+
+
+def solid(p: Part, eye: tuple, light: tuple, lift: int, width: int, height: int, mouse: Optional[tuple] = None) -> list:
     """The shadow and the sides of one part, to be drawn on what it stands on: the part's own shape once for every
-    pixel between its foot and its face, the foot first."""
+    pixel between its foot and its face, the foot first. Near the ``mouse`` space is bent: the foot is drawn
+    towards it and the sides curve."""
     away = lift * 2 // 3
     out = _moved(p, away * ((light[0] < 0) - (light[0] > 0)), away * ((light[1] < 0) - (light[1] > 0)), _tone(p.ground, 55))
     dx, dy = _toward(p.x0 + p.x1, eye[0], lift, width), _toward(p.y0 + p.y1, eye[1], lift, height)
+    mx, my = pull(p, mouse, width, height)
+    dx, dy, curved = dx + mx, dy + my, bool(mx or my)
     side = _tone(p.color, 125 if dx * light[0] + dy * light[1] > 0 else 60)     # towards the light it is lighter
     n = max(abs(dx), abs(dy))
-    for k in range(n, 0, -1):
+    for k in range(n, 0, -2 if n > 14 else -1):     # a part is far wider than two pixels: no gap shows
         # rounded to the nearest whole pixel, the same way on both sides of zero
         x, y = (2 * abs(dx) * k + n) // (2 * n), (2 * abs(dy) * k + n) // (2 * n)
+        if curved:
+            x, y = (2 * abs(dx) * k * k + n * n) // (2 * n * n), (2 * abs(dy) * k * k + n * n) // (2 * n * n)
         out += _moved(p, x if dx > 0 else -x, y if dy > 0 else -y, side)
     return out
 
@@ -182,11 +204,11 @@ def lift_for(width: int, height: int) -> int:
     return max(2, min(width, height) // 40)
 
 
-def stand(ops: list, eye: tuple, light: tuple, width: int, height: int) -> list:
+def stand(ops: list, eye: tuple, light: tuple, width: int, height: int, mouse: Optional[tuple] = None) -> list:
     """The same frame with every part standing up. The app's own commands are all there, unchanged and in order."""
     lift, behind, added = lift_for(width, height), {}, 0
     for p in parts(ops, width, height):
-        more = solid(p, eye, light, lift, width, height)
+        more = solid(p, eye, light, lift, width, height, mouse)
         added += len(more)
         if added > MAX_ADDED:
             break
@@ -237,6 +259,7 @@ class StandingSurface(GraphicalSurface):
         self.arrived = not self.look["on"]
         self.page: list = []                # what the app has drawn since it last cleared the screen
         self.eye = (self.width // 2, self.height // 2)
+        self.mouse: Optional[tuple] = None  # where space is bent; None until the mouse is there
 
     def present(self, msg: dict) -> None:
         ops = msg["ops"]
@@ -255,7 +278,7 @@ class StandingSurface(GraphicalSurface):
         super().present({**msg, "ops": self._standing(ops) if clears else ops})
 
     def _standing(self, ops: list) -> list:
-        return stand(ops, self.eye, self.look["light"], self.width, self.height) if self.look["three_d"] else ops
+        return stand(ops, self.eye, self.look["light"], self.width, self.height, self.mouse) if self.look["three_d"] else ops
 
     def _finish(self) -> None:
         """Skip what is left of the arrival: the page itself is next."""
@@ -272,8 +295,10 @@ class StandingSurface(GraphicalSurface):
         super().set_pointer(x, y)
         # the mouse is the vanishing point, in sixths of the screen: a whole page is not drawn for every pixel
         eye = tuple((v * 6 // n * 2 + 1) * n // 12 for v, n in zip(self.pointer, (self.width, self.height)))
-        if self.look["three_d"] and eye != self.eye and not self.coming:
-            self.eye = eye
+        step = max(1, self.width // 32)     # the bend follows more closely, still not pixel by pixel
+        mouse = tuple(v // step * step + step // 2 for v in self.pointer)
+        if self.look["three_d"] and (eye, mouse) != (self.eye, self.mouse) and not self.coming:
+            self.eye, self.mouse = eye, mouse
             if self.page and not self.queue:
                 super().present({"cmd": "frame", "ops": self._standing(self.page)})
 
