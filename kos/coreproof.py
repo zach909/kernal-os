@@ -86,6 +86,7 @@ CAPABILITIES = {
     "kos/office/launch.py": ({"importlib"}, "loads a kos.office pack by its fixed name"),
     "kos/office/extras.py": ({"exec", "compile"}, "runs the owner's script inside the app's sandbox"),
     "suite/split.py": ({"importlib"}, "build tool: reads the pack tables"),
+    "suite/record.py": ({"importlib"}, "build tool: plays an app to record its screens"),
     "suite/verify.py": ({"importlib"}, "build tool: imports a generated app to test it"),
     "packaging/build_deb.py": ({"subprocess"}, "build tool: git and dpkg-deb"),
     "clients/kosync/kosync/apps.py": ({"subprocess"}, "the sync client on another computer runs its own tools"),
