@@ -402,9 +402,9 @@ off by default.
 admin's password are two different passwords that unlock the exact same
 master key, not two different keys. `kos adminslot setup` calls
 `authority.authorize("admin.create")` for real - a live password prompt,
-using `Grant.raw_master()` (the one place outside sealing that touches the
-literal master bytes, not a derived subkey) - then wraps that master under
-a new password: `wrapped = master XOR HMAC(admin_slot_key, "admin-wrap")`.
+using `Grant.share_master()` (a second hold on the master key, which itself
+stays inside `kos-core keys`) - then wraps that master under
+a new password, in the same program: `wrapped = master XOR HMAC(admin_slot_key, "admin-wrap")`.
 Unwrapping with the correct admin password reproduces byte-identical master
 key material to the owner's own unlock (`test_owner_and_admin_unlock_to_the_same_master`),
 which is what lets an admin-authorized `Grant` derive `kapp-seal` exactly
@@ -487,7 +487,8 @@ hypervisor) as a bare-metal backend.
 See `docs/MESH.md`. Not implemented; it records how a device mesh could satisfy the rules and where it conflicts with the firmware gate and the no-background-services rule.
 
 ## Known gaps
-* Python userland: secrets may be copied by the interpreter → Rust port.
+* Python userland: derived keys may be copied by the interpreter. The typed password and the master key are
+  not in it any more on a machine with `kos-core` (`kos/corekeys.py`).
 * A process running as the owner outside KOS could read `auth.json` and guess
   passwords offline (at scrypt cost). Fix: root-owned verifier + tiny setuid-free
   broker over SO_PEERCRED.

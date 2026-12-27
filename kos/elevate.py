@@ -72,7 +72,8 @@ from . import layers
 from .auth import (ACTIONS, AUDIT_KEY_LABEL, AuditLog, AuthError, AuthorizationDenied, Grant, PasswordStore,
                    subkey)
 from .paths import Paths
-from .secret import SecretBytes, undumpable
+from .corekeys import Keys
+from .secret import undumpable
 
 IDLE_S = 15 * 60
 DEFAULT_MINUTES = 60
@@ -202,7 +203,7 @@ def _started(pid: int) -> str:
 class Holder:
     """The process that keeps the master key. One per terminal session."""
 
-    def __init__(self, paths: Paths, master: SecretBytes, sid: int, seconds: int, *, via_admin: bool = False,
+    def __init__(self, paths: Paths, master: Keys, sid: int, seconds: int, *, via_admin: bool = False,
                  idle: int = IDLE_S, clock=_now, app: str = "", life: int = 0):
         self.paths, self.master, self.sid, self.via_admin = paths, master, sid, via_admin
         # Of one app run as administrator: ``app`` is that app, and ``life`` the process it ends with.
@@ -343,15 +344,16 @@ class Holder:
             self.master.wipe()
 
 
-def start(paths: Paths, master: bytes, sid: int, minutes: int = DEFAULT_MINUTES, *, via_admin: bool = False) -> None:
-    """Start the holder for terminal session ``sid``. Returns once it is listening."""
+def start(paths: Paths, master: Keys, sid: int, minutes: int = DEFAULT_MINUTES, *, via_admin: bool = False) -> None:
+    """Start the holder for terminal session ``sid``. Returns once it is listening. ``master``
+    (``grant.share_master()``) is the holder's from now on."""
     if not 1 <= minutes <= MAX_MINUTES:
         raise ElevateError(f"an admin session lasts 1 to {MAX_MINUTES} minutes")
     end(paths, sid)
     _launch(paths, master, sid, minutes, via_admin, f"{sid}.sock")
 
 
-def start_for_app(paths: Paths, master: bytes, app: str, *, via_admin: bool = False) -> "AppRun":
+def start_for_app(paths: Paths, master: Keys, app: str, *, via_admin: bool = False) -> "AppRun":
     """Start the holder for one run of ``app`` as administrator. Until ``AppRun.follow`` it ends with this process."""
     if not app:
         raise ElevateError("no app to run as administrator")
@@ -360,7 +362,7 @@ def start_for_app(paths: Paths, master: bytes, app: str, *, via_admin: bool = Fa
     return AppRun(paths, app, token)
 
 
-def _launch(paths: Paths, master: bytes, sid: int, minutes: int, via_admin: bool, name: str,
+def _launch(paths: Paths, master: Keys, sid: int, minutes: int, via_admin: bool, name: str,
             app: str = "", life: int = 0) -> None:
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     try:
@@ -373,8 +375,10 @@ def _launch(paths: Paths, master: bytes, sid: int, minutes: int, via_admin: bool
         pid = os.fork()
         if pid == 0:
             _become_holder(paths, master, sid, minutes, via_admin, listener, ready_w, app, life)
+        master.hand_over()
     finally:
         listener.close()
+        master.wipe()
     os.close(ready_w)
     os.waitpid(pid, 0)
     try:
@@ -389,6 +393,7 @@ def _become_holder(paths, master, sid, minutes, via_admin, listener, ready_w, ap
     """The child of ``start``: never returns, so nothing of the command it was forked from runs twice."""
     try:
         undumpable()
+        master.adopt()
         os.setsid()
         if os.fork():                         # the holder is nobody's child, so it never lingers as a zombie
             os._exit(0)
@@ -398,13 +403,13 @@ def _become_holder(paths, master, sid, minutes, via_admin, listener, ready_w, ap
         null = os.open("/dev/null", os.O_RDWR)
         for std in (0, 1, 2):
             os.dup2(null, std)
-        keep = sorted({listener.fileno(), ready_w})
+        keep = sorted({listener.fileno(), ready_w, master.fileno()} - {-1})
         low = 3
         for fd in keep:                       # let go of everything else the command had open (its terminal too)
             os.closerange(low, fd)
             low = fd + 1
         os.closerange(low, 1 << 16)
-        holder = Holder(paths, SecretBytes(master), sid, minutes * 60, via_admin=via_admin, app=app, life=life,
+        holder = Holder(paths, master, sid, minutes * 60, via_admin=via_admin, app=app, life=life,
                         idle=minutes * 60 if app else IDLE_S)         # an app's run ends with the app
         os.write(ready_w, b"1")
         os.close(ready_w)
@@ -436,10 +441,10 @@ class SessionGrant(Grant):
             raise AuthorizationDenied("the admin session has ended")
         return bytes.fromhex(reply["key"])
 
-    def raw_master(self) -> bytes:
+    def share_master(self) -> Keys:
         raise AuthorizationDenied("an admin session never gives out the master key")
 
-    def chip_master(self, chip_secret: bytes) -> SecretBytes:
+    def chip_master(self, chip_secret: bytes) -> Keys:
         raise AuthorizationDenied("an admin session never gives out the master key")
 
     def close(self) -> None:

@@ -135,7 +135,7 @@ def _kernel(paths, get_authority, req: Request, p: Passage) -> str:
             p.ring = _level_ring(paths, grant, app) if req.verb == "run" else None
             if req.admin:                                # last: only for an app every check above let through
                 from .elevate import start_for_app
-                p.admin_run = start_for_app(paths, grant.raw_master(), req.target, via_admin=grant.via_admin)
+                p.admin_run = start_for_app(paths, grant.share_master(), req.target, via_admin=grant.via_admin)
         if req.sandbox_prompt:
             policy = authorize_app_action(req.target, app, req.mode, authority, authority.prompter)
         else:

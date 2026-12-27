@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 
 from . import chip, crypto
-from .auth import AuditLog, Grant, PasswordStore, AuthError, KdfParams, derive_master, subkey, AUDIT_KEY_LABEL
+from .auth import AuditLog, Grant, PasswordStore, AuthError, KdfParams, derive_master, subkey, type_password, AUDIT_KEY_LABEL
 from .chip import ChipError
 from .paths import Paths
 from .store import SEAL_KEY_LABEL, AppStore
@@ -126,18 +126,20 @@ def recover(paths: Paths, authority, prompter, drop_chip: bool = False, name: st
         raise ChipError("no usable TPM 2.0 to put the secret on (use --drop-chip to leave the chip instead)")
     audit = AuditLog(paths)
     authority.throttle.wait(prompter.info)
-    password = prompter.password("Password: ")
+    password = type_password(prompter, "Password: ")
     rkey = prompter.password("Recovery key: ")
     if password is None or rkey is None:
+        if password is not None:
+            password.wipe()
         audit.record("chip.recover", "this computer", "cancelled")
         raise ChipError("cancelled; nothing changed")
     try:
         secret = chip.unwrap_secret(chip.parse_recovery(rkey.decode(errors="replace")), block["recovery"])
         master = derive_master(password, store.params(), secret)
         if not store.matches(master):
-            master.wipe()
             raise ChipError("the password and recovery key do not match this computer")
     except ChipError:
+        password.wipe()
         authority.throttle.fail()
         audit.record("chip.recover", "this computer", "bad-credentials")
         raise
@@ -199,9 +201,11 @@ def add(paths: Paths, authority, prompter, use_recovery: bool = False, name: str
         chip.check_name(name)
     audit = AuditLog(paths)
     authority.throttle.wait(prompter.info)
-    password = prompter.password("Password: ")
+    password = type_password(prompter, "Password: ")
     code = prompter.password("Recovery key: " if use_recovery else "Pairing code: ")
     if password is None or code is None:
+        if password is not None:
+            password.wipe()
         audit.record("chip.allow.add", "this computer", "cancelled")
         raise ChipError("cancelled; nothing changed")
     used = None
@@ -213,9 +217,9 @@ def add(paths: Paths, authority, prompter, use_recovery: bool = False, name: str
             secret, used = chip.redeem(block, key)
         master = derive_master(password, store.params(), secret)
         if not store.matches(master):
-            master.wipe()
             raise ChipError("the password and code do not match this drive")
     except (ChipError, KeyError):
+        password.wipe()
         authority.throttle.fail()
         audit.record("chip.allow.add", "this computer", "bad-credentials")
         raise ChipError("the password and code do not match this drive (or the code was used, removed or "

@@ -90,7 +90,7 @@ class TestOwnerShellAfterBoot(BootEnv):
             with self.authority(PW).authorize("admin.session") as g:
                 kb = AdminKeyboard(self.paths, kernel_report=lambda: dict(GOOD_KERNEL))
                 kb.verify(g)                                             # the lease root wrote can be read
-                elevate.start(self.paths, g.raw_master(), os.getsid(0), 5)
+                elevate.start(self.paths, g.share_master(), os.getsid(0), 5)
             a = Authority(self.paths, ScriptedPrompter([]), elevation=elevate.Session(self.paths))
             a.authorize("app.install", "x").close()                      # and nothing is asked
             return [rep.ok, rep.anchors_checked, rep.anchored > 0]

@@ -588,7 +588,7 @@ class TestARealAppAsksTheOS(Base):
         self.addCleanup(alive.stop)
         for key, want in (("y", "RESULT ok=True"), ("n", "RESULT ok=False")):
             with self.authority(PW).authorize("admin.session") as g:
-                elevate.start(self.paths, g.raw_master(), os.getsid(0), 5)
+                elevate.start(self.paths, g.share_master(), os.getsid(0), 5)
             self.addCleanup(elevate.end, self.paths)
             code, log = self.run_app(["service:audit"], elevate.Session(self.paths), keys(key), wait=1.2)
             self.assertIn(want, log)

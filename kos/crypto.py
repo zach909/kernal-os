@@ -133,7 +133,7 @@ def purpose_key(dek, purpose: str) -> bytes:
 
 # ---------------------------------------------------------------- the keyring ----
 def wrap_key(master) -> bytes:
-    """The key that seals the DEK. ``master`` is a Grant (kos.auth) or the SecretBytes master key."""
+    """The key that seals the DEK. ``master`` is a Grant (kos.auth) or the master key (kos.corekeys)."""
     key = getattr(master, "key", None)
     if callable(key):
         return key(WRAP_LABEL)

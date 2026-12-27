@@ -88,8 +88,9 @@ import os
 import socket
 import sys
 from pathlib import Path
+from typing import Optional
 
-from . import elevate, loader
+from . import corekeys, elevate, loader
 from .admin import AdminError, WriteBlocked
 from .ai import AIError
 from .backup import BackupError, VaultTamperedError
@@ -99,8 +100,9 @@ from .movein import MoveInError
 from .shortcuts import ShortcutError
 from .launchmap import APP_FOR_COMMAND
 from .auth import (AuthError, Authority, AuthorizationDenied, KdfParams, PasswordStore,
-                   derive_master, subkey)
+                   core_errors, derive_master, subkey, type_password)
 from .cells import CellError
+from .corekeys import Keys
 from .exact import frac
 from .crypto import CryptoError
 from .kapp import MANIFEST, KApp, KAppError, has_program_below, pack, pack_tree
@@ -156,17 +158,24 @@ def _view(paths: Paths, what: str) -> None:
     authority.authorize("state.view", what).close()
 
 
-def _new_password(prompter: TTYPrompter) -> bytes:
-    for _ in range(3):
-        a = prompter.password("New password: ")
-        b = prompter.password("Type it again: ")
-        if a and a == b:
-            if len(a) < 8:
-                prompter.info("Use at least 8 characters.")
-                continue
-            return a
-        prompter.info("Passwords did not match.")
-    raise AuthError("password not set")
+def _new_password(prompter: TTYPrompter, keys: Optional[Keys] = None) -> Keys:
+    """A new password, typed twice, in ``keys`` (new ones if there are none). Without one, ``keys`` are wiped."""
+    with core_errors():
+        keys = corekeys.hold() if keys is None else keys
+        try:
+            for _ in range(3):
+                a = type_password(prompter, "New password: ", keys, 0)
+                b = type_password(prompter, "Type it again: ", keys, 1)
+                if a is not None and b is not None and keys.typed and keys.same():
+                    if keys.typed < 8:
+                        prompter.info("Use at least 8 characters.")
+                        continue
+                    return keys
+                prompter.info("Passwords did not match.")
+            raise AuthError("password not set")
+        except BaseException:
+            keys.wipe()
+            raise
 
 
 def _kdf(args) -> KdfParams:
@@ -1214,8 +1223,7 @@ def cmd_adminslot(args, paths: Paths) -> int:
     if args.admin_cmd == "setup":
         authority, prompter = _authority(paths)
         with authority.authorize("admin.create") as grant:
-            admin_password = _new_password(prompter)
-            store.create(admin_password, grant.raw_master())
+            store.create(None, _new_password(prompter, grant.share_master()))
         print("admin account created. Logging in with this password at the console "
              "gives a root shell instead of the owner's.")
         return 0
@@ -1581,7 +1589,7 @@ def _admin_on(paths: Paths, minutes: int) -> int:
         raise KAppError(f"--minutes must be 1 to {elevate.MAX_MINUTES}")
     authority, prompter = _authority(paths)
     with authority.authorize("admin.session", f"{minutes} minutes") as grant:
-        elevate.start(paths, grant.raw_master(), os.getsid(0), minutes, via_admin=grant.via_admin)
+        elevate.start(paths, grant.share_master(), os.getsid(0), minutes, via_admin=grant.via_admin)
     prompter.close()
     print(elevate.describe(paths))
     print("Still asked for the password: changing passwords or keys, showing stored credentials, "

@@ -93,11 +93,11 @@ land instead of getting lost in chat.
   antivirus. A pluggable, updatable signature source (still scanned
   through the same recursion, still gated the same way) would be the
   natural next step if this needs to catch more than the heuristics do.
-- **Rust port of the security core.** Already written down in
-  `ARCHITECTURE.md` as a known gap: Python can't guarantee a password or
-  derived key is wiped from every copy the interpreter makes.
-  `kos/auth.py`, `kos/secret.py` and `kos/kapp.py`'s sealing are the
-  highest-value pieces to port first.
+- **The rest of the security core in assembly.** The typed password and the
+  master key are in `kos-core keys` now. Python still can't guarantee that a
+  derived key is wiped from every copy the interpreter makes, so making seals
+  (`kos/kapp.py`) and the audit log's anchors (`kos/auth.py`) are the
+  highest-value pieces to move next.
 - **Cells with their own disk.** Cells are diskless/netless by design
   today (nothing in a cell can hold password material or reach the
   network). A cell that mounts one specific, chosen, read-only sealed

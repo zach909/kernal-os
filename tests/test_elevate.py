@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kos import elevate, system  # noqa: E402
 from kos.auth import ACTIONS, AuditLog, Authority, AuthorizationDenied, KdfParams, PasswordStore  # noqa: E402
 from kos.prompt import ScriptedPrompter  # noqa: E402
+from kos.corekeys import PythonKeys  # noqa: E402
 from kos.secret import SecretBytes  # noqa: E402
 from kos.session import SessionPrompter  # noqa: E402
 from test_kos import PW, AdminEnv, Env  # noqa: E402
@@ -75,7 +76,7 @@ class ElevatedEnv(Env):
 
     def begin(self, minutes=5):
         with self.authority(PW).authorize("admin.session") as g:
-            elevate.start(self.paths, g.raw_master(), self.sid, minutes)
+            elevate.start(self.paths, g.share_master(), self.sid, minutes)
 
     def elevated(self, *answers, app=""):
         self.prompter = ScriptedPrompter(answers)
@@ -159,7 +160,7 @@ class TestOwnerCommands(ElevatedEnv):
     def test_the_master_key_is_never_given(self):
         self.begin()
         with self.elevated().authorize("app.install", "x") as g:
-            for take in (g.raw_master, lambda: g.chip_master(b"x" * 32)):
+            for take in (g.share_master, lambda: g.chip_master(b"x" * 32)):
                 with self.assertRaises(AuthorizationDenied):
                     take()
 
@@ -287,7 +288,7 @@ class TestHolderRefuses(ElevatedEnv):
 class TestEnding(ElevatedEnv):
     def holder(self, seconds=600, idle=900):
         self.now = 1000
-        return elevate.Holder(self.paths, SecretBytes(b"k" * 32), self.sid, seconds, idle=idle, clock=lambda: self.now)
+        return elevate.Holder(self.paths, PythonKeys(SecretBytes(b"k" * 32)), self.sid, seconds, idle=idle, clock=lambda: self.now)
 
     def test_time_limit_and_idle_limit(self):
         h = self.holder(seconds=600)
@@ -320,7 +321,7 @@ class TestEnding(ElevatedEnv):
     def test_the_holder_process_goes_away_with_its_terminal_session(self):
         leader = subprocess.Popen(["sleep", "60"], start_new_session=True)
         self.addCleanup(leader.kill)
-        elevate.start(self.paths, b"k" * 32, leader.pid, 5)
+        elevate.start(self.paths, PythonKeys(SecretBytes(b"k" * 32)), leader.pid, 5)
         first = elevate._connect(self.paths, leader.pid)
         self.assertIsNotNone(first)
         first.close()
@@ -381,7 +382,7 @@ class TestAdminLogin(AdminEnv):
         import kos.init as kinit
         from kos.adminslot import AdminStore
         with self.authority(PW).authorize("admin.create") as g:
-            AdminStore(self.paths).create(b"admin password 123", g.raw_master(), KdfParams.fresh(n=2**10))
+            AdminStore(self.paths).create(b"admin password 123", g.share_master(), KdfParams.fresh(n=2**10))
         for typed, want in (("admin password 123", True), (PW, False)):
             seen = {}
 

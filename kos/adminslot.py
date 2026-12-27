@@ -44,26 +44,18 @@ keystream.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 from dataclasses import dataclass
 from typing import Optional
 
-from .auth import Authority, AuthorizationDenied, KdfParams, derive_master, subkey
+from . import corekeys
+from .auth import Authority, KdfParams, core_errors
+from .corekeys import Keys
 from .paths import Paths, atomic_write
-from .secret import SecretBytes
-
-WRAP_LABEL = "admin-wrap"
-VERIFIER_LABEL = "admin-verifier"
 
 
 class AdminError(Exception):
     pass
-
-
-def _xor(a: bytes, b: bytes) -> bytes:
-    return bytes(x ^ y for x, y in zip(a, b))
 
 
 @dataclass(frozen=True)
@@ -80,21 +72,25 @@ class AdminStore:
     def exists(self) -> bool:
         return self.file.exists()
 
-    def create(self, admin_password: bytes, master: bytes,
+    def create(self, admin_password: Optional[bytes], master: Keys,
               params: Optional[KdfParams] = None) -> None:
         """Wrap the already-unlocked master key under a new admin password.
-        ``master`` comes from ``grant.raw_master()`` on a real
+        ``master`` comes from ``grant.share_master()`` on a real
         ``authority.authorize()`` grant, so creating an admin slot always
-        needs someone who already has full access to authorize it."""
+        needs someone who already has full access to authorize it. No
+        ``admin_password``: it was typed into ``master``. Either way
+        ``master`` is wiped."""
+        with master, core_errors():
+            self._create(admin_password, master, params or KdfParams.fresh())
+
+    def _create(self, admin_password: Optional[bytes], master: Keys, params: KdfParams) -> None:
         if self.exists():
             raise AdminError("an admin account already exists (use: kos adminslot remove first)")
-        if len(admin_password) < 8:
+        if admin_password is not None:
+            master.put(admin_password)
+        if master.typed < 8:
             raise AdminError("admin password must be at least 8 characters")
-        params = params or KdfParams.fresh()
-        with derive_master(admin_password, params) as slot_key:
-            keystream = subkey(slot_key, WRAP_LABEL)
-            wrapped = _xor(master, keystream)
-            verifier = subkey(slot_key, VERIFIER_LABEL)
+        verifier, wrapped = master.admin_wrap(params.salt, params.n, params.r, params.p)
         import time
         doc = {
             "version": 1, "kdf": params.to_json(),
@@ -104,21 +100,30 @@ class AdminStore:
         self.paths.ensure()
         atomic_write(self.file, json.dumps(doc, indent=2).encode(), mode=0o600)
 
-    def unlock(self, admin_password: bytes) -> Optional[SecretBytes]:
+    def unlock(self, admin_password: bytes | Keys) -> Optional[Keys]:
         """Returns the same master key the owner's password would, or None
-        if the password is wrong or there's no admin slot at all."""
+        if the password is wrong or there's no admin slot at all. A password
+        already typed into ``Keys`` stays there, and they come back holding
+        the master key."""
         try:
             doc = json.loads(self.file.read_text())
         except FileNotFoundError:
             return None
         params = KdfParams.from_json(doc["kdf"])
-        with derive_master(admin_password, params) as slot_key:
-            expected = bytes.fromhex(doc["verifier"])
-            if not hmac.compare_digest(subkey(slot_key, VERIFIER_LABEL), expected):
-                return None
-            keystream = subkey(slot_key, WRAP_LABEL)
-        wrapped = bytes.fromhex(doc["wrapped_master"])
-        return SecretBytes(_xor(wrapped, keystream))
+        with core_errors():
+            keys = admin_password if isinstance(admin_password, Keys) else corekeys.hold()
+            try:
+                if keys is not admin_password:
+                    keys.put(admin_password)
+                if keys.admin_open(params.salt, params.n, params.r, params.p, bytes.fromhex(doc["verifier"]),
+                                   bytes.fromhex(doc["wrapped_master"])):
+                    return keys
+            except BaseException:
+                keys.wipe()
+                raise
+        if keys is not admin_password:
+            keys.wipe()
+        return None
 
     def info(self) -> AdminInfo:
         try:
@@ -140,7 +145,7 @@ class AdminStore:
             pass
 
 
-def unlock_any(paths: Paths, password: bytes) -> tuple[Optional[SecretBytes], bool]:
+def unlock_any(paths: Paths, password: bytes | Keys) -> tuple[Optional[Keys], bool]:
     """Try the owner's password first, then the admin's. Returns
     (master_or_None, via_admin)."""
     from .auth import PasswordStore

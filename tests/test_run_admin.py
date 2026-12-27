@@ -118,7 +118,7 @@ class TestStarting(RunEnv):
 
     def test_it_needs_the_password_inside_an_admin_session_too(self):
         with self.authority(PW).authorize("admin.session") as g:
-            elevate.start(self.paths, g.raw_master(), os.getsid(0), 5)
+            elevate.start(self.paths, g.share_master(), os.getsid(0), 5)
         prompter = ScriptedPrompter([PW])
         a = Authority(self.paths, prompter, elevation=elevate.Session(self.paths))
         layers.traverse(self.paths, a, layers.Request("run", "hello", admin=True))

@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import sys
 import termios
-from typing import Iterable, Optional, Protocol
+from typing import Callable, Iterable, Optional, Protocol
 
 
 class Prompter(Protocol):
@@ -23,6 +23,18 @@ class Prompter(Protocol):
 
 class NoTTY(RuntimeError):
     pass
+
+
+def read_line(fd: int) -> Optional[bytes]:
+    """One line, a byte at a time. ``kos-core keys`` reads passwords in the same way (store/core/native/keys.s)."""
+    buf = bytearray()
+    while True:
+        ch = os.read(fd, 1)
+        if not ch or ch == b"\x04":  # EOF / Ctrl-D
+            return None if not buf else bytes(buf)
+        if ch in (b"\n", b"\r"):
+            return bytes(buf)
+        buf += ch
 
 
 class TTYPrompter:
@@ -36,23 +48,21 @@ class TTYPrompter:
         os.write(self.fd, s.encode())
 
     def _readline(self) -> Optional[bytes]:
-        buf = bytearray()
-        while True:
-            ch = os.read(self.fd, 1)
-            if not ch or ch == b"\x04":  # EOF / Ctrl-D
-                return None if not buf else bytes(buf)
-            if ch in (b"\n", b"\r"):
-                return bytes(buf)
-            buf += ch
+        return read_line(self.fd)
 
     def password(self, prompt: str) -> Optional[bytes]:
+        return self.hidden(prompt, self._readline)
+
+    def hidden(self, prompt: str, read: Callable):
+        """What ``read`` gives, with the echo off while it runs. The password itself is read by whatever ``read``
+        is: for KOS's own passwords that is ``kos-core keys`` (kos/corekeys.py), not this process."""
         self._write(prompt)
         old = termios.tcgetattr(self.fd)
         new = termios.tcgetattr(self.fd)
         new[3] &= ~(termios.ECHO | termios.ECHONL)
         try:
             termios.tcsetattr(self.fd, termios.TCSAFLUSH, new)
-            line = self._readline()
+            line = read()
         except KeyboardInterrupt:
             line = None
         finally:
