@@ -258,8 +258,18 @@ class TerminalBackend:
 
 FBIOGET_VSCREENINFO = 0x4600
 FBIOGET_FSCREENINFO = 0x4602
-KDSETMODE = 0x4B3A
+KDSETMODE, KDGETMODE = 0x4B3A, 0x4B3B
 KD_TEXT, KD_GRAPHICS = 0, 1
+
+
+def on_vt(fd: int) -> bool:
+    """Is this terminal the machine's own screen and keyboard? Asked of the kernel, not of the name: after a
+    boot the owner's terminal is called /dev/console, which can also be a serial line."""
+    try:
+        fcntl.ioctl(fd, KDGETMODE, bytes(4))
+    except OSError:
+        return False
+    return True
 
 
 class FbdevBackend:

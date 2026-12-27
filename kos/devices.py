@@ -121,8 +121,19 @@ def _read_proc_devices(text: str) -> list[dict]:
             cur["handlers"] = rest.split("=", 1)[1].split()
         elif tag == "B":
             k, _, v = rest.partition("=")
-            cur[k] = int(v.split()[-1], 16) if v else 0
+            cur[k] = int(v.split()[-1], 16) if v.split() else 0
+            cur[k, "words"] = [int(w, 16) for w in reversed(v.split())]      # 64 bits each, lowest first
     return devs
+
+
+def _is_mouse(d: dict) -> bool:
+    """Moves both ways and has a left button. Not judged by a "mouse0" handler: that needs a kernel option
+    (INPUT_MOUSEDEV) the KOS kernel is built without, so no mouse was ever found on it."""
+    both = (1 << REL_X) | (1 << REL_Y)
+    word, bit = divmod(BTN_LEFT, 64)
+    keys = d.get(("KEY", "words"), [])
+    return bool(d.get("EV", 0) & (1 << EV_REL)) and d.get("REL", 0) & both == both \
+        and len(keys) > word and bool(keys[word] >> bit & 1)
 
 
 def find_evdev(kind: str, proc_text: Optional[str] = None) -> list[str]:
@@ -134,7 +145,7 @@ def find_evdev(kind: str, proc_text: Optional[str] = None) -> list[str]:
         if not events:
             continue
         ev = d.get("EV", 0)
-        is_mouse = bool(ev & (1 << EV_REL)) and any(h.startswith("mouse") for h in d["handlers"])
+        is_mouse = _is_mouse(d)
         is_kbd = "kbd" in d["handlers"] and bool(ev & (1 << EV_KEY)) and not is_mouse \
             and d.get("KEY", 0) != 0
         if (kind == "mouse" and is_mouse) or (kind == "keyboard" and is_kbd):

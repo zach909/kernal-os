@@ -801,11 +801,8 @@ def cmd_activity(args, paths: Paths) -> int:
 
 
 def _on_console_vt() -> bool:
-    try:
-        name = os.ttyname(0)
-    except OSError:
-        return False
-    return name.startswith("/dev/tty") and name[8:].isdigit()
+    from .display import on_vt
+    return on_vt(0)
 
 
 def _keyboard_settings():
@@ -1868,20 +1865,16 @@ def cmd_runtimes(args, paths: Paths) -> int:
 def cmd_line(args, paths: Paths) -> int:
     """The line shell. Every line is a command - in any language in the
     lexicon - or it is refused. Code is never run here."""
-    from .lang import HELP, run_shell
-    from .term import ctrl_c_stops_nothing
-    if sys.stdin.isatty():
-        print("KOS - every line is a command, in your own language. Type 'help'.")
-    with ctrl_c_stops_nothing():
-        return run_shell(_execute_line, input, print, explain=args.explain)
     from .lang import run_shell
     from .quickai import Assistant
+    from .term import ctrl_c_stops_nothing
     assistant = Assistant(paths, lambda: _authority(paths)[0], _known)
     if sys.stdin.isatty():
         print("KOS - every line is a command, in your own language. Type 'help'.")
     if args.ai:
         assistant.switch(True)
-    return run_shell(_execute_line, input, print, explain=args.explain, assistant=assistant)
+    with ctrl_c_stops_nothing():
+        return run_shell(_execute_line, input, print, explain=args.explain, assistant=assistant)
 
 
 def cmd_help(args, paths: Paths) -> int:

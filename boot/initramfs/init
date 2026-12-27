@@ -75,10 +75,13 @@ BANNER
 
 attempt=1
 while [ $attempt -le 3 ]; do
-    if cryptsetup open --type luks2 --tries 1 "$dev" kosroot; then
-        break
-    fi
-    echo "Wrong password."
+    cryptsetup open --type luks2 --tries 1 "$dev" kosroot
+    rc=$?
+    case $rc in
+        0) break ;;
+        2) echo "Wrong password." ;;                 # cryptsetup's own code for exactly that
+        *) echo "The disk could not be unlocked (cryptsetup error $rc)." ;;
+    esac
     sleep $((attempt * attempt))
     attempt=$((attempt + 1))
 done

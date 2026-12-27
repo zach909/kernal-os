@@ -103,10 +103,11 @@ land instead of getting lost in chat.
   network). A cell that mounts one specific, chosen, read-only sealed
   volume - so it can run something that needs real data without handing
   it the whole host - is a natural extension once something needs it.
-- **A real boot-tested image.** The initramfs, `kos-init`, and the image
-  builder are all written but have only run in a container with no VM
-  support. First real target: boot the produced image in QEMU with OVMF
-  and confirm the two password gates and `run hello` actually work.
+- **Boot the image on a real computer, and in CI.** On 2026-12-26 an image built by `image/mkimage.sh`
+  booted in QEMU with OVMF, as a disk and as a USB stick: both password gates, `kos desktop install`, an app
+  on `/dev/fb0` with mouse and keyboard, and the graphical desktop. Ten faults had to be fixed first
+  (`tests/test_boot.py`). It was done by hand, with Linux 6.14 instead of the pinned 6.12.116. No real
+  computer has booted it yet, and nothing repeats the boot on a change.
 - **`kos cp`/`kos write`, alongside `kos mv`.** The three-password
   move/optimize/scan pipeline covers moving something; a copy or a
   from-scratch write through the same pipeline doesn't exist yet.
@@ -158,7 +159,7 @@ land instead of getting lost in chat.
   tamper-proof against code running as the owner (same fix as the
   `auth.json` gap in ARCHITECTURE.md).
 - **Boot-test the exclusive keyboard.** `EVIOCGRAB` capture in
-  `kos write` and the graphical desktop have not run on real hardware.
+  `kos write` and the graphical desktop have not run on real hardware. (In QEMU the graphical one has.)
 - **A real compositor for the desktop.** One app on screen at a time today;
   tiling several apps' frames (see the older "real windowing desktop" item)
   would let the taskbar be a bar *over* apps instead of a home screen.
