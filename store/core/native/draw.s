@@ -1,4 +1,4 @@
-# kos-core draw OUTFD WIDTH HEIGHT: turns drawing commands into the pixels of the screen.
+# kos-core draw OUTFD WIDTH HEIGHT [SCREENFD STRIDE]: turns drawing commands into the pixels of the screen.
 #
 # A helper process, one per graphical session (kos/coredraw.py). It keeps two pictures:
 #   the scene    what the app has drawn. Only this process has it.
@@ -7,6 +7,9 @@
 # draws what only the OS may draw, always in this order: the bend around the pointer, the status line, and
 # then the pointer or the password box, never both. So nothing an app sends can cover or outlast the
 # password box, and the bend never reaches the status line. The pointer and the bend are in pointer.s.
+#
+# With SCREENFD, the real display (/dev/fb0), the finished output is also copied there, STRIDE bytes from one
+# row to the next. Only a whole, correct request gets that far, and the display is never read.
 #
 #   request:   u32 length, u32 command, the bytes          answer: u32
 #   command 1  draw on the scene. u32 smallest, then ops. Ops that cover fewer screen pixels than
@@ -53,6 +56,8 @@ draw_stat:      .skip 144
 draw_scene:     .skip 8
 draw_output:    .skip 8
 draw_pixels:    .skip 8
+draw_screen:    .skip 8                 # the real display, or 0
+draw_stride:    .skip 8
 draw_head:      .skip 8
 draw_answer:    .skip 4
 draw_smallest:  .skip 4
@@ -106,6 +111,28 @@ cmd_draw:                                           # rdi = argv
     call    map_picture
     mov     qword ptr [rip + draw_scene], rax
 
+    mov     rdi, qword ptr [rbx + 40]
+    test    rdi, rdi
+    jz      1f                                      # no display: whoever has OUTFD shows it
+    call    parse_fd
+    test    eax, eax
+    js      usage
+    mov     ebp, eax
+    mov     rdi, qword ptr [rbx + 48]
+    call    parse_fd
+    test    eax, eax
+    js      usage
+    lea     ecx, [r12*4]
+    cmp     eax, ecx
+    jb      usage                                   # rows would run into each other
+    mov     qword ptr [rip + draw_stride], rax
+    mov     rsi, rax
+    imul    rsi, r13
+    mov     r10d, MAP_SHARED
+    mov     r8d, ebp
+    call    map_bytes                               # the kernel refuses more than the display has
+    mov     qword ptr [rip + draw_screen], rax
+1:
     mov     edi, PR_SET_DUMPABLE
     xor     esi, esi
     call    prctl0
@@ -139,6 +166,10 @@ cmd_draw:                                           # rdi = argv
 1:  call    draw_ops
 2:  cmp     r15, rbp
     jne     strict_exit                             # something was left over
+    cmp     dword ptr [rip + draw_head + 4], 2
+    jne     3f
+    call    to_screen
+3:
     mov     edi, 1
     lea     rsi, [rip + draw_answer]
     mov     edx, 4
@@ -158,9 +189,10 @@ parse_side:
 
 # r10 = flags, r8 = descriptor: rax = memory for one picture.
 map_picture:
-    xor     edi, edi
     mov     rsi, qword ptr [rip + draw_pixels]
     shl     rsi, 2
+map_bytes:                                          # the same for rsi bytes
+    xor     edi, edi
     mov     edx, PROT_READ | PROT_WRITE
     xor     r9d, r9d
     mov     eax, SYS_mmap
@@ -168,6 +200,21 @@ map_picture:
     cmp     rax, -4096
     ja      refuse
     ret
+
+# Copy the output to the real display, if there is one.
+to_screen:
+    mov     rdx, qword ptr [rip + draw_screen]
+    test    rdx, rdx
+    jz      9f
+    mov     rsi, qword ptr [rip + draw_output]
+    mov     eax, r13d
+1:  mov     rdi, rdx
+    mov     rcx, r12
+    rep movsd
+    add     rdx, qword ptr [rip + draw_stride]
+    dec     eax
+    jnz     1b
+9:  ret
 
 # eax = the next number of the request.
 next_u32:

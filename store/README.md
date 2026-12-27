@@ -99,8 +99,8 @@ binaries, use the Python sandbox); it has not been run on the KOS kernel, only o
 ## What is not done (said plainly)
 
 - **Most of the core is still Python.** Only the sandbox launch, the password and seal checks, the reading of
-  app messages, the drawing of pixels and the meaning of keys and mouse are compiled (`store/core/native`, above). What `request`, `vault` and `service` messages mean, the
-  proof gate, opening the input devices, the text and terminal screens and the copy to `/dev/fb0` are still Python run by the interpreter; `kos-boot` only checks them and starts them. Python still holds the typed password and the master key. Python also still decides *which* paths, limits and image an app gets.
+  app messages, everything an app's screen shows (up to the copy to `/dev/fb0`) and the meaning of keys and mouse are compiled (`store/core/native`, above). What `request`, `vault` and `service` messages mean, the
+  proof gate, opening the display and the input devices, and raw `cmd` lines are still Python run by the interpreter; `kos-boot` only checks them and starts them. Python still holds the typed password and the master key. Python also still decides *which* paths, limits and image an app gets.
 - **Enforcement is not an app.** The password overlay, sandbox, device reading and command validation are
   still OS code. Making them apps is against README rules 2 and 6 (an app could cover or fake the overlay); it was
   asked for and needs the owner to change those rules first, so nothing here does it.

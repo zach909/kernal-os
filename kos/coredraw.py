@@ -2,7 +2,8 @@
 
 One helper process per graphical session. It keeps the scene (what the app drew) to itself, so an app's
 drawing never touches the output picture; the output is made new each time from the scene, the bend around
-the mouse pointer, the status line, and the pointer or the password box. Python only reads the output, through a read-only mapping.
+the mouse pointer, the status line, and the pointer or the password box. On a real screen the helper copies the
+output there itself; everywhere else Python reads it, through a read-only mapping.
 
 ``Painter`` does what ``Scene`` in kos/display.py does, pixel for pixel, and that is what runs where
 ``kos-core`` is not built, unless ``kos/corebin/required`` forbids it. A helper that dies ends the
@@ -62,8 +63,11 @@ class Painter(Helper):
     Error = DrawError
     STOPPED = "the screen drawing program stopped"
 
-    def __init__(self, width: int, height: int):
+    def __init__(self, width: int, height: int, screen=None):
+        """``screen``: (descriptor, bytes from one row to the next) of the real display. Then every ``output``
+        is on it when the call returns, and ``shows`` is True."""
         super().__init__()
+        self.shows = screen is not None
         self.width, self.height = width, height
         self.out = None
         size = width * height * 4
@@ -72,7 +76,8 @@ class Painter(Helper):
             os.ftruncate(fd, size)
             fcntl.fcntl(fd, F_ADD_SEALS, F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW)
             self.out = mmap.mmap(fd, size, mmap.MAP_SHARED, mmap.PROT_READ)
-            self._start("draw", str(fd), str(width), str(height), pass_fds=(fd,))
+            extra = screen or ()
+            self._start("draw", *map(str, (fd, width, height, *extra)), pass_fds=(fd, *extra[:1]))
         finally:
             os.close(fd)
 
