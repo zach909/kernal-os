@@ -6,6 +6,7 @@ import random
 import signal
 import struct
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -166,6 +167,79 @@ class TestThePasswordBox(Draw):
         p, _ = self.pair(8, 8)
         with self.assertRaises(TypeError):
             p.out[0:1] = b"x"
+
+
+class TestTheRealDisplay(Draw):
+    """An ordinary file stands in for /dev/fb0: it is mapped and written the same way."""
+
+    def screen(self, stride, height, extra=0):
+        f = tempfile.TemporaryFile()
+        self.addCleanup(f.close)
+        f.write(b"\xee" * (stride * height + extra))
+        f.flush()
+        return f
+
+    def backend(self, f, w, h, stride, size):
+        """A FbdevBackend on that file: only the two questions to the driver are answered for it."""
+        info = {display.FBIOGET_VSCREENINFO: struct.pack("7I", w, h, w, h, 0, 0, 32).ljust(160, b"\0"),
+                display.FBIOGET_FSCREENINFO: (b"test".ljust(16, b"\0") + struct.pack("<QIIIIHHHHI", 0, size, 0, 0, 0, 0, 0, 0, 0, stride)).ljust(80, b"\0")}
+        real = fcntl.ioctl
+        with mock.patch.object(display.fcntl, "ioctl", lambda fd, what, *a: info[what] if what in info else real(fd, what, *a)):
+            return display.FbdevBackend(f"/proc/self/fd/{f.fileno()}")
+
+    def test_the_same_as_python_and_nothing_beside_the_picture(self):
+        for w, h, pad in ((40, 30, 0), (40, 30, 64), (33, 7, 4), (1, 1, 0), (1, 50, 252), (1300, 90, 128), (5, 3, 2)):
+            stride, seen = w * 4 + pad, []
+            for core in (True, False):
+                f = self.screen(stride, h, 100)
+                with mock.patch.object(coredraw, "available", lambda: core), \
+                        mock.patch.object(display.FbdevBackend, "show", autospec=True, side_effect=display.FbdevBackend.show) as show:
+                    s = GraphicalSurface(self.backend(f, w, h, stride, stride * h + 100), status_in_frame=True, budget=10 ** 9)
+                    s.set_status("ready")
+                    s.present({"ops": [["clear", "#102030"], ["rect", 1, 1, 9, 4, "#ff0000"], ["line", 0, h - 1, w - 1, 0, "#00ff00"]]})
+                    s.render()
+                    if w > 1000:
+                        s.set_modal(Modal("Password", ["****"]))
+                        s.render()
+                    self.assertEqual(show.called, not core)
+                    self.assertEqual(s.backend.mem is None, core)
+                    s.close()
+                f.seek(0)
+                seen.append(f.read())
+            self.assertEqual(seen[0], seen[1], (w, h, pad))
+            for y in range(h):
+                self.assertEqual(seen[0][y * stride + w * 4:(y + 1) * stride], b"\xee" * pad)
+            self.assertEqual(seen[0][h * stride:], b"\xee" * 100)
+            self.assertNotEqual(seen[0][:4], b"\xee" * 4)
+
+    def helper(self, w, h, f, stride, *requests):
+        fd = os.memfd_create("t", os.MFD_ALLOW_SEALING)
+        self.addCleanup(os.close, fd)
+        os.ftruncate(fd, w * h * 4)
+        fcntl.fcntl(fd, coredraw.F_ADD_SEALS, coredraw.F_SEAL_SHRINK)
+        r = subprocess.run([str(self.exe), "draw", *map(str, (fd, w, h)), *map(str, (f, *stride))], input=b"".join(requests),
+                           capture_output=True, pass_fds=(fd, f) if isinstance(f, int) and f < 90000 else (fd,), timeout=20)
+        return r.returncode, r.stdout, b"refused" in r.stderr
+
+    def test_only_a_whole_request_reaches_it(self):
+        out = struct.pack("<IiiIIII", 1, -1, 0, 0, 0, 0, 0)
+        fill = TestTheHelper.request(1, bytes(4) + coredraw.OP.pack(0, 0, 0, 0, 0, RED))
+        untouched = b"\xee" * 256
+        for requests, answers, want in (((fill,), 4, untouched), ((fill, TestTheHelper.request(2, out + b"x")), 4, untouched),
+                                        ((fill, TestTheHelper.request(2, out)), 8, struct.pack("<I", RED) * 64)):
+            f = self.screen(32, 8)
+            self.assertEqual(self.helper(8, 8, f.fileno(), (32,), *requests), (126, bytes(answers), False))
+            f.seek(0)
+            self.assertEqual(f.read(), want)
+
+    def test_a_display_it_cannot_use_is_refused(self):
+        f = self.screen(32, 8)
+        n = f.fileno()
+        self.assertFalse(self.helper(8, 8, n, (32,))[2])
+        for fd, stride in ((n, (31,)), (n, (0,)), (n, ("-32",)), (n, ("",)), (n, ()), (n, (32, 1)), ("x", (32,)), (98765, (32,))):
+            self.assertTrue(self.helper(8, 8, fd, stride)[2], (fd, stride))
+        with open(os.devnull, "rb") as null, self.assertRaises(DrawError):       # read-only
+            Painter(8, 8, (null.fileno(), 32)).draw([])
 
 
 class TestTheHelper(Draw):

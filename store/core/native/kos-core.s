@@ -4,7 +4,7 @@
 #   kos-core password                        check a password, give back the master key (check.s, scrypt.s)
 #   kos-core seal FD                         check an app against its seal (check.s)
 #   kos-core messages                        check and rebuild what apps send (messages.s)
-#   kos-core draw OUTFD WIDTH HEIGHT         draw the screen, pointer and password box (draw.s, pointer.s, font.s)
+#   kos-core draw OUTFD WIDTH HEIGHT [SCREENFD STRIDE]   draw the screen, pointer and password box (draw.s, pointer.s, font.s)
 #   kos-core input WIDTH HEIGHT              what the keys and the mouse mean (input.s, layouts.s)
 #   kos-core terminal COLS ROWS              what to write on a terminal (terminal.s, chars.s, printable.s)
 #   kos-core sha256 FD                       print the SHA-256 of an open file (sha256.s; for tests)
@@ -74,10 +74,12 @@ _start:
     lea     rsi, [rip + word_draw]
     call    same
     jne     1f
-    cmp     r12, 5
-    jne     usage
     mov     rdi, r13
-    jmp     cmd_draw
+    cmp     r12, 5
+    je      cmd_draw
+    cmp     r12, 7                                  # with the real display
+    je      cmd_draw
+    jmp     usage
 1:  mov     rdi, qword ptr [r13 + 8]
     lea     rsi, [rip + word_input]
     call    same

@@ -289,13 +289,18 @@ class FbdevBackend:
             os.close(self.fd)
             raise OSError(f"framebuffer is {bpp}bpp; KOS needs 32bpp")
         self.width, self.height = xres, yres
-        self.mem = mmap.mmap(self.fd, smem_len)
+        self.smem_len = smem_len
+        self.mem = None                              # only for ``show``: kos-core maps the display itself
+        self.screen = (self.fd, self.line_length)
         self.tty_fd = tty_fd
         if tty_fd is not None:
             fcntl.ioctl(tty_fd, KDSETMODE, KD_GRAPHICS)  # stop the text console drawing over us
         self.status = ""
 
     def show(self, fb: Framebuffer) -> None:
+        """The fallback. With kos-core the drawing helper does this copy (``to_screen`` in draw.s)."""
+        if self.mem is None:
+            self.mem = mmap.mmap(self.fd, self.smem_len)
         stride = fb.width * 4
         if self.line_length == stride:
             self.mem[:len(fb.buf)] = fb.buf
@@ -310,7 +315,8 @@ class FbdevBackend:
     def close(self) -> None:
         if self.tty_fd is not None:
             fcntl.ioctl(self.tty_fd, KDSETMODE, KD_TEXT)
-        self.mem.close()
+        if self.mem is not None:
+            self.mem.close()
         os.close(self.fd)
 
 
@@ -339,7 +345,10 @@ class GraphicalSurface:
         self.dropped_ops = 0   # small changes ditched for lack of time (for tests / the audit view)
         self.scale = max(1, backend.width // 640)
         self.width, self.height = backend.width, backend.height
-        self.scene = (coredraw.Painter if coredraw.available() else Scene)(self.width, self.height)
+        if coredraw.available():
+            self.scene = coredraw.Painter(self.width, self.height, getattr(backend, "screen", None))
+        else:
+            self.scene = Scene(self.width, self.height)
         self.scene.clear(parse_color("#000000"))
         self.pointer: Optional[tuple[int, int]] = None
         self.motion = pointer.Motion(self.width, self.scale)
@@ -389,6 +398,8 @@ class GraphicalSurface:
         out = Framebuffer.over(self.width, self.height, self.scene.output(
             self.scale, status, (*self.pointer, self.motion.heading, level) if pointing else None,
             modal_lines(self.modal) if self.modal and not on_text else None))
+        if getattr(self.scene, "shows", False):
+            return                                   # already on the real screen
         if on_text:
             self.backend.show(out, self.modal)
         else:

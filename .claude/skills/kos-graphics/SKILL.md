@@ -39,6 +39,7 @@ app --screen/frame--> protocol.py (validated) --> surface --> backend --> screen
 
 The two versions must give the same pixels (`tests/test_coredraw.py`): change the drawing, the font, the status
 line, the pointer, the bend or the password box in both. `Scene` in `display.py` is the fallback; `Painter` in `coredraw.py` asks `kos-core draw`.
+On a real screen that helper also copies the finished picture to `/dev/fb0` (`to_screen` in `draw.s`); Python only opens it.
 
 Backends: `FbdevBackend` (real `/dev/fb0`), `TerminalBackend` (truecolor
 terminal, two pixels per cell), `HeadlessBackend` (memory; tests).
