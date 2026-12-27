@@ -28,7 +28,7 @@ import select
 from collections import deque
 from typing import Iterator, Optional
 
-from . import clip
+from . import clip, look
 from .ui import Frame, div, img, render, text      # GPUI-style elements: div() / text() -> Canvas.paint
 
 
@@ -51,9 +51,16 @@ class Canvas:
 
     def __init__(self) -> None:
         self.ops: list[list] = []
+        self.closes: Optional[tuple] = None     # where the red button is, once window() has drawn it
 
     def clear(self, color: str) -> "Canvas":
         self.ops.append(["clear", color])
+        return self
+
+    def window(self, width: int, title: str, note: str = "", height: int = look.TITLE_H) -> "Canvas":
+        """The title bar every KOS window has (kos/look.py). A click on its red button ends ``App.events``, as when
+        the OS closes the app."""
+        self.closes = look.title_bar(self, width, title, note, height)
         return self
 
     def rect(self, x: int, y: int, w: int, h: int, color: str) -> "Canvas":
@@ -98,7 +105,7 @@ def _pause(ms: int) -> None:
 def _canvas_with(base: Canvas, ops: list) -> Canvas:
     """A new canvas holding ``base``'s ops followed by ``ops``."""
     c = Canvas()
-    c.ops = list(base.ops) + list(ops)
+    c.ops, c.closes = list(base.ops) + list(ops), base.closes
     return c
 
 
@@ -117,16 +124,23 @@ def page_canvas(cols: int, rows: int, title: str, lines: list, status: str) -> t
     [(x, y, w, h, key)] in pixels. Line i starts at cell (0, 1 + i), so a click maps back to (col, i)."""
     cw, ch = CELL_W, CELL_H
     cols, rows = max(12, cols), max(5, rows)
-    c = Canvas().clear("#101820")
-    c.rect(0, 0, cols * cw, ch, "#2a4a7a").text(0, 2, str(title)[:cols], "#ffffff")
+    c = Canvas().clear(look.BODY)
+    name = str(title)[:cols - 8]                # the three buttons are one cell each, in cells 1, 3 and 5
+    c.rect(0, 0, (cols + 1) * cw, ch, look.BAR)     # the screen may be part of a cell wider
+    look.lights(c, cw, 3, cw, 2 * cw)
+    c.text(max(7, (cols - len(name)) // 2) * cw, 2, name, look.INK)
+    c.closes = (0, 0, 5 * cw // 2, ch)
     for i, line in enumerate(list(lines)[:rows - 3]):
         c.text(0, (1 + i) * ch + 2, str(line)[:cols], "#e0e0e0")
-    c.text(0, (rows - 2) * ch + 2, str(status)[:cols], "#9ab4d0")
-    buttons, x, y = [], 0, (rows - 1) * ch
+    c.text(0, (rows - 2) * ch + 2, str(status)[:cols], look.DIM)
+    buttons, x, y = [], cw, (rows - 1) * ch
     for label, key in PAGE_BUTTONS:
         text = f"[ {label} ]"
         bw = len(text) * cw
-        c.rect(x, y, bw, ch, "#0c1c2c").text(x, y + 2, text, "#ffffff")
+        color = look.PAGE_ACCENT if key == "enter" else look.PAGE_BUTTON
+        look.box(c, x, y, bw, ch, 4, color)
+        # the brackets are the button's own colour: on a screen it is a round button, in chars mode they show
+        c.text(x, y + 2, f"[{' ' * (len(text) - 2)}]", color).text(x + 2 * cw, y + 2, label, "#ffffff")
         buttons.append((x, y, bw, ch, key))
         x += bw + cw
     return c, buttons
@@ -171,6 +185,7 @@ class App:
         self.pages = bool(pages)
         self._drawn_pages = False       # the OS asked for graphical and this app draws pages
         self._page_buttons: list = []
+        self._closes: Optional[tuple] = None    # where the red button of the window on screen is, in pixels
         self._page_size = (80, 24)      # the drawing area in cells
         self.pasted = ""                # the last text the owner pasted here (Ctrl-V)
         self._typing: deque = deque()   # pasted characters still to be typed into the field on the page
@@ -250,6 +265,8 @@ class App:
                     # the app is a text-page app: it sees what a tui session would tell it
                     self.mode, self.width, self.height = "tui", self._page_size[0], self._page_size[1] - 3
                     ev = {**ev, "mode": "tui", "width": self.width, "height": self.height}
+            elif self._closed_by(ev):
+                return
             elif self._drawn_pages and cmd in ("pointer", "button", "scroll"):
                 ev = page_event(ev, self._page_buttons)
                 if ev is None:
@@ -269,6 +286,15 @@ class App:
             elif cmd == "quit":
                 return
             yield ev
+
+    def _closed_by(self, ev: dict) -> bool:
+        """Is this a click on the red button of the window the app drew?"""
+        x, y = ev.get("x"), ev.get("y")
+        if not self._closes or ev.get("cmd") != "button" or ev.get("button") != "left" or ev.get("pressed") is not True \
+                or type(x) is not int or type(y) is not int:
+            return False
+        bx, by, bw, bh = self._closes
+        return bx <= x < bx + bw and by <= y < by + bh
 
     # --- durable storage (needs the 'storage' permission) -----------------
     # Blocking round trips: the OS answers a vault command straight away and
@@ -447,6 +473,8 @@ class App:
         self.send({"cmd": "screen", "title": title, "lines": lines, "status": status})
 
     def present(self, canvas: Canvas) -> None:
+        if any(op[0] == "clear" for op in canvas.ops):      # a new page; else a change to the one that is there
+            self._closes = canvas.closes
         self.send({"cmd": "frame", "ops": canvas.ops})
 
     def log(self, msg: str) -> None:

@@ -11,5 +11,5 @@
     "system",
     "uses:wallpaper"
   ],
-  "description": "The desktop screen: wallpaper, a top bar of status icons and the clock (each opens its app), an icon per installed app, and a bottom bar with Start and what is open."
+  "description": "The desktop screen: wallpaper, a menu bar of status icons and the clock (each opens its app), an icon per installed app, and the Dock with search, favourite apps and what is open."
 }

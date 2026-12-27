@@ -9,7 +9,7 @@ module looks at the drawing commands of one frame, finds those parts, and adds w
   reaches back, so what you click is always what the app thinks is there.
 * **Bend.** The mouse bends the space around it: the foot of every part near it is drawn towards it, and the
   sides curve on their way there. Big panels stay as they are, and the face stays where it is here as well.
-* **Shadow.** Each part throws a shadow away from the light, in a darker shade of what it stands on.
+* **Shadow.** Each part throws a shadow with a soft rim away from the light, in darker shades of what it stands on.
 * **Arriving.** When an app opens, its parts grow out of points, the large ones first and then the small ones, a
   little too far, and close on their real size like a rubber band. Then the whole page is there.
 
@@ -32,10 +32,12 @@ from .reveal import SETTING_KEY, SETTING_SPACE, parse_setting, shade
 
 MAX_PARTS = 48                  # the biggest are lifted, the rest stay flat
 MAX_UNDER = 300                 # how many rectangles are looked at to find what a part stands on
+ICON = 52                       # what is drawn on a part no bigger than this is its picture and stays on it
 SMALL_W, SMALL_H = 16, 9        # anything smaller is a detail of the page, not a part of the window
-MAX_ADDED = 4000                # drawing commands for sides and shadows in one frame
+MAX_ADDED = 6000                # drawing commands for sides and shadows in one frame
 STEPS = (1, 3, 5, 7, 9, 8)      # sizes on arrival, in eighths: a little too far, then back
 BEND_REACH = 3                  # the mouse bends space this far around it, in fifths of the screen's height
+SHADOW = ((1, 76), (0, 55))    # (pixels wider all round, how bright of what lies under it, in percent)
 MAX_KEPT = 20_000               # drawing commands kept to draw the page again when the mouse has moved
 DEFAULTS = {"on": True, "three_d": True, "light": (-1, -1), "ms": 16}
 
@@ -131,18 +133,26 @@ def parts(ops: list, width: int, height: int) -> list:
         if any(q.first < p.first and _shared(p, q) >= 3 and _within(p, q, 3) or
                q.first > p.first and _shared(p, q) >= 2 and p.area < 2 * q.area and _overlap(p, q) * 10 >= p.area * 7 for q in found):
             continue
+        if any(q.first < p.first and q.x1 - q.x0 <= ICON and q.y1 - q.y0 <= ICON and _within(p, q) for q in found):
+            continue
         found.append(p)
         if len(found) >= MAX_PARTS:
             break
     reach = lift_for(width, height)
+    # the biggest of all, thin stripes too: a background that fades is made of them
+    grounds = shapes if len(shapes) <= MAX_UNDER else sorted(shapes, key=lambda p: -p.area)[:MAX_UNDER]
     for p in found:
         p.under, p.ground = cleared, base
-        for q in shapes if len(shapes) <= MAX_UNDER else large[:MAX_UNDER]:
+        for q in grounds:
             if not p.under < q.last < p.first:
                 continue
             # it lies under the part: around it, or right across behind it, like the stripes of a background
             across = q.x0 <= p.x0 and q.x1 >= p.x1 and q.y0 < p.y1 + reach and q.y1 > p.y0 - reach
             down = q.y0 <= p.y0 and q.y1 >= p.y1 and q.x0 < p.x1 + reach and q.x1 > p.x0 - reach
+            # a part of the same size beside it, like the next icon in a row, is not under it
+            if not _overlap(p, q):
+                across = across and q.x1 - q.x0 >= 2 * (p.x1 - p.x0)
+                down = down and q.y1 - q.y0 >= 2 * (p.y1 - p.y0)
             if across or down:
                 p.under, p.ground = q.last, q.color
     return [p for p in found if p.color != p.ground]
@@ -180,12 +190,21 @@ def pull(p: Part, mouse: Optional[tuple], width: int, height: int) -> tuple:
     return tuple((v * far * far * 2 + size) // (2 * size) if v >= 0 else -((-v * far * far * 2 + size) // (2 * size)) for v in (dx, dy))
 
 
+def _shade_under(p: Part, dx: int, dy: int) -> list:
+    """The part's shadow with a soft rim: a wide pale one, then a smaller and darker one on it."""
+    out = []
+    for wider, percent in SHADOW:
+        tone = _tone(p.ground, percent)
+        out += [["rect", op[1] + dx - wider, op[2] + dy - wider, op[3] + 2 * wider, op[4] + 2 * wider, tone] for op in p.ops]
+    return out
+
+
 def solid(p: Part, eye: tuple, light: tuple, lift: int, width: int, height: int, mouse: Optional[tuple] = None) -> list:
     """The shadow and the sides of one part, to be drawn on what it stands on: the part's own shape once for every
     pixel between its foot and its face, the foot first. Near the ``mouse`` space is bent: the foot is drawn
     towards it and the sides curve."""
     away = lift * 2 // 3
-    out = _moved(p, away * ((light[0] < 0) - (light[0] > 0)), away * ((light[1] < 0) - (light[1] > 0)), _tone(p.ground, 55))
+    out = _shade_under(p, away * ((light[0] < 0) - (light[0] > 0)), away * ((light[1] < 0) - (light[1] > 0)))
     dx, dy = _toward(p.x0 + p.x1, eye[0], lift, width), _toward(p.y0 + p.y1, eye[1], lift, height)
     mx, my = pull(p, mouse, width, height)
     dx, dy, curved = dx + mx, dy + my, bool(mx or my)

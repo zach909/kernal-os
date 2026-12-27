@@ -163,7 +163,7 @@ def tui_lines(state):
 
 
 def draw_graphical(app, state):
-    c = Canvas().clear("#101820").rect(0, 0, app.width, 18, "#1f3a5f").text(6, 5, "HEALING", "#ffffff")
+    c = Canvas().clear("#1e1e20").window(app.width, "Healing")
     y = 28
     for n, r in enumerate(rows(state)):
         bad = "unwritten" in r or "lost" in r or "NOTHING" in r
@@ -173,7 +173,7 @@ def draw_graphical(app, state):
     for s in state["log"][-5:]:
         c.text(8, y, s.upper()[:60], "#a0a0ff")
         y += 12
-    c.text(6, app.height - 12, "UP/DOWN CHANGE  C CHECK  D DAMAGE  CTRL-Q BACK", "#6080a0")
+    c.text(6, app.height - 12, "Up/down change   C check   D damage   Ctrl-Q back", "#a8a8b0")
     app.present(c)
 
 

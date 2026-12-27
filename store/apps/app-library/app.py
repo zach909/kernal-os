@@ -20,7 +20,7 @@ HOME, LIBRARY = "taskbar", "app-library"
 ASSISTANT = "ai-assistant"      # the suite app that "Ask the assistant" opens
 TOP_LINES = 3
 ROW_H = 12
-ACCENT = "#5a2fa0"
+ACCENT = "#0a60d0"
 
 
 def shelf(items):
@@ -137,37 +137,36 @@ def tui_lines(state, height):
 def draw_graphical(app, state):
     w, h = app.width, app.height
     if state.get("query") is not None:
-        c = Canvas().clear("#181028").rect(0, 0, w, 18, accent(state["ext"])).text(6, 5, "SEARCH  " + state["query"].upper() + "_", "#ffffff")
+        c = Canvas().clear("#1e1e20").window(w, "Search", state["query"] + "_")
         for n, r in enumerate(hits(state)):
             y = 26 + n * ROW_H
             if y + ROW_H > h - 24:
                 break
             if n == state["sel"]:
-                c.rect(2, y - 2, w - 4, ROW_H, "#3a2a6a")
-            c.text(8, y, r.label.upper()[:60], "#ffffff")
-        c.text(6, h - 12, "ENTER OPEN  ESC BACK", "#8070b0")
+                c.rect(2, y - 2, w - 4, ROW_H, accent(state["ext"]))
+            c.text(8, y, r.label[:60], "#ffffff")
+        c.text(6, h - 12, "Enter opens   Esc back", "#a8a8b0")
         if state["note"]:
-            c.text(6, h - 24, state["note"].upper()[:60], "#ffcc00")
+            c.text(6, h - 24, state["note"][:60], "#ffcc00")
         app.present(c)
         return
     items = rows(state)
-    c = Canvas().clear("#181028")
-    c.rect(0, 0, w, 18, accent(state["ext"])).text(6, 5, "APP LIBRARY", "#ffffff")
+    c = Canvas().clear("#1e1e20").window(w, "App Library")
     y = 26
     for n, (kind, a) in enumerate(items):
         if y + ROW_H > h - 24:
             break
         if n == state["sel"]:
-            c.rect(2, y - 2, w - 4, ROW_H, "#3a2a6a")
+            c.rect(2, y - 2, w - 4, ROW_H, accent(state["ext"]))
         if kind == "shelf":
             c.text(8, y, f"{a['label']}  SHELF  {a['address']}", "#a0e0ff")
         else:
             mode = chosen_mode(a, state["graphical"])
-            c.text(8, y, f"{a['name']}  {a['version']}  {mode}", "#ffffff" if a["permitted"] else "#a07070")
+            c.text(8, y, f"{a['name']}  {a['version']}  {mode}", "#ffffff" if a["permitted"] else "#d09090")
         y += ROW_H
     if not items:
-        c.text(8, y, "NO APPS INSTALLED", "#a0a0a0")
-    c.text(6, h - 12, "ENTER OPEN  A AS ADMINISTRATOR  G GRAPHICAL  Q BACK", "#8070b0")
+        c.text(8, y, "No apps installed", "#a8a8b0")
+    c.text(6, h - 12, "Enter opens   A as administrator   G graphical   Q back", "#a8a8b0")
     if state["note"]:
         c.text(6, h - 24, state["note"][:60], "#ffcc00")
     app.present(c)

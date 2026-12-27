@@ -52,12 +52,12 @@ def tui_lines(st):
 
 
 def draw_graphical(app, st):
-    c = Canvas().clear("#101820").rect(0, 0, app.width, 18, "#1f3a5f").text(6, 5, "LOAD EFFECT", "#ffffff")
+    c = Canvas().clear("#1e1e20").window(app.width, "Load Effect")
     y = 28
     for key, name, value, _ in rows(st):
-        c.text(8, y, f"{key}  {name}  {value}".upper()[:60], "#a0ffa0")
+        c.text(8, y, f"{key}  {name}  {value}"[:60], "#f2f2f4")
         y += 14
-    c.text(6, app.height - 12, ("E D S + -   " + st["note"]).upper()[:70], "#6080a0")
+    c.text(6, app.height - 12, ("E D S + -   " + st["note"])[:70], "#a8a8b0")
     app.present(c)
 
 

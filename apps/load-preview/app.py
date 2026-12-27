@@ -6,7 +6,7 @@ from kos.sdk import App, Canvas
 
 BG, PANEL, WIN, RED, GREEN, WHITE, GOLD = "#2a3a52", "#6a7fa0", "#46587a", "#d05050", "#50c070", "#f0f0f0", "#e8d040"
 W, H = 60, 40
-UI = "#101820"
+UI = "#1e1e20"
 
 
 def picture():
@@ -29,7 +29,7 @@ def picture():
 
 
 def base(app):
-    return Canvas().clear(UI).rect(0, 0, app.width, 18, "#1f3a5f").text(6, 5, "LOAD PREVIEW", "#ffffff")
+    return Canvas().clear(UI).window(app.width, "Load Preview")
 
 
 def main():
