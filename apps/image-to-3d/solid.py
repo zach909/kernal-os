@@ -25,6 +25,7 @@ import math
 
 import light as lighting
 import outline
+import parts
 import perspective
 import turned
 from outline import around
@@ -40,6 +41,7 @@ class Solid:
     """The finished thing and every step on the way. ``front`` and ``back``: heights per cell (back below front);
     ``color`` and ``back_color``: (r, g, b) per cell."""
     cylinder = side = None
+    parts = ()                                      # a Solid for each part it is made of; none when it is one piece
 
 
 def _neighbours(mask, w, h):
@@ -239,6 +241,36 @@ def _across(mask, w, h, cells, s):
     return min(1.0, len(cells) / room), ends
 
 
+def _which_axis(s, mask, w, h, light, shadow):
+    """A bar and a coin seen from the side have one outline, but not one light: along the axis of a round thing the
+    light stays the same, across it it changes. When the outline fits both ways, turn it round the way the light says;
+    when the light does not say, the long way."""
+    cells = [p for p in range(w * h) if mask[p]]
+    other = Symmetry(MIRROR, (sum(p % w for p in cells) / len(cells), sum(p // w for p in cells) / len(cells)),
+                     (-s.axis[1], s.axis[0]), s.scores)
+    filled, widths = _across(mask, w, h, cells, other)
+    if filled < 0.95 or _overlap(mask, w, h, cells, other.twin) < 0.88:
+        return
+
+    def change(axis):
+        """How much the light changes from place to place along ``axis``."""
+        lines = {}
+        for p in cells:
+            if not shadow[p] and all(mask[q] for q in around(p, w, h)):
+                lines.setdefault(round(p % w * axis[0] + p // w * axis[1]), []).append(light[p])
+        means = [(sum(v) / len(v), len(v)) for v in lines.values()]
+        n = sum(k for _, k in means) or 1
+        mean = sum(m * k for m, k in means) / n
+        return sum((m - mean) ** 2 * k for m, k in means) / n
+    here, there = change(s.axis), change(other.axis)
+    if max(here, there) > 1.6 * min(here, there) and max(here, there) > 0.0004:
+        turn = there < here
+    else:
+        turn = len(widths) > 1.1 * len(s.widths)
+    if turn:
+        s.middle, s.axis, s.widths = other.middle, other.axis, widths
+
+
 def revolved(mask, w, h, s):
     """The shape turned all the way round its axis: at each place along it a circle as wide as the thing is there."""
     keys = sorted(s.widths)
@@ -342,6 +374,36 @@ def build(picture, seed=None, kind=None):
             o.holes = bytearray(w * h)
         s.cylinder = turned.cylinder(rgb, o.mask, w, h) if kind != SIDE else None
         s.side = turned.Side(o.mask, w, h) if kind == SIDE else None
+    sun = lighting.by_shadow(o.mask, o.shadow, w, h)
+    _work_out(s, rgb, kind, sun)
+    # a cylinder, a box, or a shape the user chose is one piece already
+    if kind is None and not s.cylinder and not s.corner:
+        s.parts = _parts(s, rgb, sun)
+    return s
+
+
+def _parts(s, rgb, sun):
+    """The thing taken apart: each part goes the whole way again, by itself."""
+    w, h, out = s.w, s.h, []
+    # what is the same when it is turned is only parted where it has a sharp waist: a vase's neck is still the vase
+    for mask, own in parts.find(s.mask, w, h, s.symmetry.kind not in (ROUND, TWIST)):
+        one = Solid()
+        one.picture, one.w, one.h, one.label = s.picture, w, h, None
+        one.outline = o = outline.Outline()
+        o.mask, o.shadow, o.holes = mask, s.outline.shadow, bytearray(w * h)
+        o.away = outline.distance(mask, w, h)
+        colors = parts.behind(rgb, mask, own, w, h)
+        c = one.cylinder = turned.cylinder(colors, mask, w, h)
+        if c and c.reach < 0.8 * c.radius:          # a coin turned to you looks like any ball: take it as a ball
+            one.cylinder = None
+        _work_out(one, colors, None, sun, s)
+        out.append(one)
+    return out
+
+
+def _work_out(s, rgb, kind, sun, whole=None):
+    """Everything after the outline: lines, light, symmetry, heights and colours. ``whole``: what ``s`` is a part of."""
+    w, h, o = s.w, s.h, s.outline
     s.seen = rgb                                    # the picture's colours, without the label
     s.mask = mask = o.mask
     s.lines = perspective.lines(rgb, w, h)
@@ -351,7 +413,7 @@ def build(picture, seed=None, kind=None):
     clean = lighting.calm(rgb, w, h, mask)
     which, groups = lighting.patches(clean, w, h, mask)
     s.patches = len([g for g in groups if len(g) >= 24])
-    s.sun = lighting.by_shadow(mask, o.shadow, w, h)
+    s.sun = sun
     s.light = lamp = lighting.find(clean, w, h, mask, which, groups, normals(slopes(z, mask, w, h)), s.sun)
 
     # once more without the shadows: the thing's own lines
@@ -360,14 +422,16 @@ def build(picture, seed=None, kind=None):
     s.own_lines = perspective.lines(rgb, w, h, own)
     s.own_directions = perspective.directions(s.own_lines, w, h, 2) if len(s.own_lines) >= 3 else []
     s.corner = None
-    if _angular(mask, w, h) and not s.cylinder:
+    if _angular(mask, w, h) and not s.cylinder and not whole:
         s.corner = perspective.corner(s.own_lines, s.own_directions, o.away, w, h)
         s.corner = _sides(s, clean, groups)
     if not s.corner:                                # two lines are enough at a corner; anywhere else it takes three
         s.own_directions = [d for d in s.own_directions if len(d.lines) >= 3]
-    s.camera = perspective.camera(s.own_directions, w, h)
+    s.camera = None if whole else perspective.camera(s.own_directions, w, h)       # a camera is for the whole picture
 
     s.symmetry = sym = symmetry(mask, w, h, lamp.paint)
+    if sym.kind == ROUND:
+        _which_axis(sym, mask, w, h, [lighting.brightness(clean[p]) / (lamp.paint[p] or 1.0) for p in range(w * h)], lamp.shadow)
     if kind:
         sym.kind = kind
         if kind == TWIST:
@@ -405,7 +469,6 @@ def build(picture, seed=None, kind=None):
             even = [max(a, b) for a, b in zip(even, room)]
         s.back = [-v for v in even]
     _colors(s, clean, which)
-    return s
 
 
 def grown(mask, w, h, away):
