@@ -4,10 +4,10 @@
 #   request:   u32 length, u32 mode, the bytes            (mode: 0 none, 1 tui, 2 text, 3 graphical,
 #                                                          4 chars, 5 cmd)
 #   answer:    u32 status, u32 length, that many bytes
-#       0      checked in full: a drawing, log or exit message, rebuilt from the values it was allowed
-#       1      valid JSON, rebuilt, but what it means is still to be checked (request, vault, service,
-#              or mode 0)
-#       2..11  refused, no bytes; kos/corewire.py WHY has the words
+#       0      checked in full, and rebuilt from the values it was allowed (asks.s: request, vault, service)
+#       1      valid JSON, rebuilt, but what it means is not checked (only for mode 0)
+#       2..39  refused, no bytes; kos/corewire.py WHY has the words. Above the low byte: which argument
+#              of which service
 #
 # The answer is never the app's bytes. The message is parsed into memory, checked, and written out new:
 # plain ASCII, no spaces, whole numbers, no control characters in anything that is drawn. Stricter than
@@ -102,6 +102,7 @@ TEXT o_null     "null"
 msg_head:       .skip 8
 msg_status:     .skip 4
 msg_mode:       .skip 4
+msg_keep:       .skip 4
 msg_in:         .skip MSG_MAX
 .balign 16
 nodes:          .skip (MSG_MAX + 2) * 16            # every node uses up at least one byte of the message
@@ -187,9 +188,9 @@ cmd_messages:
     WHEN    v_screen, .Lscreen
     WHEN    v_log, .Llog
     WHEN    v_exit, .Lexit
-    WHEN    v_request, .Lrebuild
-    WHEN    v_vault, .Lrebuild
-    WHEN    v_service, .Lrebuild
+    WHEN    v_request, ask_request
+    WHEN    v_vault, ask_vault
+    WHEN    v_service, ask_service
 not_allowed:
     mov     eax, S_NOT_ALLOWED
     jmp     refused_msg
@@ -770,8 +771,10 @@ is_word:
 
 # rax = the value of key (rsi, ecx) in the message, or 0
 find_key:
-    mov     r9, qword ptr [r14 + 8]
-    lea     r10, [r14 + 16]
+    mov     r10, r14
+find_in:                                            # in the object r10
+    mov     r9, qword ptr [r10 + 8]
+    add     r10, 16
     mov     r11d, ecx
 1:  test    r9, r9
     jz      3f
@@ -840,6 +843,12 @@ put_u:
 
 # String node rax (0: an empty one), without what must never be drawn, at most edx characters.
 put_clean:
+    mov     r9d, 0x20
+    jmp     put_cleaned
+put_clean_lines:                                    # and this one keeps the ends of lines
+    mov     r9d, '\n'
+put_cleaned:
+    mov     dword ptr [rip + msg_keep], r9d         # the one character below 0x20 to keep, or none
     mov     byte ptr [r12], '"'
     inc     r12
     test    rax, rax
@@ -858,6 +867,8 @@ put_clean:
     mov     eax, dword ptr [r10]
     add     r10, 4
     dec     r11d
+    cmp     eax, dword ptr [rip + msg_keep]
+    je      5f
     cmp     eax, 0x20                               # control characters
     jb      1b
     lea     ecx, [rax - 0x7F]
@@ -872,7 +883,7 @@ put_clean:
     lea     ecx, [rax - 0xD800]                     # half of a pair: not a character
     cmp     ecx, 0xDFFF - 0xD800
     jbe     1b
-    call    put_char
+5:  call    put_char
     dec     edi
     jmp     1b
 4:  mov     byte ptr [r12], '"'

@@ -60,7 +60,7 @@ class Arg:
                 raise SpecError(f"{key}: expected a path (1-{MAX_PATH} characters, no control characters)")
             return v
         if k == "name":
-            if not isinstance(v, str) or not _NAME_RE.match(v):
+            if not isinstance(v, str) or not _NAME_RE.fullmatch(v):
                 raise SpecError(f"{key}: expected a plain lowercase name")
             return v
         if k == "int":

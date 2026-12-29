@@ -204,6 +204,7 @@ parse_fd:
 .include "check.s"
 .include "keys.s"
 .include "messages.s"
+.include "asks.s"
 .include "draw.s"
 .include "pointer.s"
 .include "input.s"
