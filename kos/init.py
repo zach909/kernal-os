@@ -39,7 +39,6 @@ from .auth import AuditLog, AuthError, Authority, AuthorizationDenied, PasswordS
 from .paths import Paths
 from .prompt import TTYPrompter
 from .requires import Ledger, Unsatisfied
-from .secret import SecretBytes
 
 _libc = ctypes.CDLL(None, use_errno=True)
 MS_NOSUID, MS_NODEV, MS_NOEXEC = 2, 4, 8
@@ -249,7 +248,7 @@ def _admin_session(paths: Paths, prompter, key):
     def started(sid: int) -> None:
         with key:
             try:
-                elevate.start(paths, bytes(key.raw), sid, elevate.MAX_MINUTES, via_admin=True)
+                elevate.start(paths, key, sid, elevate.MAX_MINUTES, via_admin=True)
             except (AuthError, OSError) as e:       # the shell still works, it only asks every time
                 prompter.info(f"admin session not started: {e}")
     return {"started": started}
@@ -276,7 +275,7 @@ def login_loop(paths: Paths, console: str) -> None:
             # this same password - no second prompt - or the computer stays locked.
             with authority.authorize("session.login") as grant:
                 as_root = grant.via_admin
-                admin_key = SecretBytes(grant.raw_master()) if as_root else None
+                admin_key = grant.share_master() if as_root else None
                 brought_up = requirements(
                     keyboard, grant, firmware=lambda: firmware.probe().reason()).ensure("session.unlock")
             if "admin.keyboard" in brought_up:

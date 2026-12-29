@@ -13,7 +13,8 @@ e.g. the key that seals installed apps is HMAC(master, "kapp-seal"). That means:
   who copied the disk) can produce a valid app seal, so they cannot slip a
   modified app in.
 * There is no key sitting in a file or a daemon waiting to be used. Each action
-  asks for the password, derives the master key into locked memory, uses it and
+  asks for the password, derives the master key inside ``kos-core keys``
+  (kos/corekeys.py; it never comes back to Python), uses keys derived from it and
   wipes it. Nothing can act autonomously because there is nothing to act *with*.
 
 Grants
@@ -39,9 +40,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import corecheck
+from . import corekeys
+from .corekeys import CheckError, Keys
 from .paths import Paths, atomic_write, hand_over
-from .secret import SecretBytes
 
 # Every action the system knows about. Anything not listed here is refused.
 ACTIONS: dict[str, str] = {
@@ -242,27 +243,65 @@ class KdfParams:
         return params
 
 
-def derive_master(password: bytes, params: KdfParams, chip_secret: Optional[bytes] = None) -> SecretBytes:
+@contextlib.contextmanager
+def core_errors():
+    """What the key program (kos/corekeys.py) could not do is an AuthError here, and never a yes."""
+    try:
+        yield
+    except CheckError as e:
+        raise AuthError(str(e)) from None
+
+
+def type_password(prompter, prompt: str, keys: Optional[Keys] = None, slot: int = 0) -> Optional[Keys]:
+    """Ask for one of KOS's own passwords. It goes into ``keys`` (new ones if there are none), and on a terminal
+    it is never in this process at all. None if the person cancelled."""
+    ours = keys is None
+    with core_errors():
+        keys = corekeys.hold() if ours else keys
+        try:
+            hidden = getattr(prompter, "hidden", None)
+            if hidden is not None:
+                typed = hidden(prompt, lambda: keys.read(prompter.fd, slot))
+            else:
+                password = prompter.password(prompt)
+                typed = None if password is None else keys.put(password, slot)
+        except BaseException:
+            if ours:
+                keys.wipe()
+            raise
+    if typed is None and ours:
+        keys.wipe()
+    return None if typed is None else keys
+
+
+def derive_master(password: bytes | Keys, params: KdfParams, chip_secret: Optional[bytes] = None) -> Keys:
     """scrypt(password); with a security chip enrolled, mixed with the chip's secret (kos/chip.py)."""
     return _check(password, params, chip_secret, None)
 
 
-def _check(password: bytes, params: KdfParams, chip_secret: Optional[bytes],
-           verifier: Optional[bytes]) -> Optional[SecretBytes]:
-    """Ask the compiled core (kos/corecheck.py): the master key, or None if ``verifier`` says no."""
-    try:
-        key = corecheck.master_key(password, params.salt, params.n, params.r, params.p, chip_secret, verifier)
-    except corecheck.CheckError as e:
-        raise AuthError(str(e)) from None
-    if key is None:
-        return None
-    master = SecretBytes(key)
-    key[:] = bytes(len(key))
-    return master
+def _check(password: bytes | Keys, params: KdfParams, chip_secret: Optional[bytes],
+           verifier: Optional[bytes]) -> Optional[Keys]:
+    """The master key, or None if ``verifier`` says no. A password that is already in ``Keys`` stays there, and
+    the same ``Keys`` come back holding the master key."""
+    with core_errors():
+        keys = password if isinstance(password, Keys) else corekeys.hold()
+        try:
+            if keys is not password:
+                keys.put(password)
+            if keys.derive(params.salt, params.n, params.r, params.p, chip_secret, verifier):
+                return keys
+        except BaseException:
+            keys.wipe()
+            raise
+    if keys is not password:
+        keys.wipe()
+    return None
 
 
-def subkey(master: SecretBytes, label: str) -> bytes:
-    return hmac.new(master.raw, b"kos:v1:" + label.encode(), hashlib.sha256).digest()
+def subkey(master: Keys, label: str) -> bytes:
+    """HMAC(master, "kos:v1:" + label), made where the master key is."""
+    with core_errors():
+        return master.subkey(label)
 
 
 _KEEP = object()
@@ -283,11 +322,11 @@ class PasswordStore:
         except FileNotFoundError:
             raise AuthError("no password has been set up (run: kos setup)") from None
 
-    def create(self, password: bytes, params: Optional[KdfParams] = None,
-               throttle_base: float = 1.0, overwrite: bool = False) -> SecretBytes:
+    def create(self, password: bytes | Keys, params: Optional[KdfParams] = None,
+               throttle_base: float = 1.0, overwrite: bool = False) -> Keys:
         if self.exists() and not overwrite:
             raise AuthError("a password already exists (use: kos passwd)")
-        if len(password) < 8:
+        if (password.typed if isinstance(password, Keys) else len(password)) < 8:
             raise AuthError("password must be at least 8 characters")
         params = params or KdfParams.fresh()
         master = derive_master(password, params)
@@ -297,7 +336,7 @@ class PasswordStore:
     def params(self) -> KdfParams:
         return KdfParams.from_json(self._load()["kdf"])
 
-    def matches(self, master: SecretBytes) -> bool:
+    def matches(self, master: Keys) -> bool:
         """Does this master key match the stored verifier?"""
         expected = base64.b64decode(self._load()["verifier"])
         return hmac.compare_digest(subkey(master, "verifier"), expected)
@@ -324,7 +363,7 @@ class PasswordStore:
         doc["chip"] = block
         atomic_write(self.paths.auth_file, json.dumps(doc, indent=2).encode())
 
-    def write(self, params: KdfParams, master: SecretBytes, throttle_base: float = 1.0,
+    def write(self, params: KdfParams, master: Keys, throttle_base: float = 1.0,
               chip: object = _KEEP) -> None:
         """Save the verifier. ``chip`` is the chip block to store; left out, the existing one is kept
         (so ``kos passwd`` cannot drop the chip); ``None`` removes it."""
@@ -344,7 +383,8 @@ class PasswordStore:
         self.paths.ensure()
         atomic_write(self.paths.auth_file, json.dumps(doc, indent=2).encode())
 
-    def verify(self, password: bytes) -> Optional[SecretBytes]:
+    def verify(self, password: bytes | Keys) -> Optional[Keys]:
+        """The master key if this is the password, else None (and typed ``Keys`` still hold the password)."""
         doc = self._load()
         params = KdfParams.from_json(doc["kdf"])
         expected = base64.b64decode(doc["verifier"])
@@ -637,7 +677,7 @@ class Grant:
     """Proof that a valid password (the owner's, or an admin's - see
     ``via_admin``) was typed for one specific action."""
 
-    def __init__(self, action: str, target: str, master: SecretBytes, via_admin: bool = False):
+    def __init__(self, action: str, target: str, master: Keys, via_admin: bool = False):
         self.action = action
         self.target = target
         self._master = master
@@ -655,22 +695,22 @@ class Grant:
             raise AuthorizationDenied("grant already closed")
         return subkey(self._master, label)
 
-    def raw_master(self) -> bytes:
-        """A copy of the actual master key, not a derived subkey. Narrowly
-        needed for admin-slot wrapping (the new slot has to unlock to the
-        exact same master everything else already derives from) - not
-        meaningfully more powerful than ``key()`` already is, since that
-        can derive an HMAC of the master under any label you choose."""
+    def share_master(self) -> Keys:
+        """A second hold on the master key, which outlives this grant: for an admin session (kos/elevate.py) and
+        for wrapping the key under an administrator's password (kos/adminslot.py). The key itself stays in the
+        key program (kos/corekeys.py). Whoever takes it wipes it."""
         if not self._master:
             raise AuthorizationDenied("grant already closed")
-        return bytes(self._master.raw)
-    def chip_master(self, chip_secret: bytes) -> SecretBytes:
+        with core_errors():
+            return self._master.share()
+
+    def chip_master(self, chip_secret: bytes) -> Keys:
         """The master key this grant's password gives once a chip secret is mixed in (kos/chip.py).
         Only meaningful while no chip is enrolled: the master is then the plain scrypt key."""
-        from .chip import mix
         if not self._master:
             raise AuthorizationDenied("grant already used")
-        return SecretBytes(mix(chip_secret, bytes(self._master.raw)))
+        with core_errors():
+            return self._master.share(chip_secret)
 
     def close(self) -> None:
         self._master.wipe()
@@ -699,8 +739,8 @@ class Authority:
         self.audit = AuditLog(paths)
         self._throttle = throttle
         # One password per command (``once``): the master key the first prompt of the command
-        # unlocked, kept in locked memory until the command ends. None outside a ``once`` block.
-        self._once: Optional[SecretBytes] = None
+        # unlocked, kept until the command ends. None outside a ``once`` block.
+        self._once: Optional[Keys] = None
         self._once_admin = False
         self._once_depth = 0
 
@@ -734,7 +774,8 @@ class Authority:
             return None
         if self._once_admin and action in self.OWNER_ONLY:
             return None
-        master = SecretBytes(bytes(self._once.raw))
+        with core_errors():
+            master = self._once.share()
         self.audit.record(action, target, "granted-once-admin" if self._once_admin else "granted-once",
                           key=subkey(master, AUDIT_KEY_LABEL))
         return Grant(action, target, master, via_admin=self._once_admin)
@@ -800,24 +841,28 @@ class Authority:
             return elevated
         for _ in range(self.MAX_ATTEMPTS):
             self.throttle.wait(self.prompter.info)
-            password = self.prompter.password(f"Password to {asked}: ")
-            if password is None:
+            typed = type_password(self.prompter, f"Password to {asked}: ")
+            if typed is None:
                 self.audit.record(action, target, "cancelled")
                 raise AuthorizationDenied("cancelled")
-            master = self.store.verify(password)
-            via_admin = False
-            if master is None and action not in self.OWNER_ONLY:
-                from .adminslot import AdminStore
-                admin_master = AdminStore(self.paths).unlock(password)
-                if admin_master is not None:
-                    master, via_admin = admin_master, True
+            try:
+                master, via_admin = self.store.verify(typed), False
+                if master is None and action not in self.OWNER_ONLY:
+                    from .adminslot import AdminStore
+                    master = AdminStore(self.paths).unlock(typed)
+                    via_admin = master is not None
+            except BaseException:
+                typed.wipe()
+                raise
             if master is not None:
                 self.throttle.success()
                 self.audit.record(action, target, "granted-admin" if via_admin else "granted",
                                   key=subkey(master, AUDIT_KEY_LABEL))
                 if self._once_depth and self._once is None:
-                    self._once, self._once_admin = SecretBytes(bytes(master.raw)), via_admin
+                    with core_errors():
+                        self._once, self._once_admin = master.share(), via_admin
                 return Grant(action, target, master, via_admin=via_admin)
+            typed.wipe()
             self.throttle.fail()
             self.audit.record(action, target, "bad-password")
             self.prompter.info("Wrong password.")

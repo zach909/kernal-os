@@ -2,9 +2,9 @@
 
 ``mlock`` keeps the pages out of swap; ``wipe`` overwrites them. Python cannot
 guarantee that no copy of a secret ever exists (the interpreter may copy
-immutable ``bytes``), which is one of the reasons the long-term plan is to port
-this layer to Rust. Within that limit we keep the master key in exactly one
-mutable, locked buffer.
+immutable ``bytes``), which is why the typed password and the master key are not
+here but in ``kos-core keys`` (kos/corekeys.py). This is for derived keys, and for
+the master key where ``kos-core`` is not built.
 """
 
 from __future__ import annotations

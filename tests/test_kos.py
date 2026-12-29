@@ -1612,7 +1612,7 @@ class TestAdmin(Env):
         store = AdminStore(self.paths)
         with self.assertRaises(AuthorizationDenied):
             with self.authority("wrong", "wrong", "wrong").authorize("admin.create") as g:
-                store.create(b"admin-secret1", g.raw_master())
+                store.create(b"admin-secret1", g.share_master())
         self.assertFalse(store.exists())
 
     def test_admin_lives_on_tmpfs_and_does_not_survive_a_reboot(self):
@@ -1621,7 +1621,7 @@ class TestAdmin(Env):
         because kos-init mounts a fresh, empty /run on every single boot."""
         store = AdminStore(self.paths)
         with self.authority(PW).authorize("admin.create") as g:
-            store.create(b"admin-secret1", g.raw_master())
+            store.create(b"admin-secret1", g.share_master())
         self.assertTrue(str(store.file).startswith(str(self.paths.runtime)))
         self.assertFalse(str(store.file).startswith(str(self.paths.etc)))
         self.assertTrue(store.exists())
@@ -1639,7 +1639,7 @@ class TestAdmin(Env):
     def test_owner_and_admin_unlock_to_the_same_master(self):
         store = AdminStore(self.paths)
         with self.authority(PW).authorize("admin.create") as g:
-            store.create(b"admin-secret1", g.raw_master())
+            store.create(b"admin-secret1", g.share_master())
 
         with self.authority(PW).authorize("app.close", "x") as owner_grant:
             owner_seal = owner_grant.key("kapp-seal")
@@ -1653,14 +1653,14 @@ class TestAdmin(Env):
     def test_wrong_password_is_neither_owner_nor_admin(self):
         store = AdminStore(self.paths)
         with self.authority(PW).authorize("admin.create") as g:
-            store.create(b"admin-secret1", g.raw_master())
+            store.create(b"admin-secret1", g.share_master())
         with self.assertRaises(AuthorizationDenied):
             self.authority("nope", "nope", "nope").authorize("app.close", "x")
 
     def test_admin_cannot_remove_itself_owner_can(self):
         store = AdminStore(self.paths)
         with self.authority(PW).authorize("admin.create") as g:
-            store.create(b"admin-secret1", g.raw_master())
+            store.create(b"admin-secret1", g.share_master())
         with self.assertRaises(AuthorizationDenied):
             store.remove(self.authority("admin-secret1", "admin-secret1", "admin-secret1"))
         self.assertTrue(store.exists())
@@ -1671,7 +1671,7 @@ class TestAdmin(Env):
         """This is what kos-init uses to decide owner shell vs root shell."""
         store = AdminStore(self.paths)
         with self.authority(PW).authorize("admin.create") as g:
-            store.create(b"admin-secret1", g.raw_master())
+            store.create(b"admin-secret1", g.share_master())
         owner_login = self.authority(PW).authorize("session.login")
         self.assertFalse(owner_login.via_admin)
         owner_login.close()
@@ -1683,7 +1683,7 @@ class TestAdmin(Env):
 class TestPrivilegedAutonomy(Env):
     def _make_admin(self, password=b"admin-secret1"):
         with self.authority(PW).authorize("admin.create") as g:
-            AdminStore(self.paths).create(password, g.raw_master())
+            AdminStore(self.paths).create(password, g.share_master())
 
     def test_issue_privileged_needs_admin_not_owner(self):
         self._make_admin()
@@ -1729,7 +1729,7 @@ class TestPrivilegedAutonomy(Env):
         with self.assertRaises(AutonomyError):
             redeemed.key("some-other-label")
         with self.assertRaises(AutonomyError):
-            redeemed.raw_master()
+            redeemed.share_master()
 
     def test_tampered_privileged_grant_is_rejected(self):
         self._make_admin()

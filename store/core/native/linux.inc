@@ -6,11 +6,16 @@
 .equ SYS_open, 2
 .equ SYS_close, 3
 .equ SYS_fstat, 5
+.equ SYS_poll, 7
 .equ SYS_mmap, 9
 .equ SYS_munmap, 11
+.equ SYS_rt_sigaction, 13
 .equ SYS_pread64, 17
+.equ SYS_sendto, 44
+.equ SYS_recvmsg, 47
 .equ SYS_execve, 59
 .equ SYS_exit, 60
+.equ SYS_restart_syscall, 219
 .equ SYS_exit_group, 231
 .equ SYS_fcntl, 72
 .equ SYS_umask, 95
@@ -29,6 +34,16 @@
 .equ EINTR, 4
 .equ EINVAL, 22
 .equ E2BIG, 7
+
+.equ POLLIN, 1
+.equ SIGINT, 2
+.equ SIGQUIT, 3
+.equ SOL_SOCKET, 1
+.equ SCM_RIGHTS, 1
+.equ MSG_CTRUNC, 8
+.equ MSG_TRUNC, 0x20
+.equ MSG_DONTWAIT, 0x40
+.equ MSG_NOSIGNAL, 0x4000
 
 .equ O_PATH_CLOEXEC, 0x200000 | 0x80000
 .equ F_SETFD, 2

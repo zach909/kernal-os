@@ -17,6 +17,8 @@ attached, and anything about memory beyond the buffers the lease owns (Python ca
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import importlib.util
 import json
 import os
@@ -213,11 +215,14 @@ class TestLease(Env):
 
     def test_it_holds_keys_derived_from_the_password_and_never_the_password_or_the_master(self):
         lease = self.lease()
-        master = derive_master(PW.encode(), PasswordStore(self.paths).params())
+        kdf = PasswordStore(self.paths).params()
+        master = derive_master(PW.encode(), kdf)
+        raw = hashlib.scrypt(PW.encode(), salt=kdf.salt, n=kdf.n, r=kdf.r, p=kdf.p, maxmem=1 << 28, dklen=32)
+        self.assertEqual(subkey(master, "x"), hmac.new(raw, b"kos:v1:x", hashlib.sha256).digest())
         for label in norestart.LEASE_LABELS:
             self.assertEqual(lease.key(label), subkey(master, label))
             self.assertNotIn(PW.encode(), lease.key(label))
-            self.assertNotEqual(lease.key(label), bytes(master.raw))
+            self.assertNotEqual(lease.key(label), raw)
         self.assertEqual(set(norestart.LEASE_LABELS), {SEAL_KEY_LABEL, firewall.KEY_LABEL, AUDIT_KEY_LABEL})
 
     def test_it_serves_no_other_key_a_key_for_anything_else_is_refused(self):

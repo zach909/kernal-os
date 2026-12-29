@@ -195,8 +195,8 @@ class RedeemedPrivilegedGrant:
                                f"key, not {label!r}")
         return self._sealed_key
 
-    def raw_master(self) -> bytes:
-        raise AutonomyError("a privileged grant never carries the raw master key, "
+    def share_master(self):
+        raise AutonomyError("a privileged grant never carries the master key, "
                            "only the one derived seal key it was issued for")
 
     def close(self) -> None:

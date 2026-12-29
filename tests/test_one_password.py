@@ -61,7 +61,7 @@ class TestOnce(AdminEnv):
 
     def test_an_admin_slot_password_is_not_reused_for_an_owner_only_action(self):
         with self.authority(PW).authorize("admin.create") as g:
-            AdminSlot(self.paths).create(ADMIN_PW.encode(), g.raw_master(), params=KdfParams.fresh(n=2**10))
+            AdminSlot(self.paths).create(ADMIN_PW.encode(), g.share_master(), params=KdfParams.fresh(n=2**10))
         a = self.authority(ADMIN_PW, PW)
         with a.once():
             with a.authorize("app.install", "x") as g:

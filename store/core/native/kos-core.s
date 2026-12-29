@@ -1,7 +1,7 @@
 # kos-core: the part of the KOS trusted core that is compiled code, in x86-64 assembly.
 #
 #   kos-core launch SPECFD ARGV0 [ARG...]    sandbox this process, then become the app (launch.s)
-#   kos-core password                        check a password, give back the master key (check.s, scrypt.s)
+#   kos-core keys                            hold a typed password and its master key, give out derived keys (keys.s, scrypt.s)
 #   kos-core seal FD                         check an app against its seal (check.s)
 #   kos-core messages                        check and rebuild what apps send (messages.s)
 #   kos-core draw OUTFD WIDTH HEIGHT [SCREENFD STRIDE]   draw the screen, pointer and password box (draw.s, pointer.s, font.s)
@@ -57,11 +57,11 @@ _start:
     mov     rdx, r14
     jmp     cmd_launch
 1:  mov     rdi, qword ptr [r13 + 8]
-    lea     rsi, [rip + word_password]
+    lea     rsi, [rip + word_keys]
     call    same
     jne     1f
     cmp     r12, 2
-    je      cmd_password
+    je      cmd_keys
     jmp     usage
 1:  mov     rdi, qword ptr [r13 + 8]
     lea     rsi, [rip + word_messages]
@@ -202,6 +202,7 @@ parse_fd:
 .include "hmac.s"
 .include "scrypt.s"
 .include "check.s"
+.include "keys.s"
 .include "messages.s"
 .include "draw.s"
 .include "pointer.s"
