@@ -11,8 +11,8 @@ of control characters so an app cannot inject terminal escape sequences.
 
 Where ``kos-core`` is built, that is done by a compiled helper in strict seccomp
 (corewire.py, store/core/native/messages.s): this file then never parses an app's
-bytes, and checks only what ``request``, ``vault`` and ``service`` ask for. The two
-versions must agree; tests/test_corewire.py compares them.
+bytes, and its checks are only the fallback. The two versions must agree;
+tests/test_corewire.py compares them.
 
 OS -> app
     {"cmd": "hello", "mode": "tui"|"graphical"|"cmd", "width": W, "height": H}

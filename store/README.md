@@ -66,7 +66,9 @@ And it reads what apps send. `kos-core messages` runs as one helper per app conn
 first byte it enters strict seccomp, so whatever a hostile message did to it, it could only read, write and exit. It
 parses the JSON, checks it, and writes a new message; Python never parses the app's bytes. It is stricter than
 Python's json on purpose: UTF-8 only, no key twice, at most 64 keys, 16 levels and 18 digits. `tests/test_corewire.py`
-compares it with the Python checker on 24,000 random and damaged messages.
+compares it with the Python checker on 24,000 random and damaged messages. What an app asks for (`request`, `vault`,
+`service`) is checked there too, field by field, in `asks.s`. The table of services, `services.s`, is written by
+`mkservices.py` from `kos/servicespec.py`; the same test fails when it is out of date.
 
 And it draws the screen in graphical mode. `kos-core draw` is one helper per session (`kos/coredraw.py`), also in strict
 seccomp. What an app draws lands in a picture only that process has. The picture for the screen is made new each time:
@@ -106,7 +108,7 @@ binaries, use the Python sandbox); it has not been run on the KOS kernel, only o
 ## What is not done (said plainly)
 
 - **Most of the core is still Python.** Only the sandbox launch, the typed password and the master key, the seal check, the reading of
-  app messages, everything an app's screen shows (up to the copy to `/dev/fb0`) and the meaning of keys and mouse are compiled (`store/core/native`, above). What `request`, `vault` and `service` messages mean, the
+  app messages, everything an app's screen shows (up to the copy to `/dev/fb0`) and the meaning of keys and mouse are compiled (`store/core/native`, above). Deciding whether an app may have what a `request`, `vault` or `service` message asks for, and doing it, the
   proof gate, opening the display and the input devices, and raw `cmd` lines are still Python run by the interpreter; `kos-boot` only checks them and starts them. A password typed inside an app's screen is still collected by Python, which draws that box and reads those keys, before it goes to `kos-core keys`; so are recovery keys, pairing codes and the passphrase of a move-out bundle. Python also still holds the derived keys it asks for while it uses them, and a Python that was taken over could ask for any of them. Python also still decides *which* paths, limits and image an app gets.
 - **Enforcement is not an app.** The password overlay, sandbox, device reading and command validation are
   still OS code. Making them apps is against README rules 2 and 6 (an app could cover or fake the overlay); it was

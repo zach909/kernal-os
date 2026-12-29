@@ -3,6 +3,7 @@
 The two readers must give the same message or both refuse, except where the compiled one is stricter
 on purpose (``stricter`` below lists every such case)."""
 
+import importlib.util
 import json
 import os
 import random
@@ -11,9 +12,10 @@ import socket
 import struct
 import subprocess
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from kos import corelaunch, corewire, protocol
+from kos import corelaunch, corewire, protocol, servicespec
 from kos.corewire import Checked, Reader, Refused, WireError
 from kos.protocol import Channel, ProtocolError, validate_app_message
 from tests.test_corelaunch import Native
@@ -220,6 +222,159 @@ class TestSameAsPython(Wire):
         self.assertEqual(len(self.reader.check(flat[:-3] + b"]")), (1 << 19) - 1)
         with self.assertRaises(WireError):
             self.reader.check(line + b" ")
+        self.alive()
+
+
+def ask(action, **kw):
+    return {"cmd": "request", "action": action, **kw}
+
+
+def service(name, args=None, id=1, **kw):
+    return {"cmd": "service", "id": id, "name": name, **({} if args is None else {"args": args}), **kw}
+
+
+def vault(op, id=1, **kw):
+    return {"cmd": "vault", "id": id, "op": op, **kw}
+
+
+def good(arg):
+    """Values of an argument at the edge of what it allows (kos-core reads at most 18 digits)."""
+    return {"path": ["/", "a b/\u00e9", "x" * 1024, "\ud800"], "name": ["a", "a-9", "a" * 32], "int": [arg.lo, min(arg.hi, 10 ** 18 - 1)], "bool": [True, False],
+            "text": ["", "a\nb\x1b\u202e\ud83d", "\u00e9" * (arg.maxlen or servicespec.MAX_TEXT)], "choice": list(arg.choices),
+            "words": [[], ["a"] * 16, ["x" * 256, "\U0001f600"]]}[arg.kind]
+
+
+def bad(arg):
+    """Values just past it, and of every other kind."""
+    return {"path": ["", "x" * 1025, "/a\n", "\u2028", "a\x00", "\x9f", "\u2069"], "name": ["", "A", "9a", "-a", "a_b", "a" * 33, "a\n", "\u00e9", "a."],
+            "int": [arg.lo - 1, *([arg.hi + 1] if arg.hi < 10 ** 17 else []), True, "1"], "bool": [0, 1, "true"], "text": ["\x00", "x" * ((arg.maxlen or servicespec.MAX_TEXT) + 1)],
+            "choice": ["", *(c + "x" for c in arg.choices), *(c[:-1] for c in arg.choices), *(c.upper() for c in arg.choices)],
+            "words": [["a"] * 17, [""], ["a", 1], ["a", ["b"]], ["a", None], ["x" * 257], ["a", "\x07"], "a", {"a": "b"}]}[arg.kind] + [[1], {}, -10 ** 17]
+
+
+class TestWhatAppsAskFor(Wire):
+    """asks.s: the same answer as kos/protocol.py, kos/address.py and kos/servicespec.py for every request."""
+
+    def all(self, messages, ok):
+        for m in messages:
+            line = json.dumps(m).encode()
+            self.assertEqual(self.same(line, "tui") is not None, ok, line[:200])
+            checked = self.reader.check(line, "tui")
+            self.assertIsInstance(checked, Checked if ok else Refused, line[:200])     # and Python had no part in it
+        self.alive()
+
+    def test_the_tables_are_up_to_date(self):
+        native = Path(__file__).resolve().parent.parent.joinpath("store", "core", "native")
+        spec = importlib.util.spec_from_file_location("mkservices", native.joinpath("mkservices.py"))
+        mk = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mk)
+        self.assertEqual(native.joinpath("services.s").read_text(), mk.text(), "run store/core/native/mkservices.py")
+
+    def test_requests(self):
+        long_id = ".".join(["a" * 32] * 6) + ".a"                      # 199 characters
+        self.all((ask("apps"), ask("apps", more=1), ask("backup", z=[]), ask("kernel"), ask("admin"),
+                  *(ask("open", app=a) for a in ("a", "backup.add", "a-9.b", "a" * 32, long_id, long_id + "b")),
+                  *(ask("open", app="a", mode=m) for m in protocol.REQUEST_MODES), ask("open", app="a", other=1),
+                  ask("open", app="a", command="b.c", admin=True), ask("open", app="a", admin=False, mode="cmd"),
+                  *(ask(a, id=i) for a in ("focus", "close") for i in ("a-0123af", "a-b-c-000000", "a.b-ffffff", long_id + "b-123456")),
+                  ask("ask", text=""), ask("ask", text="x" * 2000, context="\x1b" * 12000, source="\u202e" + "s" * 9999),
+                  ask("ask", text="a\nb\ud83d", source=""), *(ask("status", topic=t) for t in protocol.STATUS_TOPICS),
+                  ask("copy", text=""), ask("copy", text="\x01a\r\n\n\tb\u2028c\n"), ask("copy", text="\n" * 10000),
+                  ask("write", path="/", text=""), ask("write", path="/" + "a" * 1023, text="\x00\x1b\u202e\U0001f600" + "x" * 199996),
+                  ask("backup_add", path="a"), ask("backup_add", path="\n\x1b" * 512), ask("backup_remove", id="0123456789ab")), True)
+        self.all((ask(None), ask("app"), ask("appss"), ask(""), ask(["apps"]), {"cmd": "request"}, ask("kernel", x=1), ask("admin", path="/"),
+                  ask("open"), *(ask("open", app=a) for a in ("", "A", "a.", ".a", "a..b", "a.9", "a_b", "a" * 33, "a\n", "\u00e9", 1, None, ["a"], long_id + "bc")),
+                  *(ask("open", app="a", mode=m) for m in ("", "tu", "tuii", "TUI", None, 1, ["tui"])),
+                  *(ask("open", app="a", command=c) for c in ("", "A", None, 1, "a b")), *(ask("open", app="a", admin=v) for v in (0, 1, None, "true")),
+                  *(ask(a, id=i) for a in ("focus", "close") for i in (None, 1, "", "a", "-012345", "a-01234", "a-0123456", "a-01234g", "a-01234A",
+                                                                        "a_012345", "a.-012345", "012345", "a-012345\n", long_id + "bc-123456")),
+                  ask("ask"), ask("ask", text=None), ask("ask", text="x" * 2001), ask("ask", text="", context="x" * 12001), ask("ask", text="", context=None),
+                  ask("ask", text="", source=None), ask("ask", text="", source=1), ask("ask", text="", extra=1), ask("ask", text="", context="", z=""),
+                  ask("status"), ask("status", topic="mous"), ask("status", topic=1), ask("status", topic="mouse", x=1),
+                  ask("copy"), ask("copy", text="x" * 10001), ask("copy", text=[]), ask("copy", text="", x=1),
+                  ask("write", path="/a"), ask("write", text=""), ask("write", path="", text=""), ask("write", path="a", text=""), ask("write", path="/a", text="", x=1),
+                  ask("write", path="/" + "a" * 1024, text=""), *(ask("write", path="/a" + c, text="") for c in "\x00\n\x1f\x7f\x9f\u2028\u202e\u2066\u2069"),
+                  ask("write", path="/a", text="x" * 200001), ask("write", path="/a", text="\ud800"), ask("write", path="/a", text="a\udfffb"),
+                  ask("backup_add"), ask("backup_add", path=""), ask("backup_add", path="a\x00"), ask("backup_add", path="a" * 1025),
+                  *(ask("backup_remove", id=i) for i in (None, "", "0123456789a", "0123456789abc", "0123456789aB", "0123456789ag", 123456789012))), False)
+
+    def test_addresses(self):
+        def to(a, **kw):
+            return ask("open", address=a, **kw)
+        chars = [chr(c) for c in range(1, 128)] + ["\u00e9", "\u2028", "\ud800"]
+        self.all((to("a"), to("kos://a"), to("KoS://a"), to("kos://a/"), to("a//b"), to("a/.../b"), to("a/..b/.c/d."), to("a?"), to("a?&&"), to("a?x"),
+                  to("a?x&&y"), to("a?mode=text"), to("a/p?x=1&mode=chars&y=2", mode="cmd"), to("a?mode=cmd", mode=["bad"]), to("a?modes=1&mod=2&mode"),
+                  to("a", mode="cmd", admin=True, command="b"), to("a.b-c/x:y@z"), to("a/" + "x" * 255), to("a?" + "&" * 298), to("a?" + "&" * 100 + "x" * 100)), True)
+        self.all((to(""), to("kos://"), to("kos:/a"), to("kos:///a"), to("http://a"), to("a/kos://b"), to("a://"), to("A"), to("/a"), to("?a"), to("a/."), to("a/.."),
+                  to("a/./b"), to("a/../b"), to("a/b/..?x"), to("a?x?y"), to("a?mode="), to("a?mode=no"), to("a?mode=text&mode=text"), to("a#b"), to("a/%41"),
+                  to("a/" + "x" * 256), to("a?" + "&" * 299), to("a", app="a"), to("a", app=None), to(None), to(1), to(["a"]), to("a", mode="no"), to(" a"), to("a\n"),
+                  to("a" * 33)), False)
+        for c in chars:                                                 # every character, in every part of it
+            for a in (c, c + "a", "a" + c, "a" + c + "b", "a/" + c, "a/b" + c + "c", "a?" + c, "a?b" + c + "c", "kos:/" + c + "a", "kos" + c + "//a"):
+                self.same(json.dumps(to(a)).encode(), "tui")
+        rng = random.Random(7)
+        parts = ("a", "kos://", "KOS://", "/", "?", "&", "mode=", "text", "cmd", "mode=tui", ".", "..", ":", "b-1", "=", "x", "://")
+        taken = sum(self.same(json.dumps(to("".join(rng.choice(parts) for _ in range(rng.randrange(9))))).encode(), "tui") is not None for _ in range(20000))
+        self.assertGreater(taken, 500)
+        self.alive()
+
+    def test_vault(self):
+        self.all((*(vault(o, key="k") for o in protocol.VAULT_OPS if o != "put"), vault("put", key="0._-", value=""), vault("put", key="k" * 64, value="\x00\ud800\u202e"),
+                  vault("put", key="k", value="v" * 400000), vault("get", key="k", value=7, junk=[1]), vault("list", id=0), vault("list", id=2 ** 31), vault("list", key=1),
+                  vault("get", key="k", space="a-1", command="b"), vault("list", space=None, command=None, store=None), vault("spaces", command="c", space=None),
+                  *(vault("get", key="k", store=s, command="c") for s in protocol.VAULT_STORES)), True)
+        self.all((vault(None), vault("puts", key="k"), vault(["get"]), {"cmd": "vault", "op": "list"}, *(vault("list", id=i) for i in (-1, 2 ** 31 + 1, None, True, "1")),
+                  *(vault("get", key=k) for k in (None, "", "K", ".a", "-a", "_a", "k" * 65, "a b", "k\n", "\u00e9", 1)), vault("get"), vault("delete"), vault("put", key="k"),
+                  vault("put", key="k", value=None), vault("put", key="k", value="v" * 400001), vault("put", value="v"), vault("spaces", space="a"), vault("spaces", store="cookies"),
+                  *(vault("list", **{k: v}) for k in ("space", "command") for v in ("", "A", "a.b", "a" * 33, "a\n", 1, [], False)),
+                  *(vault("list", store=s) for s in ("", "cookie", "cookiess", 1, [], False)), vault("list", space="a", store="cookies")), False)
+
+    def test_every_argument_of_every_service(self):
+        for name, spec in servicespec.SPECS.items():
+            least = {k: good(a)[0] for k, a in spec.args.items() if a.required}
+            full = {k: good(a)[-1] for k, a in spec.args.items()}
+            self.all((service(name, least), service(name, full), service(name, dict(reversed(full.items())), id=0, junk=1),
+                      service(name, {**least, **{k: None for k, a in spec.args.items() if not a.required}}),
+                      *(service(name, {**least, k: v}, id=2 ** 31) for k, a in spec.args.items() for v in good(a))), True)
+            self.all((service(name, {**least, "nope": 1}), service(name, {**least, "": None}), service(name, []), service(name, "x"), service(name + "x", least),
+                      service(name[:-1], least), *(service(name, least, id=i) for i in (-1, 2 ** 31 + 1, True, None, "1")), {"cmd": "service", "id": 1, "name": name, "args": None},
+                      *(service(name, {**least, k: v}) for k, a in spec.args.items() for v in bad(a)),
+                      *(service(name, {j: v for j, v in least.items() if j != k}) for k in least), *(service(name, {**least, k: None}) for k in least)), False)
+            if not least:
+                self.all((service(name),), True)
+        self.all((service(""), service(None), service(["audit.tail"]), {"cmd": "service", "id": 1}), False)
+
+    def test_a_refusal_says_which_argument(self):
+        for m, want in ((service("files.read", {}), "files.read needs 'path'"), (service("files.read", {"path": 1}), "path: expected a path"),
+                        (service("files.read", {"path": "/", "x": 1}), "files.read has no such argument"), (service("audit.tail", {"n": 0}), "n: expected an integer from 1")):
+            got = self.reader.check(json.dumps(m).encode(), "tui")
+            self.assertIsInstance(got, Refused)
+            self.assertIn(want, got.why)
+        for status in (37 | 0xFFFF << 16, 38 | 200 << 8, 39 | 200 << 8, 40, 255, 12 | 1 << 8):          # a lying helper
+            self.assertIsNone(corewire._why(status))
+
+    def test_random_requests(self):
+        rng = random.Random(20261229)
+        names = list(servicespec.SPECS)
+        junk = (None, True, 0, -1, "", "a", "\x00", [], ["a"], {}, "a\n", 2 ** 31)
+        keys = ("app", "address", "mode", "command", "admin", "id", "text", "context", "source", "topic", "path", "op", "space", "store", "key", "value", "name", "args", "zz")
+        starts = (ask("open", app="a.b"), ask("open", address="kos://a/b?mode=cmd"), ask("focus", id="a-012345"), ask("ask", text="t", context="c"), ask("status", topic="mouse"),
+                  ask("copy", text="a\nb"), ask("write", path="/a", text="b"), ask("backup_add", path="/a"), ask("backup_remove", id="0123456789ab"),
+                  vault("put", key="k", value="v", space="s"), vault("list", store="cookies"), vault("get", key="k", command="c"))
+        taken = 0
+        for _ in range(20000):
+            if rng.random() < .4:
+                spec = servicespec.SPECS[rng.choice(names)]
+                args = {k: rng.choice(junk if rng.random() < .05 else [v for v in good(a) if len(str(v)) < 2000]) for k, a in spec.args.items() if a.required or rng.random() < .5}
+                m = service(spec.name, args)
+            else:
+                m = dict(rng.choice(starts))
+            for _ in range(rng.choice((0, 0, 1, 2))):
+                m[rng.choice(keys)] = rng.choice(junk)
+            if rng.random() < .1:
+                m.pop(rng.choice(list(m)))
+            taken += self.same(json.dumps(dict(rng.sample(list(m.items()), len(m)))).encode(), rng.choice(MODES)) is not None
+        self.assertGreater(taken, 6000)
         self.alive()
 
 

@@ -24,9 +24,11 @@ app -> OS   screen, frame, log, request, exit
 ```
 
 **Two readers.** With `kos-core` built, an app's bytes are parsed by `store/core/native/messages.s` through
-`kos/corewire.py`, and `screen`, `frame`, `log` and `exit` are checked there in full; `kos/protocol.py` is the
-fallback and still checks what `request`, `vault` and `service` mean. A change to a drawing message goes in both,
-and `tests/test_corewire.py` compares them. A new top-level `cmd` must be added to `messages.s`, or it is refused.
+`kos/corewire.py` and checked there in full; `request`, `vault` and `service` are in `asks.s`. `kos/protocol.py`
+(with `kos/address.py` and `kos/servicespec.py`) is the fallback. A change to any message goes in both, and
+`tests/test_corewire.py` compares them. A new top-level `cmd` must be added to `messages.s` and a new request action
+to `asks.s`, or it is refused. After changing a service in `kos/servicespec.py`, run
+`python3 store/core/native/mkservices.py`: a new service needs no assembly, only the new table.
 
 `request` is how an app does anything beyond drawing: `ask` (the AI; needs the `ai`
 permission, not `system`; the OS answers with an `answer` message of plain-text lines),
