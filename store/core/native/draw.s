@@ -1,15 +1,19 @@
-# kos-core draw OUTFD WIDTH HEIGHT [SCREENFD STRIDE]: turns drawing commands into the pixels of the screen.
+# kos-core draw OUTFD WIDTH HEIGHT, or kos-core screen TTYFD: turns drawing commands into the pixels of the screen.
 #
 # A helper process, one per graphical session (kos/coredraw.py). It keeps two pictures:
 #   the scene    what the app has drawn. Only this process has it.
-#   the output   what goes on the screen: OUTFD, a memory file kos/display.py reads.
+#   the output   what goes on the screen. With `draw`: OUTFD, a memory file kos/display.py reads.
 # An app's drawing can only ever land in the scene. Command 2 copies the scene to the output and then
 # draws what only the OS may draw, always in this order: the bend around the pointer, the status line, and
 # then the pointer or the password box, never both. So nothing an app sends can cover or outlast the
 # password box, and the bend never reaches the status line. The pointer and the bend are in pointer.s.
 #
-# With SCREENFD, the real display (/dev/fb0), the finished output is also copied there, STRIDE bytes from one
-# row to the next. Only a whole, correct request gets that far, and the display is never read.
+# `screen` opens the real display, /dev/fb0, itself. Then nobody else has the output: it is copied to the display
+# when it is finished. Only a whole, correct request gets that far, and the display is never read. TTYFD is the
+# console, which is told to stop drawing its text over ours, or "-"; whoever started this gives it back. Before
+# the first request it says how it went: u32 width, u32 height. Or u32 0, u32 why not, and it ends:
+#   1 | errno << 8  no answer from the display    2 | bits << 8  not 32 bits a pixel    3  no picture fits on it
+#   4 | errno << 8  no answer from the console
 #
 #   request:   u32 length, u32 command, the bytes          answer: u32
 #   command 1  draw on the scene. u32 smallest, then ops. Ops that cover fewer screen pixels than
@@ -45,14 +49,24 @@
 .equ WHITE, 0xFFFFFF
 .equ BOX, 0x1B1B2F
 .equ STATUS, 0x333333
+.equ FBIOGET_VSCREENINFO, 0x4600
+.equ FBIOGET_FSCREENINFO, 0x4602
+.equ KDSETMODE, 0x4B3A
+.equ KD_GRAPHICS, 1
+.equ VAR_XRES, 0                        # in struct fb_var_screeninfo, 160 bytes
+.equ VAR_YRES, 4
+.equ VAR_BITS, 24
+.equ FIX_LINE_LENGTH, 48                # in struct fb_fix_screeninfo, 80 bytes
 
 .section .rodata
 word_draw:      .asciz "draw"
+word_screen:    .asciz "screen"
+dev_fb0:        .asciz "/dev/fb0"
 .include "font.s"
 
 .section .bss
 .balign 16
-draw_stat:      .skip 144
+draw_stat:      .skip 160               # also the display's answers
 draw_scene:     .skip 8
 draw_output:    .skip 8
 draw_pixels:    .skip 8
@@ -106,33 +120,103 @@ cmd_draw:                                           # rdi = argv
     mov     r8d, ebp
     call    map_picture
     mov     qword ptr [rip + draw_output], rax
-    mov     r10d, MAP_PRIVATE | MAP_ANONYMOUS       # starts as zeros: black
-    mov     r8, -1
-    call    map_picture
-    mov     qword ptr [rip + draw_scene], rax
+    jmp     draw_start
 
-    mov     rdi, qword ptr [rbx + 40]
-    test    rdi, rdi
-    jz      1f                                      # no display: whoever has OUTFD shows it
-    call    parse_fd
-    test    eax, eax
-    js      usage
+cmd_screen:                                         # rdi = argv
+    mov     rbx, qword ptr [rdi + 16]
+    lea     rdi, [rip + dev_fb0]
+    mov     esi, O_RDWR | O_CLOEXEC
+    mov     eax, SYS_open
+    syscall
+    test    rax, rax
+    js      .Lno_display
     mov     ebp, eax
-    mov     rdi, qword ptr [rbx + 48]
-    call    parse_fd
-    test    eax, eax
-    js      usage
-    lea     ecx, [r12*4]
-    cmp     eax, ecx
-    jb      usage                                   # rows would run into each other
-    mov     qword ptr [rip + draw_stride], rax
-    mov     rsi, rax
+    mov     esi, FBIOGET_VSCREENINFO
+    call    ask_display
+    lea     rdx, [rip + draw_stat]
+    mov     r12d, dword ptr [rdx + VAR_XRES]
+    mov     r13d, dword ptr [rdx + VAR_YRES]
+    mov     eax, dword ptr [rdx + VAR_BITS]
+    cmp     eax, 32
+    mov     ecx, 2
+    jne     .Lnot_this_display
+    mov     esi, FBIOGET_FSCREENINFO
+    call    ask_display
+    mov     r14d, dword ptr [rip + draw_stat + FIX_LINE_LENGTH]
+    xor     eax, eax
+    mov     ecx, 3
+    lea     edx, [r12 - 1]
+    cmp     edx, SIDE_MAX - 1
+    ja      .Lnot_this_display
+    lea     edx, [r13 - 1]
+    cmp     edx, SIDE_MAX - 1
+    ja      .Lnot_this_display
+    lea     edx, [r12*4]
+    cmp     r14d, edx
+    jb      .Lnot_this_display                      # rows would run into each other
+    mov     qword ptr [rip + draw_stride], r14
+    mov     rsi, r14
     imul    rsi, r13
     mov     r10d, MAP_SHARED
     mov     r8d, ebp
     call    map_bytes                               # the kernel refuses more than the display has
     mov     qword ptr [rip + draw_screen], rax
-1:
+    mov     rax, r12
+    imul    rax, r13
+    mov     qword ptr [rip + draw_pixels], rax
+    mov     r10d, MAP_PRIVATE | MAP_ANONYMOUS
+    mov     r8, -1
+    call    map_picture
+    mov     qword ptr [rip + draw_output], rax
+    cmp     word ptr [rbx], '-'                     # and the end of the string
+    je      draw_start
+    mov     rdi, rbx
+    call    parse_fd
+    test    eax, eax
+    js      usage
+    mov     edi, eax
+    mov     esi, KDSETMODE
+    mov     edx, KD_GRAPHICS
+    mov     eax, SYS_ioctl
+    syscall
+    mov     ecx, 4
+    test    rax, rax
+    jz      draw_start
+    neg     eax
+    jmp     .Lnot_this_display
+
+ask_display:                                        # esi = what: the answer is at draw_stat
+    mov     edi, ebp
+    lea     rdx, [rip + draw_stat]
+    mov     eax, SYS_ioctl
+    syscall
+    test    rax, rax
+    jnz     .Lno_display
+    ret
+.Lno_display:
+    neg     eax
+    mov     ecx, 1
+.Lnot_this_display:                                 # ecx = why, eax = more about it
+    shl     eax, 8
+    or      eax, ecx
+    mov     dword ptr [rip + draw_head], 0
+    mov     dword ptr [rip + draw_head + 4], eax
+    call    say_display
+    jmp     exit_refused
+
+say_display:
+    mov     edi, 1
+    lea     rsi, [rip + draw_head]
+    mov     edx, 8
+    mov     eax, SYS_write
+    syscall
+    ret
+
+draw_start:
+    mov     r10d, MAP_PRIVATE | MAP_ANONYMOUS       # starts as zeros: black
+    mov     r8, -1
+    call    map_picture
+    mov     qword ptr [rip + draw_scene], rax
     mov     edi, PR_SET_DUMPABLE
     xor     esi, esi
     call    prctl0
@@ -143,6 +227,11 @@ cmd_draw:                                           # rdi = argv
     call    prctl0
     test    rax, rax
     js      refuse
+    cmp     qword ptr [rip + draw_screen], 0
+    je      .Lrequest
+    mov     dword ptr [rip + draw_head], r12d
+    mov     dword ptr [rip + draw_head + 4], r13d
+    call    say_display
 
 .Lrequest:
     lea     rsi, [rip + draw_head]

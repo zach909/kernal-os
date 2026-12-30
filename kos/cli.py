@@ -846,8 +846,12 @@ def _build_surface(mode, name, term):
         return TextDrawSurface(1, cols, rows, name), TerminalDevices(term, cell_to_pixels=False)
     if use_fb:
         backend = FbdevBackend(tty_fd=0)
-        return (StandingSurface(backend, status_in_frame=True, look=settings(Paths.from_env())),
-                EvdevDevices(backend.width, backend.height, _keyboard_settings()))
+        try:
+            return (StandingSurface(backend, status_in_frame=True, look=settings(Paths.from_env())),
+                    EvdevDevices(backend.width, backend.height, _keyboard_settings()))
+        except BaseException:
+            backend.close()                          # or the console would stay without its text
+            raise
     return StandingSurface(TerminalBackend(1, cols, rows), look=settings(Paths.from_env())), TerminalDevices(term, cell_to_pixels=True)
 
 

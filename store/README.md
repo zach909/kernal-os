@@ -73,16 +73,17 @@ compares it with the Python checker on 24,000 random and damaged messages. What 
 And it draws the screen in graphical mode. `kos-core draw` is one helper per session (`kos/coredraw.py`), also in strict
 seccomp. What an app draws lands in a picture only that process has. The picture for the screen is made new each time:
 the app's drawing, the bend around the mouse pointer, the status line, and last the pointer or the password box, so an
-app cannot cover it (`pointer.s` has the pointer and the bend). Python reads the
-result through a read-only mapping. `tests/test_coredraw.py` compares it with `kos/display.py` pixel for pixel, for every
+app cannot cover it (`pointer.s` has the pointer and the bend). On a real screen (`kos-core screen`) the helper opens
+`/dev/fb0` itself, and Python never has the picture; elsewhere Python reads it through a read-only mapping. `tests/test_coredraw.py` compares it with `kos/display.py` pixel for pixel, for every
 character there is.
 
-It works out what a real keyboard and mouse mean, too. `kos-core input` is one helper per open keyboard
-(`kos/coreinput.py`), in strict seccomp. Python opens the devices, takes them for itself and passes on the raw records;
-the helper knows the 12 layouts, accents, Caps Lock, chords and what a password prompt must read, and it wipes the keys
+It takes the real keyboard and mouse, too. `kos-core devices` (`devices.s`, `kos/coreinput.py`) finds the keyboards,
+opens them, takes them so that nothing else can read them, and gives Python events, never raw records. The mice get a
+second helper, started only when the owner allows the mouse. After opening them it can only read, write, wait, end and
+set a keyboard's repeat. `tests/test_coredevices.py` runs it with stand-ins for the devices. `input.s` knows the 12 layouts, accents, Caps Lock, chords and what a password prompt must read, and the keys are wiped
 after each answer. Ctrl-Q comes out as the interrupt in every layout. The tables in `layouts.s` are written by
 `mklayouts.py` from `kos/keylayout.py`. `tests/test_coreinput.py` compares it with `kos/devices.py` for every key,
-layout and modifier. Bytes from a terminal (keys, escape sequences, mouse reports, UTF-8) go through the same helper and are
+layout and modifier. Bytes from a terminal (keys, escape sequences, mouse reports, UTF-8) go through `kos-core input`, in strict seccomp, and are
 compared with `kos/term.py`.
 
 And it puts together what KOS writes on a terminal. `kos-core terminal` is one helper per session shown on one
@@ -108,8 +109,8 @@ binaries, use the Python sandbox); it has not been run on the KOS kernel, only o
 ## What is not done (said plainly)
 
 - **Most of the core is still Python.** Only the sandbox launch, the typed password and the master key, the seal check, the reading of
-  app messages, everything an app's screen shows (up to the copy to `/dev/fb0`) and the meaning of keys and mouse are compiled (`store/core/native`, above). Deciding whether an app may have what a `request`, `vault` or `service` message asks for, and doing it, the
-  proof gate, opening the display and the input devices, and raw `cmd` lines are still Python run by the interpreter; `kos-boot` only checks them and starts them. A password typed inside an app's screen is still collected by Python, which draws that box and reads those keys, before it goes to `kos-core keys`; so are recovery keys, pairing codes and the passphrase of a move-out bundle. Python also still holds the derived keys it asks for while it uses them, and a Python that was taken over could ask for any of them. Python also still decides *which* paths, limits and image an app gets.
+  app messages, everything an app's screen shows (up to the copy to `/dev/fb0`), and opening and reading the real screen, keyboard and mouse are compiled (`store/core/native`, above). Deciding whether an app may have what a `request`, `vault` or `service` message asks for, and doing it, the
+  proof gate, opening the terminal, and raw `cmd` lines are still Python run by the interpreter; `kos-boot` only checks them and starts them. A password typed inside an app's screen is still collected by Python, which gets those keys from the helper, before it goes to `kos-core keys`; so are recovery keys, pairing codes and the passphrase of a move-out bundle. Python also still holds the derived keys it asks for while it uses them, and a Python that was taken over could ask for any of them. Python also still decides *which* paths, limits and image an app gets.
 - **Enforcement is not an app.** The password overlay, sandbox, device reading and command validation are
   still OS code. Making them apps is against README rules 2 and 6 (an app could cover or fake the overlay); it was
   asked for and needs the owner to change those rules first, so nothing here does it.

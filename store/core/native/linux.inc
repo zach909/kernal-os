@@ -10,6 +10,7 @@
 .equ SYS_mmap, 9
 .equ SYS_munmap, 11
 .equ SYS_rt_sigaction, 13
+.equ SYS_ioctl, 16
 .equ SYS_pread64, 17
 .equ SYS_sendto, 44
 .equ SYS_recvmsg, 47
@@ -32,6 +33,7 @@
 .equ SYS_landlock_restrict_self, 446
 
 .equ EINTR, 4
+.equ EAGAIN, 11
 .equ EINVAL, 22
 .equ E2BIG, 7
 
@@ -45,6 +47,9 @@
 .equ MSG_DONTWAIT, 0x40
 .equ MSG_NOSIGNAL, 0x4000
 
+.equ O_RDWR, 2
+.equ O_NONBLOCK, 0x800
+.equ O_CLOEXEC, 0x80000
 .equ O_PATH_CLOEXEC, 0x200000 | 0x80000
 .equ F_SETFD, 2
 .equ FD_CLOEXEC, 1

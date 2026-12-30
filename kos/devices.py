@@ -16,16 +16,18 @@ the owner has booted that device for that app with the password.
 Ctrl-Q is reserved by the OS in every mode: it always leaves the app, so an app
 can never trap you. Ctrl-C never stops anything: it copies (kos/clip.py).
 
-Where ``kos-core`` is built, it works out what the raw records of a real keyboard and mouse mean
-(kos/coreinput.py, store/core/native/input.s) and ``EvdevTranslator`` here is the fallback. The two must give
-the same events: a change to one is a change to both. After a change to a layout or a key name, run
+Where ``kos-core`` is built, it finds, takes and reads the real keyboards and mice and works out what their raw
+records mean (kos/coreinput.py, store/core/native/devices.s and input.s). ``find_evdev``, ``EvdevTranslator`` and
+``_Evdev`` here are the fallback. The two must do the same: a change to one is a change to both. After a change to a layout or a key name, run
 ``python3 store/core/native/mklayouts.py``.
 """
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
+import select
 import struct
 from pathlib import Path
 from typing import Optional
@@ -324,41 +326,35 @@ class EvdevTranslator:
         return {"type": "key", "key": "-".join(mods + [key])}
 
 
-class EvdevDevices:
-    """Real hardware on a KOS console. Keyboards are grabbed from the start
-    (only the OS reads them); mice are opened only when booted."""
+class _Evdev:
+    """Some real keyboards or mice, opened and read by Python: what ``coreinput.Devices`` is where ``kos-core``
+    is not built, with the same methods."""
 
-    kind = "evdev"
-
-    def __init__(self, width: int, height: int, keyboard: Optional[keylayout.Settings] = None):
-        self._fds: list[int] = []
-        kbds = find_evdev("keyboard")
-        if not kbds:
-            raise DeviceError("no keyboard found")
-        self.tr = (coreinput.Translator if coreinput.available() else EvdevTranslator)(width, height, keyboard)
+    def __init__(self, kind: str, width: int, height: int, keyboard: Optional[keylayout.Settings] = None):
+        self.kind, self._fds = kind, []
+        self.tr = EvdevTranslator(width, height, keyboard)
+        self.taken = find_evdev(kind)
+        if not self.taken:
+            raise OSError(errno.ENODEV, f"no {kind} found")
         try:
-            for path in kbds:
+            for path in self.taken:
                 self._open(path)
         except BaseException:
             self.close()                           # give back the ones already taken
             raise
-        self._keyboards = list(self._fds)
         if keyboard is not None:
             self._set_repeat(keyboard)
-
-    @property
-    def reads_us_for_passwords(self) -> bool:
-        """Is the owner's layout another one than the password prompt's?"""
-        return self.tr.keyboard is not None and self.tr.keyboard.layout != "us"
+        self._poller = select.epoll()              # so that all of them are one thing to wait for
+        for fd in self._fds:
+            self._poller.register(fd, select.EPOLLIN)
 
     def set_keyboard(self, keyboard: keylayout.Settings) -> None:
-        """The owner changed the layout, repeat or Caps Lock: from the next key on."""
         self.tr.set_keyboard(keyboard)
         self._set_repeat(keyboard)
 
     def _set_repeat(self, keyboard: keylayout.Settings) -> None:
         times = keylayout.REPEAT_MS.get(keyboard.repeat)       # "off" is done by the translator
-        for fd in self._keyboards if times else ():
+        for fd in self._fds if times else ():
             try:
                 fcntl.ioctl(fd, EVIOCSREP, struct.pack("II", *times))
             except OSError:
@@ -370,39 +366,100 @@ class EvdevDevices:
             fcntl.ioctl(fd, EVIOCGRAB, 1)
         except OSError:
             os.close(fd)
-            raise DeviceError(f"{path} is already grabbed by someone else - refusing")
+            raise OSError(errno.EBUSY, f"{path} is already grabbed by someone else - refusing") from None
         self._fds.append(fd)
 
+    def fileno(self) -> int:
+        return self._poller.fileno()
+
+    def events(self) -> list[dict]:
+        out: list[dict] = []
+        for fd, _ in self._poller.poll():
+            try:
+                raw = os.read(fd, INPUT_EVENT.size * 64)
+            except BlockingIOError:
+                continue
+            except OSError:
+                raw = b""
+            if not raw:                                        # pulled out
+                self._poller.unregister(fd)
+                os.close(fd)
+                self._fds.remove(fd)
+                if not self._fds and self.kind == "keyboard":
+                    raise DeviceError("the last keyboard is gone")
+            out += self.tr.feed(raw)
+        if self.kind == "keyboard":                            # the owner may not have allowed the mouse
+            out = [e for e in out if e["type"] not in ("pointer", "button")]
+        return out
+
+    def close(self) -> None:
+        for fd in self._fds:
+            os.close(fd)                                       # which gives it back
+        self._fds.clear()
+        if hasattr(self, "_poller"):
+            self._poller.close()
+        self.tr.close()
+
+
+class EvdevDevices:
+    """Real hardware on a KOS console. Keyboards are grabbed from the start
+    (only the OS reads them); mice are opened only when booted."""
+
+    kind = "evdev"
+
+    def __init__(self, width: int, height: int, keyboard: Optional[keylayout.Settings] = None):
+        self.size = width, height
+        self.keyboard = keyboard
+        self.pointer = width // 2, height // 2
+        self.mice = None
+        self.keyboards = self._take("keyboard")
+
+    def _take(self, kind: str):
+        try:
+            return (coreinput.Devices if coreinput.available() else _Evdev)(kind, *self.size, self.keyboard)
+        except OSError as e:
+            raise DeviceError(e.strerror if e.filename is None else str(e)) from None
+
+    def _open(self) -> list:
+        return [d for d in (self.keyboards, self.mice) if d is not None]
+
+    @property
+    def reads_us_for_passwords(self) -> bool:
+        """Is the owner's layout another one than the password prompt's?"""
+        return self.keyboard is not None and self.keyboard.layout != "us"
+
+    def set_keyboard(self, keyboard: keylayout.Settings) -> None:
+        """The owner changed the layout, repeat or Caps Lock: from the next key on."""
+        self.keyboard = keyboard
+        for d in self._open():
+            d.set_keyboard(keyboard)
+
     def fds(self) -> list[int]:
-        return list(self._fds)
+        return [d.fileno() for d in self._open()]
 
     def read(self, fd: int) -> list[dict]:
-        try:
-            raw = os.read(fd, INPUT_EVENT.size * 64)
-        except BlockingIOError:
-            return []
-        return self.tr.feed(raw)
+        out: list[dict] = []
+        for d in self._open():
+            if d.fileno() == fd:
+                out = d.events()
+        for ev in out:
+            if ev["type"] == "pointer":
+                self.pointer = ev["x"], ev["y"]
+            elif ev["type"] == "scroll":                       # also a keyboard's wheel: where the mouse is
+                ev["x"], ev["y"] = self.pointer
+        return out
 
     def boot_mouse(self) -> str:
-        mice = find_evdev("mouse")
-        if not mice:
-            raise DeviceError("no mouse found")
-        for path in mice:
-            self._open(path)
-        return ", ".join(mice)
+        if self.mice is None:
+            self.mice = self._take("mouse")
+        return ", ".join(self.mice.taken)
 
     def boot_keyboard(self) -> str:
         return "keyboard"
 
     def close(self) -> None:
-        for fd in self._fds:
-            try:
-                fcntl.ioctl(fd, EVIOCGRAB, 0)
-            except OSError:
-                pass
-            os.close(fd)
-        self._fds.clear()
-        self.tr.close()
+        for d in self._open():
+            d.close()
 
 
 class ScriptedDevices:

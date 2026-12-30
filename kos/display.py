@@ -276,6 +276,17 @@ class FbdevBackend:
     """Linux framebuffer (/dev/fb0), 32 bits per pixel."""
 
     def __init__(self, path: str = "/dev/fb0", tty_fd: Optional[int] = None):
+        self.status = ""
+        self.tty_fd = tty_fd
+        self.mem = self.fd = self.painter = None
+        if coredraw.available():                     # the drawing helper opens the display itself
+            try:
+                self.painter = coredraw.Screen(tty_fd)
+            except BaseException:
+                self._give_back_console()
+                raise
+            self.width, self.height = self.painter.width, self.painter.height
+            return
         self.fd = os.open(path, os.O_RDWR | os.O_CLOEXEC)
         vinfo = fcntl.ioctl(self.fd, FBIOGET_VSCREENINFO, bytes(160))
         xres, yres, _, _, _, _, bpp = struct.unpack_from("7I", vinfo)
@@ -290,15 +301,11 @@ class FbdevBackend:
             raise OSError(f"framebuffer is {bpp}bpp; KOS needs 32bpp")
         self.width, self.height = xres, yres
         self.smem_len = smem_len
-        self.mem = None                              # only for ``show``: kos-core maps the display itself
-        self.screen = (self.fd, self.line_length)
-        self.tty_fd = tty_fd
         if tty_fd is not None:
             fcntl.ioctl(tty_fd, KDSETMODE, KD_GRAPHICS)  # stop the text console drawing over us
-        self.status = ""
 
     def show(self, fb: Framebuffer) -> None:
-        """The fallback. With kos-core the drawing helper does this copy (``to_screen`` in draw.s)."""
+        """The fallback. With kos-core the drawing helper opens the display and does this (draw.s)."""
         if self.mem is None:
             self.mem = mmap.mmap(self.fd, self.smem_len)
         stride = fb.width * 4
@@ -312,12 +319,22 @@ class FbdevBackend:
     def set_status(self, text: str) -> None:
         self.status = text
 
-    def close(self) -> None:
+    def _give_back_console(self) -> None:
         if self.tty_fd is not None:
-            fcntl.ioctl(self.tty_fd, KDSETMODE, KD_TEXT)
+            try:
+                fcntl.ioctl(self.tty_fd, KDSETMODE, KD_TEXT)
+            except OSError:
+                pass                                 # not a console, or no longer there
+
+    def close(self) -> None:
+        if self.painter is not None:
+            self.painter.close()
+        self._give_back_console()
         if self.mem is not None:
             self.mem.close()
-        os.close(self.fd)
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
 
 
 class GraphicalSurface:
@@ -345,8 +362,10 @@ class GraphicalSurface:
         self.dropped_ops = 0   # small changes ditched for lack of time (for tests / the audit view)
         self.scale = max(1, backend.width // 640)
         self.width, self.height = backend.width, backend.height
-        if coredraw.available():
-            self.scene = coredraw.Painter(self.width, self.height, getattr(backend, "screen", None))
+        if getattr(backend, "painter", None) is not None:
+            self.scene = backend.painter             # the real screen
+        elif coredraw.available():
+            self.scene = coredraw.Painter(self.width, self.height)
         else:
             self.scene = Scene(self.width, self.height)
         self.scene.clear(parse_color("#000000"))
@@ -395,11 +414,12 @@ class GraphicalSurface:
         pointing = self.pointer is not None and not self.modal
         level = self.motion.step(self.clock()) if pointing else 0
         self.deferred = level > 0
-        out = Framebuffer.over(self.width, self.height, self.scene.output(
+        picture = self.scene.output(
             self.scale, status, (*self.pointer, self.motion.heading, level) if pointing else None,
-            modal_lines(self.modal) if self.modal and not on_text else None))
+            modal_lines(self.modal) if self.modal and not on_text else None)
         if getattr(self.scene, "shows", False):
             return                                   # already on the real screen
+        out = Framebuffer.over(self.width, self.height, picture)
         if on_text:
             self.backend.show(out, self.modal)
         else:
