@@ -299,6 +299,30 @@ class TestDevices(Fake):
                     self.assertEqual([t for name, t in times if name == n], [keylayout.REPEAT_MS["slow"], keylayout.REPEAT_MS["fast"]])
                 d.close()
 
+    def test_new_settings_count_for_the_very_next_key(self):
+        """Sent after the program saw that a keyboard has something, and before it has read it."""
+        self.has(KEYBOARD, WHEEL_KEYBOARD)
+        hold = self.tmp.joinpath("hold")
+        self.addCleanup(lambda: hold.unlink(missing_ok=True))
+        self.config["hold"] = str(hold)
+        self.save()
+        d = self.open(keyboard=Settings("us", "slow"))
+        hold.touch()
+        self.type("event0", key(30))
+        until = time.monotonic() + 10
+        while not self.asked("held"):
+            self.assertLess(time.monotonic(), until)
+            time.sleep(.01)
+        d.set_keyboard(Settings("german", "fast"))
+        self.type("event0", key(21))
+        hold.unlink()
+        self.assertEqual([e["key"] for e in self.next(d)], ["a", "z"])
+        self.type("event3", key(21))                                        # and the program is still in step
+        self.assertEqual([e["key"] for e in self.next(d)], ["z"])
+        self.assertEqual([v for _, what, v in self.asked("ioctl") if what == REPEAT][-1],
+                         struct.pack("<II", *keylayout.REPEAT_MS["fast"]).hex())
+        d.close()
+
     def test_pulled_out(self):
         for who in self.both():
             with self.subTest(who):

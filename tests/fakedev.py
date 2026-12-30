@@ -6,18 +6,20 @@ It traces the program (ptrace) and changes only two things: the path of an ``ope
 ``ioctl``. Every system call still reaches the kernel as the program made it, so its seccomp filter is the real
 one. CONFIG is a JSON file: ``open`` maps a path, or a folder ending in "/", to the stand-in, or to an errno;
 ``ioctl`` maps a path, or "tty" for a descriptor the program was given, to {request: hex bytes of the answer, or
-an errno, 0 for yes}. What was asked goes to the file ``log``, one JSON list a line."""
+an errno, 0 for yes}. While the file ``hold`` exists, the program stops where it is about to read a device. What
+was asked goes to the file ``log``, one JSON list a line."""
 
 import ctypes
 import json
 import os
 import signal
 import sys
+import time
 
 SETREGS, GETREGS, SYSCALL, TRACEME, SETOPTIONS = 13, 12, 24, 0, 0x4200
 SYSGOOD, EXITKILL = 1, 0x100000
 RAX, RDX, RSI, RDI, ORIG_RAX, RSP = 10, 12, 13, 14, 15, 19
-OPEN, IOCTL = 2, 16
+READ, OPEN, IOCTL = 0, 2, 16
 ENOENT, ENOTTY = 2, 25
 Regs = ctypes.c_ulonglong * 27
 libc = ctypes.CDLL(None, use_errno=True)
@@ -96,6 +98,10 @@ def main():
                 answer = 0
             regs[RAX] = (2 ** 64 - answer) % 2 ** 64
             ptrace(SETREGS, pid, ctypes.addressof(regs))
+        elif entering and nr == READ and regs[RDI] in names and os.path.exists(config.get("hold", "")):
+            log.write(json.dumps(["held", names[regs[RDI]]]) + "\n")
+            while os.path.exists(config["hold"]):
+                time.sleep(0.01)
         entering = not entering
 
 
