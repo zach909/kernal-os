@@ -4,6 +4,7 @@ pseudo-terminals."""
 import contextlib
 import os
 import random
+import shutil
 import signal
 import struct
 import subprocess
@@ -65,7 +66,7 @@ class TestQuestions(Asking):
             for keys, want in ((b"y\n", True), (b"yes\n", True), (b" \tYeS \n", True), (b"Y\r", True), (b"n\n", False),
                                (b"\n", False), (b"\x04", False), (b"yy\n", False), (b"ye\n", False), (b"yesno\n", False),
                                (b"y e s\n", False), (b"   \n", False), (b"y\x04\x04", True), (b"no\x15y\n", True),
-                               (b"y\x7f\n", False), (b"yos\n", False), (b"\xe9\n", False), (b"9\n", False)):
+                               (b"y\x7f\n", False), (b"yos\n", False), (b"\xe9\n", False), (b"9y\n", False)):
                 for ask in ("confirm", "approve"):
                     with self.prompter() as (far, near, p):
                         self.typed(far, keys)
@@ -90,6 +91,43 @@ class TestQuestions(Asking):
                     self.typed(far, keys, near)
                     self.assertEqual(p.password("Key: "), want)
                     self.assertEqual(self.written(far), b"Key: \r\n")
+
+    def test_hidden_on_a_terminal_with_other_settings(self):
+        def newline(mode):
+            mode[3] |= termios.ECHONL
+
+        def raw(mode):
+            mode[0] &= ~termios.ICRNL
+            mode[3] &= ~termios.ICANON
+        for native in self.both():
+            for change, keys, want in ((newline, b"ab\n", b"ab"), (raw, b"ab\r", b"ab"), (raw, b"ab\n", b"ab"), (raw, b"ab\x04", b"ab"),
+                                       (raw, b"\x04", None), (raw, b"a\x7f\r", b"a\x7f")):
+                far, near = self.plain_pty()
+                mode = termios.tcgetattr(near)
+                change(mode)
+                termios.tcsetattr(near, termios.TCSANOW, mode)
+                p = TTYPrompter(os.ttyname(near))
+                self.addCleanup(p.close)
+                self.typed(far, keys, near)
+                self.assertEqual(p.password("Key: "), want, keys)
+                self.assertEqual(self.written(far), b"Key: \r\n")
+
+    def test_more_than_a_line_holds(self):
+        for more, want in ((0, True), (1, False)):
+            far, near = self.plain_pty()
+            mode = termios.tcgetattr(near)
+            mode[3] &= ~termios.ICANON
+            termios.tcsetattr(near, termios.TCSANOW, mode)
+            with Ask(near, "hidden", "? ") as a:
+                a.begin()
+                self.until(lambda: self.written(far, .01))
+                t = threading.Thread(target=os.write, args=(far, b"x" * (prompt.LINE + more) + b"\n" * want))
+                t.start()
+                if want:
+                    self.assertEqual(a._exchange(b"", a._answer), (1, b"x" * prompt.LINE))
+                else:
+                    self.assertEqual(a._exchange(b"", a._answer), (2, 7))           # E2BIG
+                t.join(10)
 
     def test_a_question_cannot_rewrite_the_terminal(self):
         for native in self.both():
@@ -183,7 +221,7 @@ class TestTheHelper(Asking):
         for kind in ("hold", "hidden", "line", "live", "yesno", "fresh", "enter"):
             for bad in (b"", b"\1", struct.pack("<I", 1 << 31), self.question("abc")[:-1], self.question("abc", 2),
                         self.question("abc", 4), self.question("abc", 0xFFFFFFFF), struct.pack("<I", 0),
-                        struct.pack("<III", 8, 1, 0x110000)):
+                        struct.pack("<III", 8, 1, 0x110000), self.question("a" * ((9 << 18) + 1))):
                 code, out, shown = self.run_it(bad, "FD", kind)
                 self.assertEqual((out, shown.strip()), (b"", b""), (kind, bad))
                 self.assertIn(code, (0, 126))
@@ -201,6 +239,8 @@ class TestTheHelper(Asking):
                 self.assertEqual(self.run_it(self.question("?"), "FD", kind, near=f.fileno())[1], struct.pack("<II", 2, 25), kind)
 
     def test_what_it_may_still_do(self):
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+        self.addCleanup(signal.signal, signal.SIGQUIT, signal.signal(signal.SIGQUIT, signal.SIG_DFL))     # not from us
         for kind in ("hold", "hidden", "line", "live", "yesno", "fresh", "enter"):
             far, near = self.plain_pty()
             with Ask(near, kind, "? ") as a:
@@ -209,12 +249,24 @@ class TestTheHelper(Asking):
                 with open(f"/proc/{a._proc.pid}/status") as f:
                     status = dict(l.split(":", 1) for l in f)
                 self.assertEqual((status["Seccomp"].strip(), status["NoNewPrivs"].strip()), ("2", "1"), kind)
-                self.assertEqual(os.stat(f"/proc/{a._proc.pid}/mem").st_uid, 0)
                 self.assertEqual(os.getpgid(a._proc.pid), os.getpgid(0))
                 a._proc.send_signal(signal.SIGINT)                      # the caller is the one that calls it off
                 a._proc.send_signal(signal.SIGQUIT)
                 time.sleep(.05)
                 self.assertIsNone(a._proc.poll())
+
+
+    def test_other_programs_of_the_same_user_cannot_look_inside(self):
+        far, near = self.plain_pty()
+        exe = shutil.copy(self.exe, self.tmp)
+        p = subprocess.Popen([exe, "ask", str(near), "hidden"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             pass_fds=(near,), user=65534 if os.getuid() == 0 else None)
+        with p.stdin, p.stdout:
+            p.stdin.write(self.question("? "))
+            p.stdin.flush()
+            self.until(lambda: self.written(far, .01))
+            self.assertEqual(os.stat(f"/proc/{p.pid}/mem").st_uid, 0)            # undumpable: root's, whoever ran it
+        p.wait(10)
 
 
 class TestTheLine(Asking):
@@ -395,6 +447,7 @@ class TestReadingAlong(Asking):
     def test_editing(self):
         for parts, want in (([b"list", b" all\r"], "list all"), ([b"\n"], ""), ([b"\x04"], None), ([b"a\x04b\n"], "ab"),
                             ([b"ab\x7f\x7f\x7f\x08c\n"], "c"), ([b"ab\x15\x15c\n"], "c"), ([b"ab\x03c\n"], "c"), ([b"\x03\x03\n"], ""),
+                            ([b"ab", b"\x03", b"c", b"\n"], "c"),
                             ([b"a\x1b[Ab\x1bOPc\x1b[1;5Cd\x1bxe\n"], "abcde"), ([b"a\x1b", b"[", b"3", b"~", b"b\n"], "ab"),
                             ([b"\x01a\tb\x11\x1a\n"], "ab"), (["\u6f22\u5b57e\u0301".encode() + b"\x7f\x7f\x7f\n"], "\u6f22"),
                             (["a\u6f22\u0301b".encode(), b"\x15", b"x\n"], "x"), (["\u200b\u00ad\u202eok\n".encode()], "ok"),
