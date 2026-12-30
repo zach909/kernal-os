@@ -371,8 +371,16 @@ put_safe:
     jmp     put_utf8
 put_printable:
     lea     r8, [rip + unprintable]
-    xor     ecx, ecx                                # the first run that ends at or after it: in [ecx, edx]
     mov     edx, UNPRINTABLE_COUNT
+    call    in_runs
+    jne     put_utf8
+    mov     eax, '?'
+    jmp     put_utf8
+
+# ZF set if character eax is in one of the edx runs at r8, a table of printable.s. Changes rcx, rdx and r11.
+in_runs:
+    push    rdx
+    xor     ecx, ecx                                # the first run that ends at or after it: in [ecx, edx]
 1:  cmp     ecx, edx
     jae     3f
     lea     r11d, [rcx + rdx]
@@ -383,12 +391,15 @@ put_printable:
     jmp     1b
 2:  mov     edx, r11d
     jmp     1b
-3:  cmp     ecx, UNPRINTABLE_COUNT
-    je      put_utf8
+3:  pop     rdx
+    cmp     ecx, edx
+    je      4f
     cmp     dword ptr [r8 + rcx*8], eax
-    ja      put_utf8
-    mov     eax, '?'
-    jmp     put_utf8
+    ja      5f
+    cmp     eax, eax
+    ret
+4:  or      ecx, 1                                  # ZF clear
+5:  ret
 
 # rcx characters at rsi, as many as term_left has room for. Changes rax, rcx, rdx, rsi, r8, r9, r10 and r11.
 put_cells:

@@ -58,7 +58,9 @@
 .equ ALL_SEALS, 0xF                     # SEAL | SHRINK | GROW | WRITE
 
 .equ TCGETS, 0x5401
+.equ TCSETS, 0x5402
 .equ TCSETSF, 0x5404
+.equ TCFLSH, 0x540B
 .equ TIOCGWINSZ, 0x5413
 
 .equ PROT_READ, 1

@@ -54,6 +54,10 @@ tty_in:         .skip 4
 tty_out:        .skip 4
 tty_is_plain:   .skip 4
 tty_held:       .skip 4                             # it is ours, and has to be given back
+tty_leave_len:  .skip 4
+tty_set:        .skip 4                             # how it gets its settings: TCSETSF or TCSETS
+.balign 8
+tty_leave:      .skip 8                             # what is written when it is given back
 tty_was:        .skip 64                            # struct termios
 tty_now:        .skip 64
 tty_size:       .skip 8                             # struct winsize
@@ -132,10 +136,14 @@ cmd_tty:                                            # rdi = argv
     lea     rdi, [rip + tty_prog]
     lea     rsi, [rip + tty_filter]
     call    enter_filter
+    mov     dword ptr [rip + tty_set], TCSETSF
     lea     rdx, [rip + tty_now]
     call    set_terminal
     test    rax, rax
     js      .Ltty_error
+    lea     rax, [rip + y_leave]
+    mov     qword ptr [rip + tty_leave], rax
+    mov     dword ptr [rip + tty_leave_len], y_leave_len
     mov     dword ptr [rip + tty_held], 1
     lea     rsi, [rip + y_enter]
     mov     edx, y_enter_len
@@ -228,8 +236,8 @@ cmd_tty:                                            # rdi = argv
 # strict_exit comes here while the terminal is ours.
 tty_give_back:
     mov     dword ptr [rip + tty_held], 0
-    lea     rsi, [rip + y_leave]
-    mov     edx, y_leave_len
+    mov     rsi, qword ptr [rip + tty_leave]
+    mov     edx, dword ptr [rip + tty_leave_len]
     call    tty_write
     lea     rdx, [rip + tty_was]
     call    set_terminal
@@ -240,10 +248,11 @@ tty_give_back:
     syscall
     ud2
 
-# The terminal gets the settings at rdx, once it has written everything. What was typed before is dropped.
+# The terminal gets the settings at rdx, once it has written everything. With
+# TCSETSF in tty_set what was typed before is dropped, with TCSETS it is kept.
 set_terminal:
 1:  mov     edi, dword ptr [rip + tty_in]
-    mov     esi, TCSETSF
+    mov     esi, dword ptr [rip + tty_set]
     mov     eax, SYS_ioctl
     syscall
     cmp     rax, -EINTR

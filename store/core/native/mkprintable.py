@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent.parent))
 
 from kos.textdraw import safe_char  # noqa: E402
+from kos.quickai import _width as width  # noqa: E402
 
 
 def ranges(shown) -> list:
@@ -34,10 +35,12 @@ def table(name: str, count: str, what: str, runs: list) -> list:
 def text() -> str:
     spaces = ["0x%X" % c for c in range(0x80, 0x110000) if safe_char(chr(c)) == " "]
     return "\n".join(
-        ["# Characters for terminal.s and chars.s. Written by mkprintable.py from Unicode "
+        ["# Characters for terminal.s, chars.s and live.s. Written by mkprintable.py from Unicode "
          f"{unicodedata.unidata_version}: do not edit.",
          *table("unprintable", "UNPRINTABLE_COUNT", "Not printable", ranges(str.isprintable)),
          *table("unsafe", "UNSAFE_COUNT", "Not safe in one cell of a terminal", ranges(lambda c: c == "?" or safe_char(c) != "?")),
+         *table("zero_wide", "ZERO_WIDE_COUNT", "Printed on top of the character before", ranges(lambda c: width(c) != 0)),
+         *table("double_wide", "DOUBLE_WIDE_COUNT", "Two cells wide", ranges(lambda c: width(c) != 2)),
          "# Spaces, other than the usual one", f".equ OTHER_SPACE_COUNT, {len(spaces)}", ".balign 4", "other_spaces:",
          "    .long   " + ", ".join(spaces)]) + "\n"
 

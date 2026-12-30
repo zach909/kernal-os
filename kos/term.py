@@ -210,6 +210,7 @@ class CoreTerminal(coreinput.Input):
         self._size = NO_SIZE
 
     def __enter__(self) -> "CoreTerminal":
+        termios.tcdrain(self.in_fd)                 # stops us here, if we are in the background of a shell
         self._saved = termios.tcgetattr(self.in_fd)
         fds: list[int] = []
         try:
