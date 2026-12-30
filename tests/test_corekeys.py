@@ -305,29 +305,7 @@ class TestTheProgram(Native):
         status = Path(f"/proc/{keys._program.proc.pid}/status").read_text()
         self.assertIn("NoNewPrivs:\t1\n", status)
         self.assertIn("Seccomp:\t2\n", status)
-        syms = subprocess.run(["nm", str(self.exe)], capture_output=True, text=True, check=True).stdout
-        at = {n: int(a, 16) for a, n in re.findall(r"^(\w+) \w (keys_filter\w*)$", syms, re.M)}
-        raw = self.exe.read_bytes()
-        for i in range(struct.unpack_from("<H", raw, 56)[0]):
-            kind, _, off, start, _, size, _, _ = struct.unpack_from("<IIQQQQQQ", raw, struct.unpack_from("<Q", raw, 32)[0] + 56 * i)
-            if kind == 1 and start <= at["keys_filter"] < start + size:
-                table = raw[off + at["keys_filter"] - start:off + at["keys_filter_end"] - start]
-        raw = table
-        program = [struct.unpack_from("<HBBI", raw, i) for i in range(0, len(raw), 8)]
-
-        def allowed(nr, args=(0,) * 6, arch=0xC000003E):
-            data, a, pc = struct.pack("<IIQ6Q", nr, arch, 0, *args), 0, 0
-            while True:
-                code, jt, jf, k = program[pc]
-                pc += 1
-                if code == 0x20:
-                    a = struct.unpack_from("<I", data, k)[0]
-                elif code == 0x15:
-                    pc += jt if a == k else jf
-                else:
-                    self.assertEqual(code, 0x06)
-                    self.assertIn(k, (0x80000000, 0x7FFF0000))
-                    return k == 0x7FFF0000
+        allowed = self.filter("keys_filter")
         self.assertEqual([nr for nr in range(600) if allowed(nr)], [0, 3, 7, 11, 44, 47, 219, 231])
         self.assertTrue(allowed(9, (0, 4096, 3, 0x22, 0, 0)))
         for prot, flags in ((7, 0x22), (5, 0x22), (3, 0x21), (3, 2), (3, 0x32), (1, 0x22)):

@@ -91,6 +91,33 @@ class Native(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    def filter(self, name):
+        """The seccomp filter at this place in kos-core, as a function: would it allow this system call?"""
+        syms = subprocess.run(["nm", str(self.exe)], capture_output=True, text=True, check=True).stdout
+        at = {n: int(a, 16) for a, n in re.findall(rf"^(\w+) \w ({name}\w*)$", syms, re.M)}
+        raw = self.exe.read_bytes()
+        for i in range(struct.unpack_from("<H", raw, 56)[0]):
+            kind, _, off, start, _, size, _, _ = struct.unpack_from("<IIQQQQQQ", raw, struct.unpack_from("<Q", raw, 32)[0] + 56 * i)
+            if kind == 1 and start <= at[name] < start + size:
+                table = raw[off + at[name] - start:off + at[name + "_end"] - start]
+        raw = table
+        program = [struct.unpack_from("<HBBI", raw, i) for i in range(0, len(raw), 8)]
+
+        def allowed(nr, args=(0,) * 6, arch=0xC000003E):
+            data, a, pc = struct.pack("<IIQ6Q", nr, arch, 0, *args), 0, 0
+            while True:
+                code, jt, jf, k = program[pc]
+                pc += 1
+                if code == 0x20:
+                    a = struct.unpack_from("<I", data, k)[0]
+                elif code == 0x15:
+                    pc += jt if a == k else jf
+                else:
+                    self.assertEqual(code, 0x06)
+                    self.assertIn(k, (0x80000000, 0x7FFF0000))
+                    return k == 0x7FFF0000
+        return allowed
+
     def policy(self, **kw):
         p = SandboxPolicy(**kw)
         p.rw_dirs = [str(self.cache)]

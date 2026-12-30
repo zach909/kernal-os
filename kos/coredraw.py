@@ -2,8 +2,8 @@
 
 One helper process per graphical session. It keeps the scene (what the app drew) to itself, so an app's
 drawing never touches the output picture; the output is made new each time from the scene, the bend around
-the mouse pointer, the status line, and the pointer or the password box. On a real screen the helper copies the
-output there itself; everywhere else Python reads it, through a read-only mapping.
+the mouse pointer, the status line, and the pointer or the password box. Python reads it through a read-only
+mapping, except on a real screen (``Screen``): that the helper opens itself, and Python never has the picture.
 
 ``Painter`` does what ``Scene`` in kos/display.py does, pixel for pixel, and that is what runs where
 ``kos-core`` is not built, unless ``kos/corebin/required`` forbids it. A helper that dies ends the
@@ -16,6 +16,8 @@ import fcntl
 import mmap
 import os
 import struct
+
+from typing import Optional
 
 from . import corelaunch
 from .corehelper import Helper
@@ -63,11 +65,10 @@ class Painter(Helper):
     Error = DrawError
     STOPPED = "the screen drawing program stopped"
 
-    def __init__(self, width: int, height: int, screen=None):
-        """``screen``: (descriptor, bytes from one row to the next) of the real display. Then every ``output``
-        is on it when the call returns, and ``shows`` is True."""
+    shows = False              # is the output on a real screen when ``output`` returns?
+
+    def __init__(self, width: int, height: int):
         super().__init__()
-        self.shows = screen is not None
         self.width, self.height = width, height
         self.out = None
         size = width * height * 4
@@ -76,8 +77,7 @@ class Painter(Helper):
             os.ftruncate(fd, size)
             fcntl.fcntl(fd, F_ADD_SEALS, F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW)
             self.out = mmap.mmap(fd, size, mmap.MAP_SHARED, mmap.PROT_READ)
-            extra = screen or ()
-            self._start("draw", *map(str, (fd, width, height, *extra)), pass_fds=(fd, *extra[:1]))
+            self._start("draw", *map(str, (fd, width, height)), pass_fds=(fd,))
         finally:
             os.close(fd)
 
@@ -96,7 +96,7 @@ class Painter(Helper):
         """Draw on the scene. Leaves out ops that cover fewer than ``smallest`` pixels; says how many."""
         return self._ask(DRAW, struct.pack("<I", smallest) + b"".join(map(pack_op, ops)))
 
-    def output(self, scale: int, status: str, pointer, box) -> mmap.mmap:
+    def output(self, scale: int, status: str, pointer, box) -> Optional[mmap.mmap]:
         """The finished picture. ``pointer`` is (x, y, heading, bend level) or None, ``box`` the password box's
         lines or None; with a box there is no pointer. Valid until the next call."""
         n, raw = _text(status)
@@ -111,3 +111,31 @@ class Painter(Helper):
         out, self.out = self.out, None
         if out is not None:
             out.close()
+
+
+class Screen(Painter):
+    """The real display, /dev/fb0, opened by the helper. ``output`` is on it when the call returns; it gives
+    nothing back. ``tty``: the console that must stop drawing over it. ``OSError`` if the display is no use."""
+    shows = True
+
+    def __init__(self, tty: Optional[int] = None):
+        Helper.__init__(self)
+        self.out = None
+        if tty is None:
+            self._start("screen", "-")
+        else:
+            copy = fcntl.fcntl(tty, fcntl.F_DUPFD_CLOEXEC, 3)      # the console is often 0, and that is the helper's pipe
+            try:
+                self._start("screen", str(copy), pass_fds=(copy,), console=True)
+            finally:
+                os.close(copy)
+        self.width, self.height = self._exchange(b"", lambda: struct.unpack("<II", self._read(8)))
+        if self.width:
+            return
+        self.close()
+        why, more = self.height & 0xFF, self.height >> 8
+        if why == 2:
+            raise OSError(f"framebuffer is {more}bpp; KOS needs 32bpp")
+        if why == 3:
+            raise OSError("the framebuffer's size makes no sense")
+        raise OSError(more, os.strerror(more), "/dev/fb0" if why == 1 else "the console")

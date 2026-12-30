@@ -21,10 +21,13 @@ class Helper:
         self._proc = None
         self._pid = 0
 
-    def _start(self, *args: str, pass_fds=()) -> None:
+    def _start(self, *args: str, pass_fds=(), console: bool = False) -> None:
+        """``console``: it must be able to ask something of our terminal, so it stays in our session. Either way
+        the Ctrl-C of a terminal does not reach it."""
         self._proc = subprocess.Popen(["kos-core", *args], executable=str(corelaunch.binary()), env={}, bufsize=0,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                      cwd="/", start_new_session=True, pass_fds=pass_fds)
+                                      cwd="/", pass_fds=pass_fds,
+                                      **({"process_group": 0} if console else {"start_new_session": True}))
         self._pid = os.getpid()
 
     def _running(self) -> bool:

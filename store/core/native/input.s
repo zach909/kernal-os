@@ -1,7 +1,8 @@
 # kos-core input WIDTH HEIGHT: turns what a keyboard and mouse send into KOS input events.
 #
-# A helper process, one per open keyboard (kos/coreinput.py). It never opens a device: kos/devices.py takes
-# the keyboard for itself and passes on the raw records. WIDTH and HEIGHT are how far the pointer can go.
+# A helper process (kos/coreinput.py). It never opens anything: it is given bytes, of a terminal or of a device.
+# Real keyboards and mice are read by devices.s, which uses what is here. WIDTH and HEIGHT are how far the
+# pointer can go.
 #
 #   request:   u32 length, u32 command, the bytes
 #   command 1  whole `struct input_event` records (24 bytes). Answer: u32 length, then the events as a JSON list.
@@ -119,17 +120,9 @@ in_keep:        .skip TERM_MAX
 
 .text
 cmd_input:                                          # rdi = argv
-    mov     rbx, rdi
-    mov     rdi, qword ptr [rbx + 16]
-    call    parse_side
-    mov     qword ptr [rip + in_width], rax
-    shr     eax, 1
-    mov     qword ptr [rip + in_x], rax
-    mov     rdi, qword ptr [rbx + 24]
-    call    parse_side
-    mov     qword ptr [rip + in_height], rax
-    shr     eax, 1
-    mov     qword ptr [rip + in_y], rax
+    mov     rsi, qword ptr [rdi + 24]
+    mov     rdi, qword ptr [rdi + 16]
+    call    pointer_room
     mov     edi, PR_SET_DUMPABLE
     xor     esi, esi
     call    prctl0
@@ -175,6 +168,32 @@ cmd_input:                                          # rdi = argv
 .Lin_settings:
     cmp     dword ptr [rip + in_head], 4
     jne     strict_exit
+    call    set_layout
+    jmp     .Lin_answer
+
+.Lin_terminal:
+    call    terminal
+
+.Lin_answer:
+    call    send_events
+    jmp     .Linput
+
+# How far the pointer can go, from the strings at rdi and rsi. It starts in the middle.
+pointer_room:
+    push    rsi
+    call    parse_side
+    mov     qword ptr [rip + in_width], rax
+    shr     eax, 1
+    mov     qword ptr [rip + in_x], rax
+    pop     rdi
+    call    parse_side
+    mov     qword ptr [rip + in_height], rax
+    shr     eax, 1
+    mov     qword ptr [rip + in_y], rax
+    ret
+
+# The owner's keyboard, from the four bytes at rbx
+set_layout:
     movzx   eax, byte ptr [rbx]
     movzx   ecx, byte ptr [rbx + 1]
     movzx   edx, byte ptr [rbx + 2]
@@ -192,13 +211,10 @@ cmd_input:                                          # rdi = argv
     mov     dword ptr [rip + in_have], 1
     mov     dword ptr [rip + in_caps], 0
     mov     dword ptr [rip + in_accent], 0
+    ret
 
-    jmp     .Lin_answer
-
-.Lin_terminal:
-    call    terminal
-
-.Lin_answer:
+# Closes the list at msg_out, which ends at r12, and sends it. Then wipes it, and what was read up to rbp.
+send_events:
     mov     byte ptr [r12], ']'
     inc     r12
     lea     rsi, [rip + msg_out]
@@ -216,6 +232,7 @@ cmd_input:                                          # rdi = argv
     add     rsi, rax
     sub     rdx, rax
     jnz     1b
+wipe_events:
     xor     eax, eax
     lea     rdi, [rip + msg_out]
     mov     rcx, r12
@@ -225,7 +242,7 @@ cmd_input:                                          # rdi = argv
     mov     rcx, rbp
     sub     rcx, rdi
     rep stosb
-    jmp     .Linput
+    ret
 
 # The record at rbx: s64, s64 time, u16 type, u16 code, s32 value.
 one_record:

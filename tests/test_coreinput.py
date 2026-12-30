@@ -13,7 +13,7 @@ from unittest import mock
 
 from kos import corelaunch, coreinput, devices, keylayout
 from kos.coreinput import InputError, TerminalKeys, Translator
-from kos.devices import _NAMED, _US, INPUT_EVENT, EvdevDevices, EvdevTranslator
+from kos.devices import _NAMED, _US, INPUT_EVENT, EvdevTranslator
 from kos.keylayout import CAPS, LAYOUTS, Settings
 from kos.term import KeyParser
 from tests.test_corelaunch import NATIVE, Native
@@ -251,59 +251,6 @@ class TestTheHelper(Input):
                 t = Translator(8, 8)
                 with self.assertRaises(InputError, msg=body):
                     t.feed(tap(30))
-
-
-class TestDevices(Input):
-    """EvdevDevices with pipes in place of /dev/input, which this machine may not have."""
-
-    def open(self, refuse=(), **kw):
-        self.grabbed = []
-
-        def fake_open(this, path):
-            if path in refuse:
-                raise devices.DeviceError("already grabbed")
-            r, w = os.pipe()
-            self.addCleanup(os.close, w)
-            os.set_blocking(r, False)
-            this._fds.append(r)
-            self.grabbed.append((r, w))
-        with mock.patch.object(devices, "find_evdev", return_value=["/dev/input/event0", "/dev/input/event1"]), \
-                mock.patch.object(EvdevDevices, "_open", fake_open):
-            return EvdevDevices(80, 24, **kw)
-
-    def test_a_key_goes_through_the_assembly(self):
-        d = self.open(keyboard=Settings("german"))
-        self.assertIsInstance(d.tr, Translator)
-        self.assertTrue(d.reads_us_for_passwords)
-        r, w = self.grabbed[0]
-        os.write(w, tap(21))
-        self.assertEqual(d.read(r), [{"type": "key", "key": "z", "plain": "y"}])
-        d.set_keyboard(Settings("us"))
-        os.write(w, tap(21))
-        self.assertEqual(d.read(r), [{"type": "key", "key": "y"}])
-        proc = d.tr._proc
-        d.close()
-        self.assertIsNotNone(proc.poll())
-
-    def test_a_keyboard_someone_else_has_leaves_nothing_open(self):
-        with self.assertRaises(devices.DeviceError):
-            self.open(refuse=("/dev/input/event1",))
-        with self.assertRaises(OSError):
-            os.fstat(self.grabbed[0][0])
-
-    def test_missing_where_it_is_required_takes_no_keyboard(self):
-        empty = self.tmp.joinpath("empty")
-        empty.mkdir()
-        empty.joinpath("required").touch()
-        with mock.patch.object(corelaunch, "COREBIN", empty), self.assertRaisesRegex(InputError, "missing"):
-            self.open()
-        self.assertEqual(self.grabbed, [])
-
-    def test_python_does_it_where_kos_core_is_not_built(self):
-        with mock.patch.object(corelaunch, "available", return_value=False):
-            d = self.open()
-        self.assertIsInstance(d.tr, EvdevTranslator)
-        d.close()
 
 
 if __name__ == "__main__":

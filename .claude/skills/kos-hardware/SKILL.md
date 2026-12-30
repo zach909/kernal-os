@@ -16,8 +16,8 @@ Only the OS touches hardware. Apps get commands, never devices.
 
 | Hardware | Opened by | Notes |
 |---|---|---|
-| Display `/dev/fb0` | `FbdevBackend` in `kos/display.py` | only on a real console VT; falls back to the terminal backend |
-| Mouse / keyboard `/dev/input` | `EvdevDevices` in `kos/devices.py` | opened with `EVIOCGRAB` (exclusive); mouse not opened until booted |
+| Display `/dev/fb0` | `kos-core screen` (`draw.s`), started by `FbdevBackend` in `kos/display.py`, whose Python is the fallback | only on a real console VT; falls back to the terminal backend |
+| Mouse / keyboard `/dev/input` | `kos-core devices` (`devices.s`), started by `EvdevDevices` in `kos/devices.py`; `_Evdev` there is the fallback | opened with `EVIOCGRAB` (exclusive); mouse not opened until booted |
 | Administrator keyboard | `kos/admin.py` (`open_admin_devices`, `AdminPrompter`) | grabs the keyboards; refuses if another process holds one |
 | `/dev/kvm`, `/dev/vhost-vsock` | `kos/cells.py` | kernel cells |
 | Device tree (read-only sysfs, no `/dev` opens) | `kos/hardware.py` (`scan`) | `kos hardware scan` maps devices and connections into `<state>/permissions/hardware/`; password action `hardware.scan`, authorized before anything is read; never reads serials or MACs |
@@ -54,7 +54,8 @@ the moment it looks (every 2 s), not ones opened and closed between looks.
 
 ## Working without hardware
 
-This container has **no** KVM, vhost-vsock, framebuffer or evdev. So:
+This container has **no** KVM, vhost-vsock, framebuffer or evdev. `tests/fakedev.py` stands in for the last two
+(`tests/test_coredevices.py`). So:
 
 - Use `HeadlessBackend` (display), `ScriptedDevices` / `EvdevTranslator`
   (input) and `ScriptedPrompter` (passwords). The admin tests use fakes.
