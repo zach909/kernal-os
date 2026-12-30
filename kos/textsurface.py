@@ -53,10 +53,9 @@ class TextSurface:
 
     def __init__(self, out_fd: int, cols: int, rows: int, app_name: str, *,
                  clock: Callable[[], int] = time.monotonic_ns):
-        self.fd = out_fd
         self.cols, self.rows = max(MIN_WIDTH, cols), rows
         self.app = plain(app_name)
-        self.writer = termtext.terminal(self.cols, rows)
+        self.writer = termtext.terminal(self.cols, rows, out_fd)
         self.clock = clock
         self.title = ""
         self.lines: list[str] = []
@@ -146,4 +145,4 @@ class TextSurface:
             self._printed_status = self.status
             out += self._os(self.status.strip())
         if out:
-            termtext.write_all(self.fd, self.writer.transcript(out))
+            self.writer.transcript(out)

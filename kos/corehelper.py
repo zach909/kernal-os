@@ -56,6 +56,22 @@ class Helper:
                 raise self.Error(self.STOPPED) from None
             raise
 
+    def _finish(self, last: bytes, seconds: int) -> int:
+        """Send a last request and let the helper end by itself, or end it when the time is up. Its status, 0 if
+        all is well. Only closing the pipes would not do: a child of ours may still have them."""
+        proc = self._proc
+        try:
+            proc.stdin.write(last)
+        except OSError:
+            pass
+        for pipe in (proc.stdin, proc.stdout):
+            pipe.close()
+        try:
+            return proc.wait(seconds)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            return proc.wait()
+
     def close(self) -> None:
         proc, self._proc = self._proc, None
         if proc is None:

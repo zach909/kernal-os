@@ -1,9 +1,9 @@
 """The real keyboards and mice, read by ``kos-core devices``, and what keys and mouse mean (store/core/native).
 
 ``Devices`` is a helper process that finds the devices, takes them so that nothing else can read them, and says
-what their owner does: Python never opens /dev/input and never sees a raw record (devices.s). ``TerminalKeys``
-does what ``term.KeyParser`` does with the bytes of a terminal (input.s). ``Translator`` gives the events of raw
-records it is handed; only the tests need it. The Python versions, in kos/devices.py and kos/term.py, are what
+what their owner does: Python never opens /dev/input and never sees a raw record (devices.s). A
+terminal is read by ``kos-core tty`` (kos/term.py). ``Translator`` and ``TerminalKeys`` give the events of raw records
+and of a terminal's bytes that they are handed (input.s); only the tests need them. The Python versions, in kos/devices.py and kos/term.py, are what
 runs where ``kos-core`` is not built, unless ``kos/corebin/required`` forbids it. A helper that dies ends the
 session (``InputError``), and the kernel gives its devices back.
 """
@@ -40,7 +40,7 @@ def available() -> bool:
     return False
 
 
-class _Input(Helper):
+class Input(Helper):
     Error = InputError
     STOPPED = "the keyboard program stopped"
 
@@ -63,7 +63,7 @@ def _settings(keyboard: keylayout.Settings) -> bytes:
     return bytes((list(keylayout.LAYOUTS).index(keyboard.layout), keyboard.repeat == "off", CAPS[keyboard.caps], 0))
 
 
-class Devices(_Input):
+class Devices(Input):
     """The keyboards (``kind`` "keyboard") or the mice ("mouse"), from now on nobody else's. ``taken`` says which.
     ``OSError`` if there is none, or something else has one."""
 
@@ -109,7 +109,7 @@ class Devices(_Input):
         return self._exchange(b"", self._answer)
 
 
-class Translator(_Input):
+class Translator(Input):
     def __init__(self, width: int, height: int, keyboard: Optional[keylayout.Settings] = None):
         super().__init__()
         self.keyboard = None
@@ -130,7 +130,7 @@ class Translator(_Input):
         return out
 
 
-class TerminalKeys(_Input):
+class TerminalKeys(Input):
     def __init__(self):
         super().__init__()
         self._start("input", "1", "1")                 # a terminal says itself where the pointer is

@@ -10,13 +10,12 @@ Still goes through the same gate as everything else: nothing is shown to the
 app, and nothing from the app is printed, until the device that produced it
 has been booted with the password, and every line still passes through
 ``validate_app_message``/``clean_text`` so an app can't use escape sequences
-to take over the terminal.
+to take over the terminal. The lines are written by kos/termtext.py, which lets only plain ASCII through.
 """
 
 from __future__ import annotations
 
 import json
-import os
 from typing import Optional
 
 from . import termtext
@@ -27,10 +26,9 @@ class CmdSurface:
     """Drop-in replacement for TUISurface/GraphicalSurface in cmd mode."""
 
     def __init__(self, out_fd: int, cols: int, rows: int, app_name: str):
-        self.fd = out_fd
         self.cols, self.rows = cols, rows
         self.app = app_name
-        self.writer = termtext.terminal(cols, rows)
+        self.writer = termtext.terminal(cols, rows, out_fd)
         self.has_content = True  # no "first frame" to wait for; commands print as they arrive
         self.modal: Optional[Modal] = None
         self.pointer = None
@@ -57,12 +55,11 @@ class CmdSurface:
     def emit(self, direction: str, cmd: dict) -> None:
         """Called by the session for every command sent to, or received from,
         the app - the one place cmd-mode output happens."""
-        line = f"{direction} {json.dumps(cmd, separators=(',', ':'))}\n"
-        os.write(self.fd, line.encode())
+        self.writer.command(direction == "<", json.dumps(cmd, separators=(",", ":")))
 
     def render(self) -> None:
         if self.modal:
-            termtext.write_all(self.fd, self.writer.box(modal_lines(self.modal)))
+            self.writer.box(modal_lines(self.modal))
 
     def close(self) -> None:
         self.writer.close()

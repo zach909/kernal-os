@@ -1,8 +1,8 @@
 # kos-core input WIDTH HEIGHT: turns what a keyboard and mouse send into KOS input events.
 #
 # A helper process (kos/coreinput.py). It never opens anything: it is given bytes, of a terminal or of a device.
-# Real keyboards and mice are read by devices.s, which uses what is here. WIDTH and HEIGHT are how far the
-# pointer can go.
+# Real keyboards and mice are read by devices.s and a terminal by tty.s, which use what is here; this command
+# itself is what the tests compare with Python. WIDTH and HEIGHT are how far the pointer can go.
 #
 #   request:   u32 length, u32 command, the bytes
 #   command 1  whole `struct input_event` records (24 bytes). Answer: u32 length, then the events as a JSON list.
@@ -69,6 +69,31 @@
 .equ K_THIRD_CAPITAL, 8
 .equ K_CHORD, 10
 .equ K_SIZE, 12
+
+# A seccomp filter for a helper that waits for more than one thing: read, write, poll, exit, and the one ioctl
+# `allowed`. restart_syscall is poll, going on after it was stopped.
+.macro HELPER_FILTER name allowed
+.balign 8
+\name:
+    BPF     0x20, 0, 0, 4                           # load arch
+    BPF     0x15, 0, 9, 0xC000003E                  # x86-64?
+    BPF     0x20, 0, 0, 0                           # load the system call number
+    BPF     0x15, 8, 0, SYS_read
+    BPF     0x15, 7, 0, SYS_write
+    BPF     0x15, 6, 0, SYS_poll
+    BPF     0x15, 5, 0, SYS_restart_syscall
+    BPF     0x15, 4, 0, SYS_exit
+    BPF     0x15, 0, 2, SYS_ioctl
+    BPF     0x20, 0, 0, 24                          # what is asked of the device
+    BPF     0x15, 1, 0, \allowed
+    BPF     0x06, 0, 0, 0x80000000                  # kill the process
+    BPF     0x06, 0, 0, 0x7FFF0000                  # allow
+\name\()_end:
+.if (\name\()_end - \name) / 8 - HELPER_FILTER_LEN
+.error "HELPER_FILTER_LEN is not its length"
+.endif
+.endm
+.equ HELPER_FILTER_LEN, 13
 
 .section .rodata
 word_input:     .asciz "input"
@@ -177,6 +202,27 @@ cmd_input:                                          # rdi = argv
 .Lin_answer:
     call    send_events
     jmp     .Linput
+
+# From here on only what the HELPER_FILTER at rsi allows. rdi = room for a struct sock_fprog.
+enter_filter:
+    mov     qword ptr [rdi], HELPER_FILTER_LEN
+    mov     qword ptr [rdi + 8], rsi
+    push    rdi
+    mov     edi, PR_SET_NO_NEW_PRIVS
+    mov     esi, 1
+    call    prctl0
+    pop     rdx
+    test    rax, rax
+    js      refuse
+    mov     edi, PR_SET_SECCOMP
+    mov     esi, SECCOMP_MODE_FILTER
+    xor     r10d, r10d
+    xor     r8d, r8d
+    mov     eax, SYS_prctl
+    syscall
+    test    rax, rax
+    js      refuse
+    ret
 
 # How far the pointer can go, from the strings at rdi and rsi. It starts in the middle.
 pointer_room:

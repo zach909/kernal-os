@@ -156,18 +156,6 @@ class TestTerminal(Input):
                 self.same(pair, b"".join(rng.choice(pieces) if rng.random() < .8 else rng.randbytes(2).replace(b"\xed", b"\xee")
                                          for _ in range(rng.randrange(25))))
 
-    def test_the_session_uses_it_and_closes_it(self):
-        r, w = os.pipe()
-        self.addCleanup(os.close, r)
-        self.addCleanup(os.close, w)
-        d = devices.TerminalDevices(mock.Mock(in_fd=r), cell_to_pixels=True)
-        self.assertIsInstance(d.parser, TerminalKeys)
-        os.write(w, b"\x1b[<0;5;3M")
-        self.assertEqual(d.read(r), [{"type": "button", "button": "left", "pressed": True, "x": 4, "y": 4}])
-        proc = d.parser._proc
-        d.close()
-        self.assertIsNotNone(proc.poll())
-
 
 class TestTheHelper(Input):
     def test_ctrl_q_always_gets_out_and_ctrl_c_never_does(self):

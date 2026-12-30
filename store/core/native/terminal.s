@@ -1,18 +1,20 @@
-# kos-core terminal COLS ROWS: what KOS writes on a terminal.
+# kos-core terminal COLS ROWS [FD]: what KOS writes on a terminal.
 #
 # A helper process, one per session that is shown on a terminal (kos/coreterm.py). It is given text and
-# pixels and gives back the bytes to write: the text page, the plain transcript, the picture made of half
-# blocks, and the password box. Every escape sequence in them is one of those below. A character of an app,
+# pixels and writes them on the terminal, descriptor FD: the text page, the plain transcript, the picture made of half
+# blocks, the commands of the cmd mode, and the password box. Every escape sequence in them is one of those below. A character of an app,
 # of a window title or of a file name that could be part of one comes out as "?".
 #
 #   request:   u32 length, u32 command, the bytes
+#              With ON_TERMINAL in the command the bytes go to the terminal, and the answer is only its end.
 #   answer:    pieces, each u32 length and the bytes; a piece of length 0 ends it
 #   command 1  the text page. Strings: app, title, status, the app's status; then the lines; then the box.
 #   command 2  the transcript. Per entry u32 who (0 the OS, 1 the app) and a string.
 #   command 3  the password box alone.
 #   command 4  the picture. The status as a string, the box, then COLS x 2*(ROWS-1) pixels of 0x00RRGGBB. Only
 #              the rows that changed since the last picture are in the answer.
-#   commands 5 to 7  the `chars` mode: see chars.s
+#   commands 5 to 7  the `chars` mode: see chars.s. 5 and 7 are never for the terminal.
+#   command 8  a line of the `cmd` mode: u32 who (0 to the app, 1 from it), and the rest is its ASCII text.
 #   a string:  u32 characters, and then 32-bit code points
 #   lines:     u32 how many, then a string each. The box is lines too; 0 lines is no box.
 # Anything out of range ends the process with status 126.
@@ -22,6 +24,7 @@
 # Always:  r12 = next byte of the answer, r15 = next byte of the request, rbp = its end.
 
 .equ TERM_REQUEST, 9 << 20
+.equ ON_TERMINAL, 1 << 31
 .equ TERM_CELLS, 1 << 20                # COLS * ROWS at the most
 .equ TERM_PIECE, 1 << 16
 .equ TERM_ROOM, 256                     # more than anything written between two looks at the room left
@@ -66,6 +69,8 @@ term_box_x:     .skip 8
 term_box_y:     .skip 8
 term_drawn:     .skip 4                 # term_before is what the terminal shows
 term_filter:    .skip 4                 # FILTER_*
+term_fd:        .skip 4                 # the terminal, or 0
+term_to:        .skip 4                 # where the bytes go now: 1 is the answer
 term_status_n:  .skip 4                 # characters of the status it shows, + 1; 0 is nothing yet
 .balign 8
 term_strings:   .skip 4 * 16            # of command 1: where, how many
@@ -88,7 +93,14 @@ cmd_terminal:                                       # rdi = argv
     imul    rax, r12
     cmp     rax, TERM_CELLS
     ja      usage
-    mov     edi, PR_SET_DUMPABLE
+    mov     rdi, qword ptr [rbx + 32]
+    test    rdi, rdi
+    jz      1f
+    call    parse_fd
+    cmp     eax, 3
+    jl      usage
+    mov     dword ptr [rip + term_fd], eax
+1:  mov     edi, PR_SET_DUMPABLE
     xor     esi, esi
     call    prctl0
     test    rax, rax
@@ -111,8 +123,19 @@ cmd_terminal:                                       # rdi = argv
     mov     rsi, r15
     call    read_exactly
     lea     r12, [rip + term_out + 4]
+    mov     dword ptr [rip + term_to], 1
     mov     eax, dword ptr [rip + term_head + 4]
-    xor     ecx, ecx
+    btr     eax, 31                                 # ON_TERMINAL
+    jnc     1f
+    mov     ecx, dword ptr [rip + term_fd]
+    test    ecx, ecx
+    jz      strict_exit
+    mov     dword ptr [rip + term_to], ecx
+    cmp     eax, 5                                  # numbers for Python, not text
+    je      strict_exit
+    cmp     eax, 7
+    je      strict_exit
+1:  xor     ecx, ecx
     cmp     eax, 2
     sete    cl
     mov     dword ptr [rip + term_filter], ecx      # FILTER_PRINTABLE for the transcript
@@ -129,8 +152,12 @@ cmd_terminal:                                       # rdi = argv
     dec     eax
     jz      7f
     dec     eax
+    jz      8f
+    dec     eax
     jnz     strict_exit
-    call    chars_dump
+    call    term_command
+    jmp     4f
+8:  call    chars_dump
     jmp     4f
 5:  call    term_picture
     jmp     4f
@@ -148,6 +175,7 @@ cmd_terminal:                                       # rdi = argv
     jne     strict_exit                             # something was left over
     call    flush
     mov     dword ptr [rip + term_out], 0           # the end
+    mov     dword ptr [rip + term_to], 1
     lea     rsi, [rip + term_out]
     mov     edx, 4
     call    write_out
@@ -213,7 +241,7 @@ take_box:
 
 # ---- the answer ----
 write_out:                                          # edx bytes at rsi
-1:  mov     edi, 1
+1:  mov     edi, dword ptr [rip + term_to]
     mov     eax, SYS_write
     syscall
     cmp     rax, -EINTR
@@ -234,7 +262,11 @@ flush:
     test    eax, eax
     jz      1f
     mov     dword ptr [rsi], eax
-    call    write_out
+    cmp     dword ptr [rip + term_to], 1
+    je      2f
+    add     rsi, 4                                  # a terminal gets no lengths
+    sub     rdx, 4
+2:  call    write_out
     lea     r12, [rip + term_out + 4]
 1:  ret
 
@@ -597,6 +629,33 @@ term_transcript:
     jnz     1b
     jmp     term_transcript
 9:  ret
+
+# ---- command 8 ----
+# Only what json.dumps can give is let through, so the next line always starts with our own sign.
+term_command:
+    call    next_u32
+    cmp     eax, 1
+    ja      strict_exit
+    lea     eax, [rax*2]                            # '>' or '<'
+    neg     eax
+    add     eax, '>'
+    call    put_utf8
+    mov     eax, ' '
+    call    put_utf8
+1:  cmp     r15, rbp
+    je      3f
+    movzx   eax, byte ptr [r15]
+    inc     r15
+    lea     ecx, [rax - 0x20]
+    cmp     ecx, 0x7E - 0x20
+    jbe     2f
+    mov     eax, '?'
+2:  call    put_utf8
+    jmp     1b
+3:  call    room
+    mov     word ptr [r12], 0x0A0D
+    add     r12, 2
+    ret
 
 # ---- command 4 ----
 term_picture:

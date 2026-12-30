@@ -8,7 +8,8 @@
 #   kos-core screen TTYFD                    the same on the real display, which it opens itself
 #   kos-core devices keyboard|mouse WIDTH HEIGHT   take the real keyboards or mice and read them (devices.s)
 #   kos-core input WIDTH HEIGHT              what the keys and the mouse mean (input.s, layouts.s)
-#   kos-core terminal COLS ROWS              what to write on a terminal (terminal.s, chars.s, printable.s)
+#   kos-core tty INFD OUTFD full|plain       take the terminal, read it, give it back (tty.s)
+#   kos-core terminal COLS ROWS [FD]         what to write on a terminal (terminal.s, chars.s, printable.s)
 #   kos-core sha256 FD                       print the SHA-256 of an open file (sha256.s; for tests)
 #
 # No C library, no dynamic linker, no heap: it talks to the kernel with `syscall` and nothing else,
@@ -108,10 +109,20 @@ _start:
     lea     rsi, [rip + word_terminal]
     call    same
     jne     1f
-    cmp     r12, 4
-    jne     usage
     mov     rdi, r13
-    jmp     cmd_terminal
+    cmp     r12, 4
+    je      cmd_terminal
+    cmp     r12, 5
+    je      cmd_terminal
+    jmp     usage
+1:  mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_tty]
+    call    same
+    jne     1f
+    mov     rdi, r13
+    cmp     r12, 5
+    je      cmd_tty
+    jmp     usage
 1:  cmp     r12, 3
     jne     usage
     mov     rdi, qword ptr [r13 + 8]
@@ -225,6 +236,7 @@ parse_fd:
 .include "pointer.s"
 .include "input.s"
 .include "devices.s"
+.include "tty.s"
 .include "terminal.s"
 .include "chars.s"
 

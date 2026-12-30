@@ -316,6 +316,9 @@ class TestSettings(unittest.TestCase):
         class Term:
             def size(self):
                 return 80, 24
+
+            def read_keys(self):
+                pass
         with mock.patch.dict(os.environ, {"KOS_ROOT": self.home.name}), mock.patch.object(cli.os.path, "exists", return_value=False):
             surface, _ = cli._build_surface("graphical", "x", Term())
         self.assertIsInstance(surface, W.StandingSurface)

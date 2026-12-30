@@ -3,7 +3,7 @@
 The app sends ``screen`` commands (a title, some lines, a status). The OS lays
 them out full-screen with its own title bar and status bar. The status bar
 always shows which devices the app has been given, and it is drawn by the OS,
-so an app cannot pretend it has no keyboard access. The bytes are made in kos/termtext.py.
+so an app cannot pretend it has no keyboard access. It is written on the terminal by kos/termtext.py.
 """
 
 from __future__ import annotations
@@ -16,10 +16,9 @@ from .display import Modal, modal_lines
 
 class TUISurface:
     def __init__(self, out_fd: int, cols: int, rows: int, app_name: str):
-        self.fd = out_fd
         self.cols, self.rows = cols, rows
         self.app = app_name
-        self.writer = termtext.terminal(cols, rows)
+        self.writer = termtext.terminal(cols, rows, out_fd)
         self.title = ""
         self.lines: list[str] = []
         self.app_status = ""
@@ -48,8 +47,8 @@ class TUISurface:
         return x, y - 1  # row 0 is the OS title bar
 
     def render(self) -> None:
-        termtext.write_all(self.fd, self.writer.page(self.app, self.title, self.status, self.app_status, self.lines,
-                                                     modal_lines(self.modal) if self.modal else []))
+        self.writer.page(self.app, self.title, self.status, self.app_status, self.lines,
+                         modal_lines(self.modal) if self.modal else [])
 
     def close(self) -> None:
         self.writer.close()

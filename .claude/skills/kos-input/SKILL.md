@@ -27,7 +27,7 @@ mouse/keyboard --> devices.py (OS only) --> session.py route() --> app (as a com
 | Terminal and evdev devices, key translation | `kos/devices.py` |
 | Opening and reading the real devices in assembly, used when `kos-core` is built | `store/core/native/devices.s`, `kos/coreinput.py` |
 | The same key and mouse translation in assembly | `store/core/native/input.s` |
-| Key parser for terminals | `kos/term.py` |
+| Taking a terminal, reading it, giving it back; the key parser | `kos/term.py`, in assembly `store/core/native/tty.s` (`tests/test_coretty.py`) |
 | Routing, booting, overlay, Ctrl-Q, copy and paste | `kos/session.py` |
 | Command shapes the app receives | `kos/protocol.py` |
 

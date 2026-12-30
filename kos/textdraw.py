@@ -142,7 +142,7 @@ class TextDrawSurface:
         if ascii_only is None:
             ascii_only = os.environ.get("KOS_CHARS_ASCII") == "1" or os.environ.get("TERM") in ("dumb", "vt100")
         self.ascii = bool(ascii_only)
-        self.writer = coreterm.Writer(self.cols, self.rows) if coreterm.available() else None      # it has the grid
+        self.writer = coreterm.Writer(self.cols, self.rows, out_fd if out_fd >= 0 else None) if coreterm.available() else None      # it has the grid
         self._grid: list[list[Cell]] = [] if self.writer else [[BLANK] * self.cols for _ in range(self.body)]
         self.status = ""
         self.modal: Optional[Modal] = None
@@ -317,12 +317,13 @@ class TextDrawSurface:
 
     def compose(self) -> str:
         """The whole screen as one string of the OS's own escape sequences and vetted characters."""
-        return self._screen().decode()
+        return self._screen(show=False).decode()
 
-    def _screen(self) -> bytes:
+    def _screen(self, show: bool) -> bytes:
+        """Written on the terminal if ``show`` and ``kos-core`` does it; else what is to be written."""
         if self.writer:
             return self.writer.chars_screen(self.app, self.status, self.last_dropped, self.pointer,
-                                            modal_lines(self.modal) if self.modal else [], self.ascii)
+                                            modal_lines(self.modal) if self.modal else [], self.ascii, show)
         w = self.cols
         shades = _SHADES[self.ascii]
         out = ["\x1b[H"]
@@ -356,7 +357,7 @@ class TextDrawSurface:
         return "".join(out).encode()
 
     def render(self) -> None:
-        termtext.write_all(self.fd, self._screen())
+        termtext.write_all(self.fd, self._screen(show=True))
 
 
 def safe_text(s: str, ascii_only: bool = False) -> str:
