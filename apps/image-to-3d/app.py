@@ -1,7 +1,8 @@
 """Image to 3D: a picture in, a solid thing out that can be turned round and saved.
 
 This file is the screen: which picture, the thing found in it, the solid beside it, and the keys. The work is in
-``pictures.py`` (open the file), ``outline.py``, ``perspective.py``, ``light.py``, ``solid.py`` and ``mesh.py``.
+``pictures.py`` (open the file), ``outline.py``, ``perspective.py``, ``light.py``, ``parts.py`` (what it is made of), ``solid.py`` and
+``mesh.py``.
 
 It asks the OS for two things. ``picture.open`` gives it one picture file's bytes (the OS asks the password and refuses
 anything that is not a picture); saving is the OS's guarded file write, which asks the password and scans the file."""
@@ -21,6 +22,8 @@ SHAPES = (None, *solid.KINDS)
 SHAPE_NAMES = {None: "auto", solid.ROUND: "round", solid.MIRROR: "mirror", solid.TWIST: "twist (S)", solid.SIDE: "S from the side",
                solid.PLAIN: "one-sided"}
 MOST_TEXT = 200_000             # what one guarded write takes
+PART_COLORS = ("#5aff8c", "#ff9a3c", "#5ab4ff", "#ff6eb4", "#f0dc50", "#b48cff", "#5ae6e6", "#ffffff")
+TOGETHER, APART, ONE = "together", "apart", "one piece"        # ways to show the parts; a number is that part alone
 RAMP = " .:-=+*#%@"
 
 
@@ -34,6 +37,7 @@ class Screen:
         self.note, self.path = "", ""
         self.solid = self.mesh = self.picture = None
         self.turn, self.tilt, self.thick, self.kind, self.seed = 30, 15, 4, None, None      # thick: in quarters
+        self.view, self.pieces = TOGETHER, {}   # how the parts are shown, and their meshes for each step
         self.drag = None                # where the mouse was when it began to turn the solid
         self.bends, self.hover = True, None     # does the mouse bend space, and where it is over the solid
         self.still = None               # (what it was drawn from, the drawing commands of the picture's half)
@@ -84,8 +88,37 @@ class Screen:
             self.solid = self.mesh = None
             self.note = str(e)
             return
-        self.mesh = mesh.make(self.solid)
+        self.view, self.pieces = TOGETHER, {}
+        self.mesh = self.shape()
         self.note = self.about()
+
+    def shape(self, step=1):
+        """The mesh of what is shown now: the parts together, pulled apart, one of them, or the thing as one piece."""
+        s = self.solid
+        if not s.parts or self.view == ONE:
+            return mesh.make(s, step)
+        if step not in self.pieces:
+            self.pieces[step] = [mesh.make(p, step) for p in s.parts]
+        if self.view in (TOGETHER, APART):
+            return mesh.join(self.pieces[step], 0.6 if self.view == APART else 0.0)
+        return self.pieces[step][self.view]
+
+    def next_view(self):
+        """The next way to show the parts, and what the note says about it."""
+        ways = [TOGETHER, APART, *range(len(self.solid.parts)), ONE]
+        self.view = v = ways[(ways.index(self.view) + 1) % len(ways)]
+        self.mesh = self.shape()
+        if v == TOGETHER:
+            self.note = self.about()
+        elif v == APART:
+            self.note = f"The {len(self.solid.parts)} parts pulled apart. Save keeps each as an object of its own."
+        elif v == ONE:
+            self.note = "Taken as one piece, not as parts."
+        else:
+            one = self.solid.parts[v]
+            kind = "a cylinder" if one.cylinder else {solid.ROUND: "the same all the way round", solid.MIRROR: "mirrored",
+                                                      solid.TWIST: "twisted"}.get(one.symmetry.kind, "not symmetrical")
+            self.note = f"Part {v + 1} of {len(self.solid.parts)}: {kind}. Save keeps this part alone."
 
     def about(self):
         s = self.solid
@@ -98,11 +131,13 @@ class Screen:
         side = " ".join(w for w in (("top" if y < 0 else "bottom") if abs(y) > 0.3 else "",
                                     ("left" if x < 0 else "right") if abs(x) > 0.3 else "") if w) or "the front"
         kind += ", with the label in front of it taken off" if s.label else ""
+        if s.parts:
+            kind = f"{len(s.parts)} parts, together {kind}"
         return f"Shape: {kind}. Light from {side}. {len(s.own_directions)} perspective points."
 
     def save(self, path):
         for step in (1, 2, 3, 4, 6):
-            text = mesh.obj(self.thicker(mesh.make(self.solid, step)))
+            text = mesh.obj(self.thicker(self.shape(step)))
             if len(text) <= MOST_TEXT:
                 break
         else:
@@ -241,14 +276,20 @@ class Screen:
         else:
             (x, y, side), (sx, sy, big) = self.layout()
             s = self.solid
-            before, half = (self.picture, s, x, y, side), len(c.ops)
+            before, half = (self.picture, s, x, y, side, self.view), len(c.ops)
             if self.still and all(a is b or a == b for a, b in zip(self.still[0], before)):
                 c.ops += self.still[1]              # only the solid changes while the mouse moves
             else:
                 self.draw_picture(c, x, y, side, 1300, s.mask if s else None)
                 if s:
                     size = self.shown(side)[0]
-                    self.edge(c, s.mask, x, y, size, "#5aff8c")
+                    if s.parts and self.view != ONE:
+                        # the biggest last: its line stays whole where the parts overlap
+                        for i, one in reversed(list(enumerate(s.parts))):
+                            if self.view in (TOGETHER, APART, i):
+                                self.edge(c, one.mask, x, y, size, PART_COLORS[i % len(PART_COLORS)])
+                    else:
+                        self.edge(c, s.mask, x, y, size, PART_COLORS[0])
                     self.draw_lamp(c, x, y, size)
                 self.still = before, c.ops[half:]
             if s:
@@ -298,6 +339,7 @@ class Screen:
             return [("enter", "Open" if self.entries else "Look for pictures"), ("o", "Type a path")]
         return [("o", "Open"), ("left", "<"), ("right", ">"), ("up", "^"), ("down", "v"), ("-", "Thin"), ("+", "Thick"),
                 ("b", "Shape: " + SHAPE_NAMES[self.kind]),
+                *([("p", "Parts: " + (self.view if isinstance(self.view, str) else str(self.view + 1)))] if self.solid and self.solid.parts else []),
                 *([("m", "Bend: " + ("on" if self.bends else "off"))] if self.app.mode == "graphical" else []), ("s", "Save")]
 
     def draw_keys(self, c):
@@ -395,6 +437,8 @@ class Screen:
             self.note = f"Thickness: {self.thick * 25} percent"
         elif k == "m":
             self.bends = not self.bends
+        elif k == "p" and self.solid.parts:
+            self.next_view()
         elif k == "b":
             self.kind = SHAPES[(SHAPES.index(self.kind) + 1) % len(SHAPES)]
             self.make()

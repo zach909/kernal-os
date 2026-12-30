@@ -572,6 +572,168 @@ class TestMesh(unittest.TestCase):
         self.assertEqual({int(v) for f in faces for v in f.split()[1:]} - set(range(1, len(m.points) + 1)), set())
 
 
+def either(*surfaces):
+    """Several surfaces in one: where they overlap, the one nearest to you."""
+    def f(x, y):
+        return max((v for v in (one(x, y) for one in surfaces) if v), key=lambda v: v[0], default=None)
+    return f
+
+
+def bar(ax, ay, bx, by, r):
+    """A round bar from (ax, ay) to (bx, by), with round ends."""
+    def near(x, y):
+        k = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)
+        k = max(0.0, min(1.0, k))
+        return x - ax - k * (bx - ax), y - ay - k * (by - ay), r
+    return tube(near)
+
+
+def upright(cx, top, bottom, r):
+    """A cylinder seen level from the side: straight ends, no top to be seen."""
+    def f(x, y):
+        q = r * r - (x - cx) ** 2
+        return (math.sqrt(q), ((x - cx) / r, 0.0, math.sqrt(q) / r)) if q > 0 and top < y < bottom else None
+    return f
+
+
+def half_ring(x, y):
+    if x < 50:
+        return 99, 99, 4
+    return ring(x, y, 50, 42, 15, 4)
+
+
+def mug():
+    return either(upright(34, 16, 68, 18), tube(half_ring))
+
+
+def lying(x, y):
+    q = 64 - (y - 24) ** 2                          # the head of a hammer: a cylinder on its side
+    return (math.sqrt(q), (0.0, (y - 24) / 8, math.sqrt(q) / 8)) if q > 0 and 18 < x < 66 else None
+
+
+class TestParts(unittest.TestCase):
+    def app(self, picture):
+        spec = importlib.util.spec_from_file_location("image_to_3d_app", ROOT / "apps" / "image-to-3d" / "app.py")
+        program = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(program)
+
+        class Os:
+            mode, width, height, ops, wrote = "graphical", 640, 400, None, None
+
+            def present(self, c):
+                self.ops = protocol.validate_app_message({"cmd": "frame", "ops": c.ops}, "graphical")["ops"]
+
+            def request_write(self, path, text):
+                self.wrote = text
+        s = program.Screen(Os())
+        s.picture, s.path = picture, "thing.png"
+        s.make()
+        return s
+
+    def test_a_mug_is_a_body_and_a_handle(self):
+        s = solid.build(scene(mug()))
+        self.assertEqual(len(s.parts), 2)
+        body, handle = s.parts
+        self.assertGreater(sum(body.mask), 3 * sum(handle.mask))
+        # with the handle off, the body can be what it is: the same all the way round, about its upright axis
+        self.assertEqual(body.symmetry.kind, solid.ROUND)
+        self.assertGreater(abs(body.symmetry.axis[1]), 0.98)
+        self.assertAlmostEqual(max(body.front), 18, delta=2.5)
+        self.assertLess(max(handle.front), 7)
+        self.assertGreater(min(p % s.w for p in range(s.w * s.h) if handle.mask[p]), 45)
+
+    def test_one_piece_stays_one_piece(self):
+        for name, surface in (("ball", ball()), ("ring", tube(ring)), ("S", tube(letter_s)), ("vase", vase), ("box", box),
+                              ("can", can())):
+            with self.subTest(name):
+                self.assertEqual(len(solid.build(scene(surface)).parts), 0)
+
+    def test_two_balls_are_cut_at_the_waist(self):
+        s = solid.build(scene(either(ball(42, 56, 21), ball(42, 24, 14))))
+        self.assertEqual(len(s.parts), 2)
+        for one, r in zip(s.parts, (21, 14)):
+            self.assertAlmostEqual(max(one.front), r, delta=3)
+
+    def test_a_figure_has_a_head_a_body_arms_and_legs(self):
+        s = solid.build(scene(either(ball(42, 14, 8), bar(42, 32, 42, 46, 10), bar(36, 26, 17, 42, 3.6), bar(48, 26, 67, 42, 3.6),
+                                     bar(37, 50, 33, 78, 4.2), bar(47, 50, 51, 78, 4.2))))
+        self.assertEqual(len(s.parts), 6)
+
+    def test_the_parts_together_cover_the_thing_and_overlap(self):
+        s = solid.build(scene(mug()))
+        every = [sum(one.mask[p] for one in s.parts) for p in range(s.w * s.h)]
+        thing = sum(s.mask)
+        self.assertGreater(sum(1 for p, n in enumerate(every) if n and s.mask[p]), 0.98 * thing)
+        self.assertEqual(sum(1 for p, n in enumerate(every) if n and not s.mask[p]), 0)
+        self.assertGreater(sum(n > 1 for n in every), 5)
+
+    def test_light_says_which_way_a_bar_lies(self):
+        """The head of a hammer and a coin seen from the side have the same outline."""
+        head = solid.build(scene(either(lying, upright(42, 30, 80, 4)))).parts[0]
+        self.assertGreater(abs(head.symmetry.axis[0]), 0.98)
+        self.assertAlmostEqual(max(head.front), 8, delta=2)
+
+        def coin(x, y):
+            q = 24 * 24 - (x - 42) ** 2
+            return (math.sqrt(q), ((x - 42) / 24, 0.0, math.sqrt(q) / 24)) if q > 0 and 16 < y < 32 else None
+        top = solid.build(scene(either(coin, upright(42, 30, 80, 4)))).parts[0]
+        self.assertGreater(abs(top.symmetry.axis[1]), 0.98)
+        self.assertAlmostEqual(max(top.front), 24, delta=4)
+
+    def test_each_part_is_closed_and_in_its_place(self):
+        s = solid.build(scene(mug()))
+        for step in (1, 2, 3):
+            pieces = [mesh.make(one, step) for one in s.parts]
+            for m in pieces:
+                closed(self, m)
+            together, apart = mesh.join(pieces), mesh.join(pieces, 0.6)
+            closed(self, together)
+            self.assertAlmostEqual(mesh.volume(together), sum(mesh.volume(m) for m in pieces), delta=1)
+            start = together.groups[1][0]
+
+            def gap(m):
+                return min(p[0] for p in m.points[start:]) - max(p[0] for p in m.points[:start])
+            self.assertLess(gap(together), 0)       # the handle reaches into the body
+            self.assertGreater(gap(apart), 3)
+            wide = max(p[0] for p in together.points) - min(p[0] for p in together.points)
+            cells = [p % s.w for p in range(s.w * s.h) if s.mask[p]]
+            self.assertAlmostEqual(wide, max(cells) - min(cells) + 1, delta=1.5 * step)
+
+    def test_the_file_has_an_object_for_each_part(self):
+        s = solid.build(scene(mug()))
+        text = mesh.obj(mesh.join([mesh.make(one, 2) for one in s.parts]))
+        self.assertEqual([line for line in text.splitlines() if line.startswith("o ")], ["o thing-1", "o thing-2"])
+        points = sum(line.startswith("v ") for line in text.splitlines())
+        used = [int(n) for line in text.splitlines() if line.startswith("f ") for n in line.split()[1:]]
+        self.assertEqual((min(used), max(used)), (1, points))
+
+    def test_the_app_shows_them_together_apart_and_alone(self):
+        s = self.app(scene(mug()))
+        self.assertIn("2 parts", s.note)
+        seen = []
+        for _ in range(5):
+            s.draw()
+            seen.append((dict(s.keys())["p"], s.app.ops))
+            self.assertTrue(s.key("p"))
+        self.assertEqual([label for label, _ in seen],
+                         ["Parts: together", "Parts: apart", "Parts: 1", "Parts: 2", "Parts: one piece"])
+        for (_, a), (_, b) in zip(seen, seen[1:]):
+            self.assertNotEqual(a, b)
+        s.draw()
+        self.assertEqual(s.app.ops, seen[0][1])     # round again to the first
+        s.key("p"), s.key("p"), s.key("p")
+        s.save("handle.obj")
+        self.assertEqual(s.app.wrote.count("\no "), 1)
+        s.key("p"), s.key("p")
+        s.save("mug.obj")
+        self.assertEqual(s.app.wrote.count("\no "), 2)
+
+    def test_the_app_has_no_such_key_for_one_piece(self):
+        s = self.app(scene(ball()))
+        self.assertNotIn("p", dict(s.keys()))
+        self.assertFalse(s.key("p"))
+
+
 class TestBend(unittest.TestCase):
     def test_space_bends_outward_and_only_near_the_mouse(self):
         b = mesh.Bend(50, 50, 0, 30)

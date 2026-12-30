@@ -344,7 +344,9 @@ def find(picture, seed=None):
     gaps = bytearray(m and not t for m, t in zip(mask, thing))
     for g in pieces(gaps, w, h):                    # empty space inside: a hole if it shows the background
         shaded = sum(o.shadow[p] for p in g) > 0.8 * len(g)         # or the shadow that lies on it
-        if len(g) >= max(5, len(group) // 400) and (shaded or _sharp(g, thing, rgb, w, h)):
+        inner = set(g)
+        wide = any(all(q in inner for q in around(p, w, h)) for p in g)     # a slit one cell wide is a dark line
+        if wide and len(g) >= max(5, len(group) // 400) and (shaded or _sharp(g, thing, rgb, w, h)):
             for p in g:
                 o.holes[p], mask[p] = 1, 0
     o.mask = _tidy(mask, w, h)

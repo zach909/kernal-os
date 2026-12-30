@@ -9,7 +9,9 @@ import math
 
 class Mesh:
     """``points``: (x right, y up, z towards you), the middle at 0. ``faces``: point numbers, four or a few more each, turning left
-    seen from outside. ``colors``: one (r, g, b) for each face. ``normals``: which way each face looks, evened out."""
+    seen from outside. ``colors``: one (r, g, b) for each face. ``normals``: which way each face looks, evened out.
+    ``at``: where its middle is in the picture, in cells. ``groups``: for a joined mesh, (first point, first face) of each part."""
+    at, groups = (0.0, 0.0), ()
 
 
 def make(s, step=1):
@@ -80,6 +82,7 @@ def make(s, step=1):
             m.faces.append(ring(p, p % w, p // w, back, s.back)[::-1])
             m.colors.append(s.back_color[p])
     m.normals = _normals(m, 0 if s.corner else 1)
+    m.at = cx * step, cy * step
     m.size = max(math.sqrt(x * x + y * y + z * z) for x, y, z in m.points)
     return m
 
@@ -166,6 +169,7 @@ def _all_round(s, step):
     if volume(m) < 0:
         m.faces = [f[::-1] for f in m.faces]
     m.normals = _normals(m, 0)
+    m.at = c.middle[0] + 0.5, c.middle[1] + 0.5
     m.size = max(math.sqrt(x * x + y * y + z * z) for x, y, z in m.points)
     return m
 
@@ -224,6 +228,7 @@ def _from_the_side(s, step):
     if volume(m) < 0:
         m.faces = [f[::-1] for f in m.faces]
     m.normals = _normals(m, 1 if d.full else 0)
+    m.at = d.middle[0] + 0.5, d.middle[1] + 0.5
     m.size = max(math.sqrt(x * x + y * y + z * z) for x, y, z in m.points)
     return m
 
@@ -311,6 +316,41 @@ def _normals(m, rounds):
     return flat
 
 
+def join(meshes, apart=0.0):
+    """The parts put together as one mesh, each still closed by itself. ``apart``: pull them away from the middle, 1 for
+    as far again as they are from it already."""
+    boxes = []
+    for m in meshes:
+        x, y = m.at[0], -m.at[1]
+        boxes.append((x + min(p[0] for p in m.points), x + max(p[0] for p in m.points),
+                      y + min(p[1] for p in m.points), y + max(p[1] for p in m.points)))
+
+    def middle(places):
+        return (min(b[0] for b in places) + max(b[1] for b in places)) / 2, (min(b[2] for b in places) + max(b[3] for b in places)) / 2
+    cx, cy = middle(boxes)
+    # everything moves away from the biggest part, which comes first
+    hx, hy = middle(boxes[:1])
+    moves = []
+    for m, box in zip(meshes, boxes):
+        x, y = middle([box])
+        moves.append((m.at[0] + (x - hx) * apart, -m.at[1] + (y - hy) * apart))
+    if apart:
+        cx, cy = middle([(a - m.at[0] + b[0], a - m.at[0] + b[1], c + m.at[1] + b[2], c + m.at[1] + b[3])
+                         for m, b, (a, c) in zip(meshes, boxes, moves)])
+    out = Mesh()
+    out.points, out.faces, out.colors, out.normals, out.groups = [], [], [], [], []
+    out.at = cx, -cy
+    for m, (x, y) in zip(meshes, moves):
+        first = len(out.points)
+        out.groups.append((first, len(out.faces)))
+        out.points += [(px + x - cx, py + y - cy, z) for px, py, z in m.points]
+        out.faces += [[i + first for i in f] for f in m.faces]
+        out.colors += m.colors
+        out.normals += m.normals
+    out.size = max(math.sqrt(x * x + y * y + z * z) for x, y, z in out.points)
+    return out
+
+
 def volume(m):
     """The space inside, in cubic cells. Only right for a closed skin."""
     total = 0.0
@@ -326,7 +366,7 @@ def thicken(m, k):
     """The same mesh, ``k`` times as thick."""
     out = Mesh()
     out.points = [(x, y, z * k) for x, y, z in m.points]
-    out.faces, out.colors = m.faces, m.colors
+    out.faces, out.colors, out.at, out.groups = m.faces, m.colors, m.at, m.groups
     out.normals = []
     for x, y, z in m.normals:                       # a flatter thing's sides look more to the front
         z /= k
@@ -436,16 +476,20 @@ def draw(m, turn, tilt, width, height, lamp=(-0.45, 0.55, 0.7), dark=0.38, zoom=
 
 
 def obj(m, name="thing"):
-    """The mesh as an OBJ file's text, a colour after each point (Blender and MeshLab read them)."""
+    """The mesh as an OBJ file's text, a colour after each point (Blender and MeshLab read them). Each part of a joined
+    mesh is an object of its own there."""
     colors, count = [[0.0, 0.0, 0.0] for _ in m.points], [0] * len(m.points)
     for f, c in zip(m.faces, m.colors):
         for i in f:
             count[i] += 1
             for k in range(3):
                 colors[i][k] += c[k]
-    out = ["# Made by KOS Image to 3D", f"o {name}"]
-    for (x, y, z), c, n in zip(m.points, colors, count):
-        r, g, b = (v / (n or 1) / 255 for v in c)
-        out.append(f"v {x:.2f} {y:.2f} {z:.2f} {r:.2f} {g:.2f} {b:.2f}")
-    out += ["f " + " ".join(str(i + 1) for i in f) for f in m.faces]
+    out = ["# Made by KOS Image to 3D"]
+    starts = [*(m.groups or [(0, 0)]), (len(m.points), len(m.faces))]
+    for i, ((p0, f0), (p1, f1)) in enumerate(zip(starts, starts[1:]), 1):
+        out.append(f"o {name}" + (f"-{i}" if m.groups else ""))
+        for (x, y, z), c, n in zip(m.points[p0:p1], colors[p0:p1], count[p0:p1]):
+            r, g, b = (v / (n or 1) / 255 for v in c)
+            out.append(f"v {x:.2f} {y:.2f} {z:.2f} {r:.2f} {g:.2f} {b:.2f}")
+        out += ["f " + " ".join(str(i + 1) for i in f) for f in m.faces[f0:f1]]
     return "\n".join(out) + "\n"
