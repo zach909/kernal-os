@@ -33,7 +33,6 @@ from pathlib import Path
 from typing import Optional
 
 from . import coreinput, keylayout
-from .term import KeyParser, RawTerminal
 
 EV_SYN, EV_KEY, EV_REL = 0x00, 0x01, 0x02
 REL_X, REL_Y, REL_WHEEL = 0x00, 0x01, 0x08
@@ -74,23 +73,18 @@ class TerminalDevices:
 
     kind = "terminal"
 
-    def __init__(self, term: RawTerminal, cell_to_pixels: bool):
+    def __init__(self, term, cell_to_pixels: bool):
+        """``term``: from ``term.take``."""
         self.term = term
-        self.parser = (coreinput.TerminalKeys if coreinput.available() else KeyParser)()
+        term.read_keys()
         # In graphical mode, one cell = 1 pixel wide, 2 pixels tall.
         self.cell_to_pixels = cell_to_pixels
 
     def fds(self) -> list[int]:
-        return [self.term.in_fd]
+        return [self.term.fileno()]
 
     def read(self, fd: int) -> list[dict]:
-        try:
-            data = os.read(fd, 4096)
-        except BlockingIOError:
-            return []
-        if not data:
-            return [{"type": "interrupt"}]
-        events = self.parser.feed(data)
+        events = self.term.events()
         if self.cell_to_pixels:
             for e in events:
                 if "y" in e:
@@ -105,7 +99,7 @@ class TerminalDevices:
         return "terminal keyboard"
 
     def close(self) -> None:
-        self.parser.close()
+        """The terminal is given back by whoever took it."""
 
 
 def _read_proc_devices(text: str) -> list[dict]:

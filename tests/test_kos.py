@@ -883,6 +883,7 @@ class TestCmdMode(unittest.TestCase):
         surface = CmdSurface(w, 80, 24, "hello")
         surface.emit(">", {"cmd": "key", "key": "a"})
         surface.emit("<", {"cmd": "log", "msg": "got it"})
+        surface.close()
         os.close(w)
         with os.fdopen(r) as rf:
             out = rf.read()
@@ -968,6 +969,7 @@ class TestOpenAttachClose(Env):
         devices.push({"type": "button", "button": "left", "pressed": True, "x": 1, "y": 1})
         devices.push({"type": "interrupt"})  # Ctrl-Q: must DETACH, not kill the app
         code = s.run(first_frame_timeout=0.2)
+        cmdsurface.close()
         os.close(w_fd)
         self.assertEqual(code, 0)
         self.assertTrue(s.detached)

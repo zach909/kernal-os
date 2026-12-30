@@ -1,7 +1,8 @@
-"""Raw terminal I/O and a parser that turns terminal bytes into input events.
+"""The terminal of a session: taken, read as input events, and always given back.
 
-Where ``kos-core`` is built, it does the parsing (kos/coreinput.py, store/core/native/input.s) and ``KeyParser``
-here is the fallback. The two must give the same events: a change to one is a change to both.
+Where ``kos-core`` is built, it does all of that (``CoreTerminal``; store/core/native/tty.s and input.s), and
+``RawTerminal`` and ``KeyParser`` are the fallback. The two must do the same: a change to one is a change to both.
+``take`` picks one.
 
 Events are plain dicts, the same shape the evdev backend produces:
     {"type": "key", "key": "a" | "enter" | "up" | "ctrl-x" | ...}
@@ -14,11 +15,21 @@ Events are plain dicts, the same shape the evdev backend produces:
 from __future__ import annotations
 
 import codecs
+import fcntl
 import os
 import re
+import select
 import termios
 import tty
 from contextlib import contextmanager
+
+from . import coreinput
+from .coreinput import InputError
+
+ENTER = "\x1b[?1049h\x1b[?25l\x1b[2J"             # a screen of its own, without a cursor
+MOUSE = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h"      # clicks, drags, all motion; as SGR coordinates
+LEAVE = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[?1049l"
+NO_SIZE = (80, 24)                       # for a terminal that does not know, like a serial line
 
 _CSI_KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end"}
 _TILDE_KEYS = {"1": "home", "2": "insert", "3": "delete", "4": "end", "5": "pageup", "6": "pagedown"}
@@ -124,16 +135,20 @@ def ctrl_c_stops_nothing(fd: int = 0):
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
-class RawTerminal:
-    """Context manager: raw mode + alternate screen, always restored on exit.
-
-    ``plain=True`` is for the text layer (``textsurface.py``): raw input only. It does not switch to
-    the alternate screen, hide the cursor or clear anything, and it never turns mouse reporting on,
+def take(in_fd: int = 0, out_fd: int = 1, plain: bool = False) -> "RawTerminal | CoreTerminal":
+    """The terminal, for ``with``. ``plain=True`` is for the text layer (``textsurface.py``): raw input only. It does
+    not switch to the alternate screen, hide the cursor or clear anything, and it never turns mouse reporting on,
     so the session leaves an ordinary transcript behind and sends the terminal no escape sequence."""
+    return (CoreTerminal if coreinput.available() else RawTerminal)(in_fd, out_fd, plain)
+
+
+class RawTerminal:
+    """The fallback: raw mode + alternate screen, always restored on exit."""
 
     def __init__(self, in_fd: int = 0, out_fd: int = 1, plain: bool = False):
         self.in_fd, self.out_fd = in_fd, out_fd
         self._saved = None
+        self._parser = KeyParser()
         self.mouse = False
         self.plain = plain
 
@@ -143,26 +158,115 @@ class RawTerminal:
     def size(self) -> tuple[int, int]:
         try:
             sz = os.get_terminal_size(self.out_fd)
-            return sz.columns, sz.lines
         except OSError:
-            return 80, 24
+            return NO_SIZE
+        return (sz.columns, sz.lines) if sz.columns and sz.lines else NO_SIZE
 
     def __enter__(self) -> "RawTerminal":
         self._saved = termios.tcgetattr(self.in_fd)
         tty.setraw(self.in_fd)
         if not self.plain:
-            self.write("\x1b[?1049h\x1b[?25l\x1b[2J")
+            self.write(ENTER)
         return self
+
+    def read_keys(self) -> None:
+        """From now on ``events`` is called."""
 
     def enable_mouse(self) -> None:
         if self.plain:
             return          # the text layer has no pointer: reporting is never switched on
         self.mouse = True
-        # 1000: clicks, 1002: drag, 1003: all motion, 1006: SGR coordinates
-        self.write("\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h")
+        self.write(MOUSE)
+
+    def fileno(self) -> int:
+        """Ready to read when there may be events."""
+        return self.in_fd
+
+    def events(self) -> list[dict]:
+        try:
+            data = os.read(self.in_fd, 4096)
+        except BlockingIOError:
+            return []
+        return self._parser.feed(data) if data else [{"type": "interrupt"}]
 
     def __exit__(self, *exc) -> None:
         if not self.plain:
-            self.write("\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?25h\x1b[?1049l")
+            self.write(LEAVE)
         if self._saved is not None:
             termios.tcsetattr(self.in_fd, termios.TCSAFLUSH, self._saved)
+
+
+class CoreTerminal(coreinput.Input):
+    """The same, done by ``kos-core tty``. It gives the terminal back whatever ends it, also when this process is
+    killed. Only if that program itself was killed, this one does it."""
+
+    STOPPED = "the terminal program stopped"
+    WAIT = 5                                # seconds: a terminal that is stopped takes nothing, not even the end
+
+    def __init__(self, in_fd: int = 0, out_fd: int = 1, plain: bool = False):
+        super().__init__()
+        self.in_fd, self.out_fd, self.plain = in_fd, out_fd, plain
+        self._saved = None
+        self._size = NO_SIZE
+
+    def __enter__(self) -> "CoreTerminal":
+        self._saved = termios.tcgetattr(self.in_fd)
+        fds: list[int] = []
+        try:
+            for fd in (self.in_fd, self.out_fd):        # often 0 and 1, and those are the helper's pipes
+                fds.append(fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 3))
+            self._start("tty", *map(str, fds), "plain" if self.plain else "full", pass_fds=fds)
+        finally:
+            for fd in fds:
+                os.close(fd)
+        how, *what = self._exchange(b"", self._answer) or [None]
+        if how == "ok":
+            self._size = tuple(what)
+            return self
+        self.close()
+        if how == "error":
+            raise OSError(what[0], os.strerror(what[0]))
+        raise InputError("the terminal program gave a wrong answer")
+
+    def size(self) -> tuple[int, int]:
+        return self._size
+
+    def _tell(self, what: bytes) -> None:
+        if not self._running():
+            raise InputError(self.STOPPED)
+        self._exchange(what, lambda: None)
+
+    def read_keys(self) -> None:
+        self._tell(b"k")
+
+    def enable_mouse(self) -> None:
+        self._tell(b"m")
+
+    def fileno(self) -> int:
+        if not self._running():
+            raise InputError(self.STOPPED)
+        return self._proc.stdout.fileno()
+
+    def events(self) -> list[dict]:
+        """The next events. Waits for them."""
+        if not self._running():
+            raise InputError(self.STOPPED)
+        return self._exchange(b"", self._answer)
+
+    def close(self) -> None:
+        if self._running() and self._finish(b"q", self.WAIT) and self._saved is not None:
+            self._give_back()
+        super().close()
+
+    def _give_back(self) -> None:
+        """Without waiting: the terminal may be why that program did not end."""
+        try:
+            termios.tcsetattr(self.in_fd, termios.TCSANOW, self._saved)
+            termios.tcflush(self.in_fd, termios.TCIFLUSH)
+            if not self.plain and select.select([], [self.out_fd], [], 0)[1]:
+                os.write(self.out_fd, LEAVE.encode())
+        except (OSError, termios.error):        # it is gone
+            pass
+
+    def __exit__(self, *exc) -> None:
+        self.close()

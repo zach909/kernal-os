@@ -40,6 +40,7 @@
 .equ POLLIN, 1
 .equ SIGINT, 2
 .equ SIGQUIT, 3
+.equ SIGPIPE, 13
 .equ SOL_SOCKET, 1
 .equ SCM_RIGHTS, 1
 .equ MSG_CTRUNC, 8
@@ -55,6 +56,10 @@
 .equ FD_CLOEXEC, 1
 .equ F_GET_SEALS, 1034
 .equ ALL_SEALS, 0xF                     # SEAL | SHRINK | GROW | WRITE
+
+.equ TCGETS, 0x5401
+.equ TCSETSF, 0x5404
+.equ TIOCGWINSZ, 0x5413
 
 .equ PROT_READ, 1
 .equ PROT_WRITE, 2

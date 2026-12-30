@@ -365,8 +365,10 @@ refused_msg:                                        # eax = why. From any depth.
 1:  lea     r12, [rip + msg_out + 8]
     jmp     .Lanswer
 
-# Strict seccomp allows exit, not exit_group.
+# Strict seccomp allows exit, not exit_group. A terminal that was taken is given back first (tty.s).
 strict_exit:
+    cmp     dword ptr [rip + tty_held], 0
+    jne     tty_give_back
     mov     edi, 126
     mov     eax, SYS_exit
     syscall

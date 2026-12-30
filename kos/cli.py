@@ -904,9 +904,9 @@ def _vault_for(paths: Paths, name: str, permissions, app=None, ring=None):
 
 def _run_session(name, mode, channel, proc, authority, log, **session_kwargs) -> int:
     from .session import Session
-    from .term import RawTerminal
+    from .term import take
 
-    with RawTerminal(plain=(mode == "text")) as term:     # the text layer never takes over the screen
+    with take(plain=(mode == "text")) as term:     # the text layer never takes over the screen
         surface, devices = _build_surface(mode, name, term)
         try:
             return Session(name=name, mode=mode, channel=channel, proc=proc, surface=surface,

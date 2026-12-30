@@ -240,14 +240,13 @@ class TerminalBackend:
     text_overlay = True
 
     def __init__(self, out_fd: int, cols: int, rows: int):
-        self.fd = out_fd
         self.cols, self.rows = cols, rows
         self.width, self.height = cols, (rows - 1) * 2
         self.status = ""
-        self.writer = termtext.terminal(cols, rows)
+        self.writer = termtext.terminal(cols, rows, out_fd)
 
     def show(self, fb: Framebuffer, modal: Optional[Modal] = None) -> None:
-        termtext.write_all(self.fd, self.writer.picture(fb.buf, self.status, modal_lines(modal) if modal else []))
+        self.writer.picture(fb.buf, self.status, modal_lines(modal) if modal else [])
 
     def set_status(self, text: str) -> None:
         self.status = text

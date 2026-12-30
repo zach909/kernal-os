@@ -1,6 +1,7 @@
 """kos-core terminal (store/core/native/terminal.s) against kos/termtext.py's Python, byte for byte, and against attacks."""
 
 import importlib.util
+import json
 import os
 import random
 import re
@@ -13,6 +14,7 @@ from unittest import mock
 
 from kos import corelaunch, coreterm, termtext
 from kos.coreterm import TermError, Writer, _text
+from kos.protocol import MAX_LINE
 from kos.display import Framebuffer, Modal, TerminalBackend, modal_lines, parse_color
 from kos.termtext import TerminalText, box_text, shown
 from kos.textdraw import TextDrawSurface
@@ -270,6 +272,89 @@ class TestAnAppStaysText(Term):
         self.assertEqual(shown("a\x1b\x9b\u202e\ud800é\xa0漢"), "a????é\xa0漢")
 
 
+class TestOnTheTerminal(Term):
+    """The surfaces give it a terminal, and then nothing of what is written comes back."""
+
+    def both(self):
+        for kind in (Writer, TerminalText):
+            r, w = os.pipe()
+            p = kind(30, 6, w)
+            self.addCleanup(p.close)
+            for fd in (r, w):
+                self.addCleanup(os.close, fd)
+            yield p, r
+
+    def test_the_same_bytes_and_none_come_back(self):
+        pixels = bytes(range(240)) * 5
+        for name, args in (("page", ("app", "t", "s", "", ["one"], ["Password"])), ("transcript", ([(True, "x" * 99)],)), ("box", (["a"],)),
+                           ("picture", (pixels, "s", ["Password"])), ("command", (True, '{"cmd":"log"}'))):
+            want = getattr(TerminalText(30, 6), name)(*args)
+            for p, r in self.both():
+                self.assertEqual(getattr(p, name)(*args), b"", name)
+                self.assertEqual(os.read(r, 1 << 16), want, name)
+
+    def test_more_than_one_piece(self):
+        for p, r in self.both():
+            with open(self.tmp.joinpath("out"), "w+b") as f:
+                os.dup2(f.fileno(), p.fd)
+                q = type(p)(30, 6, p.fd)
+                self.addCleanup(q.close)
+                q.command(False, "x" * 200_000)
+                q.box([])
+                q.command(True, "")
+                f.seek(0)
+                self.assertEqual(f.read(), b"> " + b"x" * 200_000 + b"\r\n< \r\n")
+
+    def test_command_lines(self):
+        pair = self.pair()
+        for from_app in (True, False):
+            for line in ("", "a", "".join(map(chr, range(256))), "\r\n> fake", json.dumps({"cmd": "key", "key": "é\x7f\x1b\u202e"})):
+                out = self.same(pair, "command", from_app, line)
+                self.assertTrue(out.startswith(b"< " if from_app else b"> ") and out.endswith(b"\r\n"))
+                self.assertTrue(all(32 <= c < 127 for c in out[:-2]), out)
+        most = json.dumps("\x01" * MAX_LINE)                                 # nothing an app can send is too long to show
+        self.assertEqual(len(self.same(pair, "command", True, most)), len(most) + 4)
+
+    def test_the_drawing_mode(self):
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        s = TextDrawSurface(w, 40, 12, "hello", ascii_only=True)
+        self.addCleanup(s.close)
+        os.close(w)                                                          # only the helper has it now
+        s.present({"ops": [["text", 0, 0, "hi", "#ffffff", 1]]})
+        self.assertEqual(s.grid[0][0][0], "h")
+        want = s.compose().encode()
+        with mock.patch.object(termtext, "write_all", lambda fd, data: self.assertEqual(data, b"")):
+            s.render()
+        self.assertEqual(os.read(r, 1 << 16), want)
+
+    def test_only_what_is_text_and_only_with_a_terminal(self):
+        n = struct.Struct("<I").pack
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        self.addCleanup(os.close, w)
+
+        def run(command, body, *fd):
+            return subprocess.run([str(self.exe), "terminal", "40", "12", *map(str, fd)], input=struct.pack("<II", len(body), command) + body,
+                                  capture_output=True, pass_fds=[w], timeout=20)
+        for command, body in ((5, n(0)), (7, b""), (9, b""), (0, b"")):
+            self.assertEqual(run(command | coreterm.ON_TERMINAL, body, w).stdout, b"", command)
+        self.assertEqual(run(3 | coreterm.ON_TERMINAL, n(0)).stdout, b"")
+        os.set_blocking(r, False)
+        self.assertRaises(BlockingIOError, os.read, r, 9)
+        self.assertEqual(run(8 | coreterm.ON_TERMINAL, n(0) + b"x", w).stdout, n(0))
+        self.assertEqual(os.read(r, 9), b"> x\r\n")
+
+    def test_a_terminal_that_is_gone_ends_the_session(self):
+        r, w = os.pipe()
+        p = Writer(30, 6, w)
+        self.addCleanup(p.close)
+        for fd in (r, w):
+            os.close(fd)
+        with self.assertRaises(TermError):
+            p.box(["x"])
+
+
 class TestTheHelper(Term):
     def raw(self, *requests, size=(4, 3)):
         r = subprocess.run([str(self.exe), "terminal", *map(str, size)], input=b"".join(requests), capture_output=True, timeout=20)
@@ -294,7 +379,7 @@ class TestTheHelper(Term):
         self.assertEqual(self.raw(self.request(4, empty * 2 + bytes(64)))[1][-4:], empty)
         a = _text("a")
         for command, body in (
-                (0, empty), (8, empty), (1, b""), (1, empty * 5), (1, empty * 7), (1, empty * 6 + b"x"),
+                (0, empty), (9, empty), (8, b""), (8, n(2)), (8, b"abc"), (1, b""), (1, empty * 5), (1, empty * 7), (1, empty * 6 + b"x"),
                 (1, a * 4 + n(2) + a + empty), (1, a * 4 + n(2) + a * 2 + empty),           # more lines than the page has
                 (1, a * 4 + n(2 ** 31) + empty), (1, n(2 ** 32 - 1) + a * 9), (1, n(2) + b"abcd"),
                 (2, b"abc"), (2, n(2) + a), (2, n(0)), (2, n(1) + n(2) + b"abcd"), (2, n(0) + n(1) + n(0x110000)),
@@ -313,7 +398,7 @@ class TestTheHelper(Term):
         for size in ((4, 2), (401, 3), (4, 201)):                            # not a size for the chars mode
             for command, body in ((5, empty), (6, empty * 7), (7, b"")):
                 self.assertEqual(self.raw(self.request(command, body), size=size), (126, b""))
-        for size in ((0, 5), (5, 0), (16385, 1), (1, 16385), (2000, 2000), ("", 5), ("-1", 5), (5,), (5, 5, 5)):
+        for size in ((0, 5), (5, 0), (16385, 1), (1, 16385), (2000, 2000), ("", 5), ("-1", 5), (5,), (5, 5, 2), (5, 5, ""), (5, 5, 3, 3)):
             r = subprocess.run([str(self.exe), "terminal", *map(str, size)], capture_output=True, stdin=subprocess.DEVNULL)
             self.assertIn(b"refused", r.stderr, size)
 
@@ -352,7 +437,7 @@ class TestTheHelper(Term):
         empty.mkdir()
         empty.joinpath("required").touch()
         with mock.patch.object(corelaunch, "COREBIN", empty), self.assertRaisesRegex(TermError, "missing"):
-            termtext.terminal(80, 24)
+            termtext.terminal(80, 24, 1)
 
 
 if __name__ == "__main__":

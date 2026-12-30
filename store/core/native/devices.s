@@ -7,8 +7,8 @@
 #
 #   request:   u8 layout (255: none given, only allowed first), u8 is repeat off, u8 what Caps Lock does, u8 0,
 #              as command 2 of input.s; then u32 repeat delay and u32 repeat period in ms (delay 0: leave them).
-#              The first request comes before any device is opened. A later one has no answer: it counts from the
-#              next key on.
+#              The first request comes before any device is opened. A later one has no answer: it counts for
+#              every key that is pressed once it has been sent.
 #   answers:   u32 length, then a JSON list. The first one says how it went:
 #                ["ok", the devices that were taken]     ["none"]
 #                ["busy", a device something else has taken]     ["error", what could not be opened, errno]
@@ -50,30 +50,7 @@ TEXT d_none     "\"none\""
 TEXT d_busy     "\"busy\",\""
 TEXT d_error    "\"error\",\""
 
-.equ DEVICES_CALLS, 5
-.equ DEVICES_KILL, 3 + DEVICES_CALLS + 3
-.balign 8
-devices_filter:
-    BPF     0x20, 0, 0, 4                           # load arch
-    BPF     0x15, 0, (DEVICES_KILL - 2), 0xC000003E # x86-64?
-    BPF     0x20, 0, 0, 0                           # load the system call number
-    .set    devices_i, 0
-    .irp    nr, SYS_read, SYS_write, SYS_poll, SYS_restart_syscall, SYS_exit
-    BPF     0x15, (DEVICES_KILL + 1 - (3 + devices_i + 1)), 0, \nr
-    .set    devices_i, devices_i + 1
-    .endr
-    BPF     0x15, 0, 2, SYS_ioctl
-    BPF     0x20, 0, 0, 24                          # what is asked of the device
-    BPF     0x15, 1, 0, EVIOCSREP
-    BPF     0x06, 0, 0, 0x80000000                  # kill the process
-    BPF     0x06, 0, 0, 0x7FFF0000                  # allow
-devices_filter_end:
-.if devices_i - DEVICES_CALLS
-.error "DEVICES_CALLS does not match the list"
-.endif
-.if (devices_filter_end - devices_filter) / 8 - (DEVICES_KILL + 2)
-.error "DEVICES_KILL is not where the kill is"
-.endif
+HELPER_FILTER devices_filter, EVIOCSREP
 
 .section .bss
 .balign 8
@@ -253,23 +230,9 @@ cmd_devices:                                        # rdi = argv
     mov     dword ptr [rip + dev_open], eax
     call    set_repeat
     mov     dword ptr [rip + dev_polls + 4], POLLIN # descriptor 0, the OS side
-    mov     edi, PR_SET_NO_NEW_PRIVS
-    mov     esi, 1
-    call    prctl0
-    test    rax, rax
-    js      refuse
-    lea     rdx, [rip + dev_prog]
-    mov     qword ptr [rdx], (devices_filter_end - devices_filter) / 8
-    lea     rax, [rip + devices_filter]
-    mov     qword ptr [rdx + 8], rax
-    mov     edi, PR_SET_SECCOMP
-    mov     esi, SECCOMP_MODE_FILTER
-    xor     r10d, r10d
-    xor     r8d, r8d
-    mov     eax, SYS_prctl
-    syscall
-    test    rax, rax
-    js      refuse
+    lea     rdi, [rip + dev_prog]
+    lea     rsi, [rip + devices_filter]
+    call    enter_filter
     call    send_events                             # "ok", and which
 
 .Ldev_wait:
@@ -283,14 +246,9 @@ cmd_devices:                                        # rdi = argv
     je      .Ldev_wait
     test    rax, rax
     js      strict_exit
-    cmp     word ptr [rip + dev_polls + 6], 0       # first, so that it counts for every key after it
+    cmp     word ptr [rip + dev_polls + 6], 0
     je      1f
-    lea     rsi, [rip + dev_settings]
-    mov     edx, SETTINGS_SIZE
-    call    read_exactly
-    lea     rbx, [rip + dev_settings]
-    call    set_layout
-    call    set_repeat
+    call    new_settings
 1:  mov     ebx, 1
 2:  lea     rax, [rip + dev_polls]
     cmp     word ptr [rax + rbx*8 + 6], 0
@@ -303,6 +261,14 @@ cmd_devices:                                        # rdi = argv
     cmp     ebx, dword ptr [rip + dev_count]
     jbe     2b
     jmp     .Ldev_wait
+
+new_settings:
+    lea     rsi, [rip + dev_settings]
+    mov     edx, SETTINGS_SIZE
+    call    read_exactly
+    lea     rbx, [rip + dev_settings]
+    call    set_layout
+    jmp     set_repeat
 
 # What the device of the struct pollfd at rdi has to say
 read_device:
@@ -328,6 +294,17 @@ read_device:
     je      strict_exit                             # the last keyboard
 9:  ret
 1:  lea     rbp, [rbx + rax]
+    # Settings that came since the wait: the owner was told they are in use before pressing what was just read.
+    push    rbx
+    lea     rdi, [rip + dev_polls]                  # only the OS side
+    mov     esi, 1
+    xor     edx, edx
+    mov     eax, SYS_poll
+    syscall
+    cmp     rax, 1
+    jne     1f
+    call    new_settings
+1:  pop     rbx
     lea     r12, [rip + msg_out + 4]
     mov     byte ptr [r12], '['
     inc     r12

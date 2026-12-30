@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+from typing import Optional
 
 from . import coreterm
 
@@ -18,6 +19,8 @@ APP_PREFIX = "app| "
 # Controls, the marks that turn text around, and half a surrogate pair: what a terminal could take for
 # something other than a character. ``protocol.clean_text`` has already taken them out of what an app sends.
 _NOT_SHOWN = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u2028-\\u202e\\u2066-\\u2069\\ud800-\\udfff]")
+
+_NOT_JSON = re.compile("[^ -~]")         # what json.dumps never gives
 
 
 def shown(s: str) -> str:
@@ -51,11 +54,18 @@ def box_text(lines: list[str], cols: int, rows: int) -> str:
 
 
 class TerminalText:
-    def __init__(self, cols: int, rows: int):
-        self.cols, self.rows = cols, rows
+    def __init__(self, cols: int, rows: int, fd: Optional[int] = None):
+        """``fd`` is the terminal. Without one, what would be written comes back as bytes (for tests)."""
+        self.cols, self.rows, self.fd = cols, rows, fd
         self._rows: list = [None] * (rows - 1)      # the picture's rows as the terminal shows them
         self._status = None
         self._covered = False                       # a password box is over the picture
+
+    def _show(self, text: str) -> bytes:
+        if self.fd is None:
+            return text.encode()
+        write_all(self.fd, text.encode())
+        return b""
 
     def _box(self, box: list[str]) -> str:
         return box_text(box, self.cols, self.rows) if box else ""
@@ -70,15 +80,15 @@ class TerminalText:
             out.append(f"\x1b[{i + 2};1H\x1b[0m" + shown(line[:w]) + "\x1b[K")
         footer = status + (f" | {app_status}" if app_status else "")
         out.append(f"\x1b[{self.rows};1H\x1b[0;7m" + shown(footer[:w]).ljust(w) + "\x1b[0m")
-        return ("".join(out) + self._box(box)).encode()
+        return self._show("".join(out) + self._box(box))
 
     def transcript(self, entries: list[tuple[bool, str]]) -> bytes:
         """Plain lines. Each entry is (is it from the app?, text), and every piece of it says so."""
-        return "".join((APP_PREFIX if from_app else OS_PREFIX) + part + "\r\n" for from_app, text in entries
-                       for part in wrap(plain(text), self.cols - len(OS_PREFIX))).encode()
+        return self._show("".join((APP_PREFIX if from_app else OS_PREFIX) + part + "\r\n" for from_app, text in entries
+                                  for part in wrap(plain(text), self.cols - len(OS_PREFIX))))
 
     def box(self, lines: list[str]) -> bytes:
-        return self._box(lines).encode()
+        return self._show(self._box(lines))
 
     def picture(self, pixels, status: str, box: list[str]) -> bytes:
         """COLS x 2*(ROWS-1) pixels, two in a cell; only the rows that changed since the last one."""
@@ -106,15 +116,19 @@ class TerminalText:
             out.append(f"\x1b[{self.rows};1H\x1b[0;7m{shown(status).ljust(self.cols)}")
         self._covered = bool(box)
         out.append(self._box(box) + "\x1b[0m")
-        return "".join(out).encode()
+        return self._show("".join(out))
+
+    def command(self, from_app: bool, line: str) -> bytes:
+        """A line of the ``cmd`` mode: who sent it, and the command as JSON."""
+        return self._show(("< " if from_app else "> ") + _NOT_JSON.sub("?", line) + "\r\n")
 
     def close(self) -> None:
         pass
 
 
-def terminal(cols: int, rows: int):
-    """What makes the bytes for a terminal of this size."""
-    return (coreterm.Writer if coreterm.available() else TerminalText)(max(1, cols), max(1, rows))
+def terminal(cols: int, rows: int, fd: int):
+    """What writes on the terminal ``fd``, which has this size."""
+    return (coreterm.Writer if coreterm.available() else TerminalText)(max(1, cols), max(1, rows), fd)
 
 
 def write_all(fd: int, data: bytes) -> None:

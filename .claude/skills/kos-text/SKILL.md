@@ -28,7 +28,7 @@ addressing); this is the layer under it.
 | The surface | `kos/textsurface.py` (`TextSurface`) |
 | The bytes that are written (`plain`, `wrap`, `TerminalText`) | `kos/termtext.py` |
 | The same bytes from assembly, used when `kos-core` is built: change both (`tests/test_coreterm.py`) | `store/core/native/terminal.s`, `kos/coreterm.py` |
-| Terminal without escape sequences | `kos/term.py` (`RawTerminal(plain=True)`) |
+| Terminal without escape sequences | `kos/term.py` (`take(plain=True)`: `CoreTerminal`, or `RawTerminal` without `kos-core`) |
 | Mode helpers | `kos/kapp.py` (`RUN_MODES`, `supports_mode`, `wire_mode`) |
 | The guard | `kos/guard.py` (`page-budget`) |
 | Tests | `tests/test_guard.py` |
@@ -55,7 +55,7 @@ named `text` (`RESERVED_NAMES`). `protocol.validate_app_message` takes `screen` 
   drops pointer events. Do not add a mouse path here.
 - **Hold back, do not queue.** A changed page is printed at most every 250 ms (latest wins);
   `deferred` tells the session to render again. An unchanged page is never printed twice.
-- `RawTerminal(plain=True)` must send the terminal nothing: no alternate screen, no hidden cursor, no
+- `term.take(plain=True)` must send the terminal nothing: no alternate screen, no hidden cursor, no
   mouse reporting (`enable_mouse` does nothing).
 - New output needs a test that every line is `KOS| ` or `app| ` and that no `\x1b` appears.
 

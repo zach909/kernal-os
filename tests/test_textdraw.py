@@ -512,7 +512,7 @@ class TestTheCommandLine(unittest.TestCase):
 
     def test_the_surface_for_chars_mode_is_the_character_drawing_one_with_terminal_input(self):
         from kos import cli
-        term = types.SimpleNamespace(size=lambda: (100, 30))
+        term = types.SimpleNamespace(size=lambda: (100, 30), read_keys=lambda: None)
         surf, devices = cli._build_surface("chars", "hello", term)
         self.assertIsInstance(surf, TextDrawSurface)
         self.assertEqual((surf.cols, surf.rows), (100, 30))
