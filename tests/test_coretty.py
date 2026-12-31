@@ -161,6 +161,7 @@ class TestAlwaysGivenBack(Tty):
     def test_what_was_typed_and_not_read_is_dropped(self):
         far, near = self.pty()
         os.write(far, b"early\n")
+        self.assertTrue(select.select([near], [], [], 10)[0])
         with CoreTerminal(near, near) as t:
             t.read_keys()
             self.assertFalse(select.select([t], [], [], .1)[0])
@@ -311,7 +312,7 @@ class TestTheHelper(Tty):
         self.assertEqual(self.written(far), b"")
 
     def test_command_lines_it_does_not_know(self):
-        for args in ((), (3,), (3, 3), (3, 3, "raw"), (3, 3, ""), (3, 3, "full", "x"), ("x", 3, "full"), (3, -1, "full"), ("", 3, "plain")):
+        for args in ((), (3,), (3, 3), (3, 3, "raw"), (3, 3, ""), (3, 3, "full", "x"), (3, 3, "full", 2), (3, 3, "full", 3, 3), ("x", 3, "full"), (3, -1, "full"), ("", 3, "plain")):
             code, out, err = self.run_it(b"", *args)
             self.assertEqual((code, out), (126, b""), args)
             self.assertIn(b"refused", err)

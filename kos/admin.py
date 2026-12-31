@@ -61,6 +61,7 @@ from typing import Callable, Optional
 
 from .auth import AuditLog, Authority, Grant
 from .paths import Paths, atomic_write
+from .prompt import secret_key, typed_in_secret
 from .requires import Ledger, Requirements, Unsatisfied
 from .scan import ScanResult, scan_bytes
 
@@ -253,6 +254,22 @@ class AdminPrompter:
             for fd in ready:
                 yield from self.devices.read(fd)
 
+    @property
+    def fd(self) -> int:
+        return self.devices.secret_fd
+
+    @property
+    def hidden(self):
+        """As in kos/session.py: the password does not come through this process, where the devices can do that."""
+        return None if getattr(self.devices, "secret_fd", None) is None else self._hidden
+
+    def _hidden(self, prompt: str, read):
+        print(prompt, end="", file=self.out, flush=True)
+        if not typed_in_secret(self.devices, self._keys(), lambda length: None):
+            return None
+        print("", file=self.out)
+        return read()
+
     def password(self, prompt: str) -> Optional[bytes]:
         print(prompt, end="", file=self.out, flush=True)
         buf = bytearray()
@@ -268,11 +285,7 @@ class AdminPrompter:
                     return bytes(buf)
                 if k == "escape":
                     return None
-                if k == "backspace":
-                    if buf:
-                        buf.pop()
-                elif len(k) == 1:
-                    buf += k.encode()
+                secret_key(buf, k)
             return None
         finally:
             for i in range(len(buf)):

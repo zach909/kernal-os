@@ -975,7 +975,18 @@ term_char:
     ret
 6:  mov     eax, 0xFFFD
 7:  mov     r14d, eax
-8:  call    new_event
+8:  cmp     dword ptr [rip + sec_on], 0
+    je      9f
+    mov     eax, 0xFFFD
+    mov     esi, r14d
+    test    r13d, r13d
+    jz      secret_key
+    test    r14d, r14d                              # two at once count as no key, as in Python
+    jnz     1f
+    mov     esi, eax
+    jmp     secret_key
+1:  ret
+9:  call    new_event
     PUT     i_key
     test    r13d, r13d
     jz      1f
@@ -1008,11 +1019,15 @@ put_place:                                          # x, y and the end
     ret
 
 put_interrupt:
+    call    secret_stop
     call    new_event
     PUT     i_interrupt
     ret
 
 put_dead:                                           # a key that types nothing (yet)
+    mov     rsi, r14
+    cmp     dword ptr [rip + sec_on], 0
+    jne     secret_key
     call    new_event
     PUT     i_dead
     mov     rax, r14
@@ -1021,6 +1036,8 @@ put_dead:                                           # a key that types nothing (
     ret
 
 put_key:                                            # key rdi, which a password prompt takes for key rsi
+    cmp     dword ptr [rip + sec_on], 0
+    jne     secret_key
     push    rsi
     push    rdi
     call    new_event

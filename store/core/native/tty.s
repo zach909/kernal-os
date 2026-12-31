@@ -1,4 +1,4 @@
-# kos-core tty INFD OUTFD full|plain: takes the terminal for a session, reads its keys and mouse, and gives it back.
+# kos-core tty INFD OUTFD full|plain [FD]: takes the terminal for a session, reads its keys and mouse, and gives it back.
 #
 # A helper process, one per session on a terminal (kos/term.py CoreTerminal). INFD is read and has its settings
 # changed, OUTFD is written on; they are often the same terminal. `full` also shows a screen of its own, without a
@@ -7,6 +7,7 @@
 #   requests:  single bytes, and none has an answer.
 #                'k' read the keys from now on. Until then they wait in the terminal.
 #                'm' have the terminal say what the mouse does. Nothing, if plain.
+#                's' from now on the keys are a password, for the pipe FD, and 'n' not any more. See secret.s.
 #                'q' give the terminal back
 #   answers:   u32 length, then a JSON list. The first one says how it went: ["ok", columns, rows], where a
 #              terminal that does not know its size has 80 and 24, or ["error", errno]. Every later one is a list of
@@ -84,7 +85,9 @@ cmd_tty:                                            # rdi = argv
     call    same
     jne     usage
     mov     dword ptr [rip + tty_is_plain], 1
-1:  mov     edi, PR_SET_DUMPABLE
+1:  mov     rdi, qword ptr [rbx + 40]
+    call    secret_pipe
+    mov     edi, PR_SET_DUMPABLE
     xor     esi, esi
     call    prctl0
     test    rax, rax
@@ -181,6 +184,10 @@ cmd_tty:                                            # rdi = argv
     movzx   eax, byte ptr [rbx]
     cmp     eax, 'k'
     je      1f
+    cmp     eax, 's'
+    je      2f
+    cmp     eax, 'n'
+    je      3f
     cmp     eax, 'm'
     jne     strict_exit                             # also 'q'
     lea     rsi, [rip + y_mouse]
@@ -191,6 +198,10 @@ cmd_tty:                                            # rdi = argv
     jmp     .Ltty_wait
 1:  mov     eax, dword ptr [rip + tty_in]
     mov     dword ptr [rip + tty_polls + 8], eax
+    jmp     .Ltty_wait
+2:  call    secret_start
+    jmp     .Ltty_wait
+3:  call    secret_stop
     jmp     .Ltty_wait
 
 .Ltty_keys:

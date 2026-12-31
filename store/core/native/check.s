@@ -5,6 +5,9 @@
 #   at 0 "KOSSEAL1"   8 u32 whole length   12 u32 zero   16 seal key (32)   48 seal (32)
 #   80 u32 name length   84 u32 version length   88 name, version
 #
+# kos-core seal make: makes one. The same request, with the SHA-256 of the app at 48 in place of the seal. The seal
+# comes out as 64 hex digits, with status 0.
+#
 # The memory here is also what keys.s derives with. Secrets live in one block that is locked out of swap
 # and wiped before exit, and the process cannot be dumped or traced.
 
@@ -20,6 +23,7 @@
 .section .rodata
 word_keys:      .asciz "keys"
 word_seal:      .asciz "seal"
+word_make:      .asciz "make"
 magic_seal:     .ascii "KOSSEAL1"
 label_chip:     .ascii "kos:chip:v1:"               # kos/chip.py MIX_LABEL
 .equ label_chip_len, . - label_chip
@@ -106,11 +110,18 @@ wipe_secrets:
     rep stosb
     ret
 
-cmd_seal:                                           # rdi = the descriptor, as text
+cmd_seal:                                           # rdi = the descriptor, as text, or "make"
+    mov     rbx, rdi
+    lea     rsi, [rip + word_make]
+    call    same
+    mov     r15d, -1                                # r15 = the app, or -1 to make a seal
+    je      1f
+    mov     rdi, rbx
     call    parse_fd
     test    eax, eax
     js      usage
     mov     r15d, eax
+1:
     call    begin_check
     cmp     rbp, SEAL_FIXED
     jb      check_refused
@@ -128,11 +139,18 @@ cmd_seal:                                           # rdi = the descriptor, as t
     lea     rax, [r12 + r13 + SEAL_FIXED]
     cmp     rax, rbp
     jne     check_refused
+    lea     rdi, [rip + answer]
+    lea     rsi, [rbx + 48]
+    mov     ecx, 32
+    rep movsb
+    cmp     r15d, -1
+    je      1f
     mov     edi, r15d
     lea     rsi, [rip + answer]
     call    sha256_fd
     test    rax, rax
     js      check_refused
+1:
     # context | name | 0 | version | 0 | SHA-256 of the app, in hex
     lea     rdi, [rip + message]
     lea     rsi, [rip + label_seal]
@@ -155,8 +173,22 @@ cmd_seal:                                           # rdi = the descriptor, as t
     lea     rcx, [r12 + r13 + label_seal_len + 2 + 64]
     lea     r8, [rip + answer]
     call    hmac_sha256
+    cmp     r15d, -1
+    je      .Lseal_made
     lea     rdi, [rip + answer]
     lea     rsi, [rbx + 48]
     call    same32
     je      check_yes
     jmp     check_no
+.Lseal_made:
+    lea     rsi, [rip + answer]
+    lea     rdi, [rip + message]
+    call    to_hex
+    mov     edi, 1
+    lea     rsi, [rip + message]
+    mov     edx, 64
+    mov     eax, SYS_write
+    syscall
+    cmp     rax, 64
+    je      check_yes
+    jmp     check_refused

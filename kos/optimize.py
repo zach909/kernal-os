@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Optional
 
 from .auth import AuditLog, Authority, Grant
-from .kapp import KApp, compute_seal
+from . import corecheck
+from .kapp import KApp
 from .paths import Paths, atomic_write
 from .registry import Registry
 from .store import SEAL_KEY_LABEL
@@ -72,7 +73,7 @@ def _recompress_kapp(kapp_path: Path, seal_path: Path, seal_key: bytes) -> int:
     app = KApp(new_data)  # never write back something that doesn't verify
     new_digest = hashlib.sha256(new_data).hexdigest()
     meta["sha256"] = new_digest
-    meta["seal"] = compute_seal(seal_key, app.manifest.name, app.manifest.version, new_digest)
+    meta["seal"] = corecheck.make_seal(seal_key, app.manifest.name, app.manifest.version, new_digest)
     atomic_write(kapp_path, new_data)
     atomic_write(seal_path, json.dumps(meta, indent=2).encode())
     return original - len(new_data)

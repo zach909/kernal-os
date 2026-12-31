@@ -91,6 +91,14 @@ class TerminalDevices:
                     e["y"] *= 2
         return events
 
+    @property
+    def secret_fd(self) -> Optional[int]:
+        """Where a password typed after ``secret(True)`` comes out, or None if it cannot be kept from us."""
+        return getattr(self.term, "secret_fd", None)
+
+    def secret(self, on: bool) -> int:
+        return self.term.secret(on)
+
     def boot_mouse(self) -> str:
         self.term.enable_mouse()
         return "terminal mouse"
@@ -442,6 +450,13 @@ class EvdevDevices:
             elif ev["type"] == "scroll":                       # also a keyboard's wheel: where the mouse is
                 ev["x"], ev["y"] = self.pointer
         return out
+
+    @property
+    def secret_fd(self) -> Optional[int]:
+        return getattr(self.keyboards, "secret_fd", None)
+
+    def secret(self, on: bool) -> int:
+        return self.keyboards.secret(on)
 
     def boot_mouse(self) -> str:
         if self.mice is None:

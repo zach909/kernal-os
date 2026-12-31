@@ -219,9 +219,11 @@ class CoreTerminal(coreinput.Input):
         try:
             for fd in (self.in_fd, self.out_fd):        # often 0 and 1, and those are the helper's pipes
                 fds.append(fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 3))
-            self._start("tty", *map(str, fds), "plain" if self.plain else "full", pass_fds=fds)
+            fds.append(self._secret_pipe())
+            self._start("tty", *map(str, fds[:2]), "plain" if self.plain else "full", str(fds[2]), pass_fds=fds)
         finally:
-            for fd in fds:
+            self._secret_started()
+            for fd in fds[:2]:
                 os.close(fd)
         how, *what = self._exchange(b"", self._answer) or [None]
         if how == "ok":
@@ -245,6 +247,14 @@ class CoreTerminal(coreinput.Input):
 
     def enable_mouse(self) -> None:
         self._tell(b"m")
+
+    def secret(self, on: bool) -> int:
+        if not self._running():
+            raise InputError(self.STOPPED)
+        if on:
+            self._secret_forget()
+        self._tell(b"s" if on else b"n")
+        return self.secret_count
 
     def fileno(self) -> int:
         if not self._running():
