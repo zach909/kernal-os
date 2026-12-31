@@ -1,4 +1,4 @@
-# kos-core devices keyboard|mouse WIDTH HEIGHT: finds the real keyboards or mice, takes them so that nothing
+# kos-core devices keyboard|mouse WIDTH HEIGHT [FD]: finds the real keyboards or mice, takes them so that nothing
 # else on the system can read them, and says what their owner does.
 #
 # A helper process: one for the keyboards, and one for the mice once the owner allowed the mouse
@@ -8,7 +8,8 @@
 #   request:   u8 layout (255: none given, only allowed first), u8 is repeat off, u8 what Caps Lock does, u8 0,
 #              as command 2 of input.s; then u32 repeat delay and u32 repeat period in ms (delay 0: leave them).
 #              The first request comes before any device is opened. A later one has no answer: it counts for
-#              every key that is pressed once it has been sent.
+#              every key that is pressed once it has been sent. Layout 254 in a later one, and nothing else in it:
+#              from now on the keys are a password, for the pipe FD; 253: not any more. See secret.s.
 #   answers:   u32 length, then a JSON list. The first one says how it went:
 #                ["ok", the devices that were taken]     ["none"]
 #                ["busy", a device something else has taken]     ["error", what could not be opened, errno]
@@ -26,6 +27,8 @@
 .equ RECORDS_MAX, 64                    # read at a time
 .equ SETTINGS_SIZE, 12
 .equ NO_LAYOUT, 255
+.equ SECRET_ON, 254
+.equ SECRET_OFF, 253
 .equ EVENT_NAME_MAX, 12                 # "event" and at most 7 digits
 .equ KEY_WORDS, 5                       # 64 keys each, up to the one BTN_LEFT is in
 .equ EVIOCGRAB, 0x40044590
@@ -86,6 +89,8 @@ cmd_devices:                                        # rdi = argv
 1:  mov     rdi, qword ptr [rbx + 24]
     mov     rsi, qword ptr [rbx + 32]
     call    pointer_room
+    mov     rdi, qword ptr [rbx + 40]
+    call    secret_pipe
     mov     edi, PR_SET_DUMPABLE
     xor     esi, esi
     call    prctl0
@@ -267,6 +272,11 @@ new_settings:
     mov     edx, SETTINGS_SIZE
     call    read_exactly
     lea     rbx, [rip + dev_settings]
+    mov     rax, qword ptr [rbx]
+    cmp     rax, SECRET_ON
+    je      secret_start
+    cmp     rax, SECRET_OFF
+    je      secret_stop
     call    set_layout
     jmp     set_repeat
 

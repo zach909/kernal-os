@@ -8,6 +8,7 @@ import random
 import signal
 import struct
 import subprocess
+import time
 import unittest
 from unittest import mock
 
@@ -169,7 +170,7 @@ class TestTheHelper(Input):
 
     def test_it_can_only_read_write_and_exit(self):
         t, _ = self.pair()
-        t.feed(b"")
+        t.feed(INPUT_EVENT.pack(0, 0, 1, 30, 1))                                # by its answer it has closed itself in
         with open(f"/proc/{t._proc.pid}/status") as f:
             self.assertIn("Seccomp:\t1\n", f.read())
 
@@ -178,6 +179,7 @@ class TestTheHelper(Input):
         t, _ = self.pair(Settings("french"))
         records = INPUT_EVENT.pack(0x1122334455667788, 5, 1, 30, 1) * 9
         self.assertEqual(t.feed(records), [{"type": "key", "key": "q", "plain": "a"}] * 9)
+        time.sleep(.1)                                                          # it answers first and wipes then
         with open(f"/proc/{t._proc.pid}/maps") as maps, open(f"/proc/{t._proc.pid}/mem", "rb", 0) as mem:
             for line in maps:
                 lo, hi = (int(x, 16) for x in line.split()[0].split("-"))

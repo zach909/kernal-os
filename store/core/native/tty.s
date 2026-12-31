@@ -1,4 +1,4 @@
-# kos-core tty INFD OUTFD full|plain: takes the terminal for a session, reads its keys and mouse, and gives it back.
+# kos-core tty INFD OUTFD full|plain [FD]: takes the terminal for a session, reads its keys and mouse, and gives it back.
 #
 # A helper process, one per session on a terminal (kos/term.py CoreTerminal). INFD is read and has its settings
 # changed, OUTFD is written on; they are often the same terminal. `full` also shows a screen of its own, without a
@@ -7,6 +7,7 @@
 #   requests:  single bytes, and none has an answer.
 #                'k' read the keys from now on. Until then they wait in the terminal.
 #                'm' have the terminal say what the mouse does. Nothing, if plain.
+#                's' from now on the keys are a password, for the pipe FD, and 'n' not any more. See secret.s.
 #                'q' give the terminal back
 #   answers:   u32 length, then a JSON list. The first one says how it went: ["ok", columns, rows], where a
 #              terminal that does not know its size has 80 and 24, or ["error", errno]. Every later one is a list of
@@ -84,7 +85,9 @@ cmd_tty:                                            # rdi = argv
     call    same
     jne     usage
     mov     dword ptr [rip + tty_is_plain], 1
-1:  mov     edi, PR_SET_DUMPABLE
+1:  mov     rdi, qword ptr [rbx + 40]
+    call    secret_pipe
+    mov     edi, PR_SET_DUMPABLE
     xor     esi, esi
     call    prctl0
     test    rax, rax
@@ -174,23 +177,7 @@ cmd_tty:                                            # rdi = argv
     js      strict_exit
     cmp     word ptr [rip + tty_polls + 6], 0
     je      .Ltty_keys
-    lea     rbx, [rip + tty_size]                   # not needed any more
-    mov     rsi, rbx
-    mov     edx, 1
-    call    read_exactly
-    movzx   eax, byte ptr [rbx]
-    cmp     eax, 'k'
-    je      1f
-    cmp     eax, 'm'
-    jne     strict_exit                             # also 'q'
-    lea     rsi, [rip + y_mouse]
-    mov     edx, y_mouse_len
-    call    tty_write
-    test    rax, rax
-    js      strict_exit
-    jmp     .Ltty_wait
-1:  mov     eax, dword ptr [rip + tty_in]
-    mov     dword ptr [rip + tty_polls + 8], eax
+    call    tty_request
     jmp     .Ltty_wait
 
 .Ltty_keys:
@@ -204,6 +191,20 @@ cmd_tty:                                            # rdi = argv
     je      .Ltty_wait
     cmp     rax, -EAGAIN
     je      .Ltty_wait
+    # A request that came since the wait: the box for a password was on its way before what was just read was typed.
+    push    rax
+    push    rbx
+3:  lea     rdi, [rip + tty_polls]                  # only the OS side
+    mov     esi, 1
+    xor     edx, edx
+    mov     eax, SYS_poll
+    syscall
+    cmp     rax, 1
+    jne     3f
+    call    tty_request
+    jmp     3b
+3:  pop     rbx
+    pop     rax
     lea     r12, [rip + msg_out + 4]
     mov     byte ptr [r12], '['
     inc     r12
@@ -232,6 +233,31 @@ cmd_tty:                                            # rdi = argv
     call    put_int
     call    send_events
     jmp     strict_exit
+
+# One request of the OS.
+tty_request:
+    lea     rbx, [rip + tty_size]                   # not needed any more
+    mov     rsi, rbx
+    mov     edx, 1
+    call    read_exactly
+    movzx   eax, byte ptr [rbx]
+    cmp     eax, 'k'
+    je      1f
+    cmp     eax, 's'
+    je      secret_start
+    cmp     eax, 'n'
+    je      secret_stop
+    cmp     eax, 'm'
+    jne     strict_exit                             # also 'q'
+    lea     rsi, [rip + y_mouse]
+    mov     edx, y_mouse_len
+    call    tty_write
+    test    rax, rax
+    js      strict_exit
+    ret
+1:  mov     eax, dword ptr [rip + tty_in]
+    mov     dword ptr [rip + tty_polls + 8], eax
+    ret
 
 # strict_exit comes here while the terminal is ours.
 tty_give_back:

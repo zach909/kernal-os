@@ -16,6 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests import guardbuild
 from kos import corelaunch, kernel, loader, sandbox
 from kos.sandbox import SandboxError, SandboxPolicy
 
@@ -78,6 +79,8 @@ class Native(unittest.TestCase):
         r = subprocess.run(["make", "-C", str(NATIVE), f"OUT={cls.out}"], capture_output=True, text=True)
         assert r.returncode == 0, r.stdout + r.stderr
         cls.exe = cls.out.joinpath("kos-core")
+        if os.environ.get("KOS_GUARD"):                 # "after" or "before": tests/test_coreguard.py
+            guardbuild.build(os.environ["KOS_GUARD"], cls.exe)
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

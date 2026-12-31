@@ -269,5 +269,41 @@ class ScriptedPrompter:
         self.messages.append(message)
 
 
+SECRET_MAX = 4095               # bytes of a password typed inside an app's screen (store/core/native/secret.s)
+
+
+def secret_key(buf: bytearray, key: str) -> int:
+    """One more key of a password in ``buf``, where that is done here: the characters there are now."""
+    if key == "backspace":
+        while buf and buf.pop() & 0xC0 == 0x80:         # all bytes of the last character
+            pass
+    elif len(key) == 1 and len(buf) + 4 <= SECRET_MAX:
+        buf += key.encode()
+    return sum(b & 0xC0 != 0x80 for b in buf)
+
+
+def typed_in_secret(devices, events, show: Callable[[int], None]) -> Optional[bool]:
+    """A password typed on ``devices`` while an app or an admin command has them: True once it waits in
+    ``devices.secret_fd``, False if the person let it be, None if they pressed Ctrl-Q or the events ended.
+    ``show`` is told how many characters there are. The characters never come here (store/core/native/secret.s)."""
+    which = devices.secret(True)
+    on, started = True, False
+    try:
+        for ev in events:
+            if ev["type"] == "interrupt":
+                return None
+            if ev["type"] == "secret" and "start" in ev:
+                started = ev["start"] == which
+            elif ev["type"] == "secret" and started:                    # before that: about an earlier one
+                if "done" in ev:
+                    on = False
+                    return ev["done"]
+                show(ev["length"])
+        return None
+    finally:
+        if on:
+            devices.secret(False)
+
+
 def eprint(*a) -> None:
     print(*a, file=sys.stderr)

@@ -6,8 +6,8 @@ It traces the program (ptrace) and changes only two things: the path of an ``ope
 ``ioctl``. Every system call still reaches the kernel as the program made it, so its seccomp filter is the real
 one. CONFIG is a JSON file: ``open`` maps a path, or a folder ending in "/", to the stand-in, or to an errno;
 ``ioctl`` maps a path, or "tty" for a descriptor the program was given, to {request: hex bytes of the answer, or
-an errno, 0 for yes}. While the file ``hold`` exists, the program stops where it is about to read a device. What
-was asked goes to the file ``log``, one JSON list a line."""
+an errno, 0 for yes}. While the file ``hold`` exists, the program stops where it is about to read a device, or to
+read ``hold_size`` bytes. With ``real_ioctl`` every ``ioctl`` gets the answer of the kernel. What was asked goes to the file ``log``, one JSON list a line."""
 
 import ctypes
 import json
@@ -81,7 +81,7 @@ def main():
                 ptrace(SETREGS, pid, ctypes.addressof(regs))
             elif regs[RAX] < 2 ** 32:
                 names[regs[RAX]] = name
-        elif not entering and nr == IOCTL:
+        elif not entering and nr == IOCTL and not config.get("real_ioctl"):
             what, where = hex(regs[RSI]), names.get(regs[RDI], "tty")
             answer = config["ioctl"].get(where, {}).get(what, ENOTTY)
             value = regs[RDX]
@@ -98,8 +98,8 @@ def main():
                 answer = 0
             regs[RAX] = (2 ** 64 - answer) % 2 ** 64
             ptrace(SETREGS, pid, ctypes.addressof(regs))
-        elif entering and nr == READ and regs[RDI] in names and os.path.exists(config.get("hold", "")):
-            log.write(json.dumps(["held", names[regs[RDI]]]) + "\n")
+        elif entering and nr == READ and (regs[RDI] in names or regs[RDX] == config.get("hold_size")) and os.path.exists(config.get("hold", "")):
+            log.write(json.dumps(["held", names.get(regs[RDI])]) + "\n")
             while os.path.exists(config["hold"]):
                 time.sleep(0.01)
         entering = not entering

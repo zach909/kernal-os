@@ -382,7 +382,7 @@ class TestDevices(Fake):
             self.log.unlink(missing_ok=True)
             r = subprocess.run([str(corelaunch.binary()), "devices", "keyboard", "9", "9"], input=sent, capture_output=True, timeout=20)
             self.assertEqual((r.returncode, bool(r.stdout), bool(self.asked("open"))), (126, opened, opened), sent)
-        for args in (("keyboard", "9"), ("keyboards", "9", "9"), ("", "9", "9"), ("mouse", "0", "9"), ("mouse", "9", "16385"), ("mouse", "9", "x"), ("mouse", "9", "9", "9")):
+        for args in (("keyboard", "9"), ("keyboards", "9", "9"), ("", "9", "9"), ("mouse", "0", "9"), ("mouse", "9", "16385"), ("mouse", "9", "x"), ("mouse", "9", "9", "2"), ("mouse", "9", "9", "x"), ("mouse", "9", "9", "9", "9")):
             r = subprocess.run([str(self.exe), "devices", *args], input=none, capture_output=True, timeout=20)
             self.assertEqual((r.returncode, r.stdout), (126, b""), args)
             self.assertIn(b"refused", r.stderr)

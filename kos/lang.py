@@ -695,7 +695,11 @@ def run_shell(execute, read, say, prompt: str = "kos> ", explain: bool = False, 
                 assistant.switch(raw.lower().split() == ["ai", "on"])
                 continue
             if assistant.on and assistant.known(raw) is None:
-                last = assistant.answer(raw, execute)
+                try:
+                    last = assistant.answer(raw, execute)
+                except KeyboardInterrupt:
+                    say("")
+                    last = 130
                 continue
         if result.kind == "exit":
             return last
@@ -709,4 +713,8 @@ def run_shell(execute, read, say, prompt: str = "kos> ", explain: bool = False, 
             continue
         if explain or result.kind == "code":
             say(result.explain())
-        last = execute(list(result.argv))
+        try:
+            last = execute(list(result.argv))
+        except KeyboardInterrupt:           # it came just before or after the command looked for it
+            say("")
+            last = 130

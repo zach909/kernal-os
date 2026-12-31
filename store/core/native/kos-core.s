@@ -2,13 +2,13 @@
 #
 #   kos-core launch SPECFD ARGV0 [ARG...]    sandbox this process, then become the app (launch.s)
 #   kos-core keys                            hold a typed password and its master key, give out derived keys (keys.s, scrypt.s)
-#   kos-core seal FD                         check an app against its seal (check.s)
+#   kos-core seal FD|make                    check an app against its seal, or make the seal (check.s)
 #   kos-core messages                        check and rebuild what apps send (messages.s)
 #   kos-core draw OUTFD WIDTH HEIGHT         draw the screen, pointer and password box (draw.s, pointer.s, font.s)
 #   kos-core screen TTYFD                    the same on the real display, which it opens itself
-#   kos-core devices keyboard|mouse WIDTH HEIGHT   take the real keyboards or mice and read them (devices.s)
+#   kos-core devices keyboard|mouse WIDTH HEIGHT [FD]   take the real keyboards or mice and read them (devices.s)
 #   kos-core input WIDTH HEIGHT              what the keys and the mouse mean (input.s, layouts.s)
-#   kos-core tty INFD OUTFD full|plain       take the terminal, read it, give it back (tty.s)
+#   kos-core tty INFD OUTFD full|plain [FD]       take the terminal, read it, give it back (tty.s)
 #   kos-core ask FD KIND                    one question or command line on a terminal, outside an app's screen (ask.s, live.s)
 #   kos-core terminal COLS ROWS [FD]         what to write on a terminal (terminal.s, chars.s, printable.s)
 #   kos-core sha256 FD                       print the SHA-256 of an open file (sha256.s; for tests)
@@ -97,6 +97,8 @@ _start:
     mov     rdi, r13
     cmp     r12, 5
     je      cmd_devices
+    cmp     r12, 6
+    je      cmd_devices
     jmp     usage
 1:  mov     rdi, qword ptr [r13 + 8]
     lea     rsi, [rip + word_input]
@@ -122,6 +124,8 @@ _start:
     jne     1f
     mov     rdi, r13
     cmp     r12, 5
+    je      cmd_tty
+    cmp     r12, 6
     je      cmd_tty
     jmp     usage
 1:  mov     rdi, qword ptr [r13 + 8]
@@ -244,6 +248,7 @@ parse_fd:
 .include "draw.s"
 .include "pointer.s"
 .include "input.s"
+.include "secret.s"
 .include "devices.s"
 .include "tty.s"
 .include "terminal.s"

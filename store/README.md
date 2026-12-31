@@ -51,7 +51,7 @@ fixed order and becomes the app. The facts have no way to ask for a weaker sandb
 starts. It replaces Python code that ran between `fork` and `exec`.
 
 It also answers the two yes-or-no questions the OS rests on: is this the password, and is this app the one that was
-sealed (`kos-core seal`, `kos/corecheck.py`). A crash, a missing program or a broken request is an error and never a yes. The hash, HMAC and scrypt are written out here from FIPS 180-4, RFC 2104 and
+sealed (`kos-core seal`, `kos/corecheck.py`)? It makes the seals as well (`kos-core seal make`). A crash, a missing program or a broken request is an error and never a yes. The hash, HMAC and scrypt are written out here from FIPS 180-4, RFC 2104 and
 RFC 7914 and tested against the published vectors and hashlib. No encryption cipher is written here.
 
 The password and the master key stay inside it. `kos-core keys` (`kos/corekeys.py`) reads the password from the
@@ -89,6 +89,9 @@ A terminal is taken by `kos-core tty` (`tty.s`, `kos/term.py`): it makes it raw,
 ends the session, also when KOS is killed. After that it can only read, write, wait, end and set the terminal.
 `tests/test_coretty.py` runs it on pseudo-terminals, against the Python version.
 
+A password typed inside an app's screen stays in the program that reads the keys (`secret.s`): Python hears only how many
+characters there are, for the stars, and the password goes through a pipe to `kos-core keys`. `tests/test_coresecret.py`.
+
 Outside an app's screen `kos-core ask` (`ask.s`, `live.s`, `kos/prompt.py`) asks: one helper for each line of the
 line shell, each yes or no, and each thing typed hidden. It writes the question, with "?" for every character a terminal
 could obey, reads the line, and gives the terminal back, also when KOS is killed. For the assistant that reads along it
@@ -118,9 +121,12 @@ binaries, use the Python sandbox); it has not been run on the KOS kernel, only o
 
 ## What is not done (said plainly)
 
-- **Most of the core is still Python.** Only the sandbox launch, the typed password and the master key, the seal check, the reading of
+- **Much of the core is still Python, by choice.** The sandbox launch, the typed password and the master key, making and checking seals, the reading of
   app messages, everything an app's screen shows (up to the copy to `/dev/fb0`), and opening and reading the real screen, keyboard and mouse are compiled (`store/core/native`, above). Deciding whether an app may have what a `request`, `vault` or `service` message asks for, and doing it, the
-  proof gate, and what a command typed in the line shell means are still Python run by the interpreter; `kos-boot` only checks them and starts them. A password typed inside an app's screen is still collected by Python, which gets those keys from the helper, before it goes to `kos-core keys`; so are recovery keys, pairing codes and the passphrase of a move-out bundle. Python also still holds the derived keys it asks for while it uses them, and a Python that was taken over could ask for any of them. Python also still decides *which* paths, limits and image an app gets.
+  proof gate, and what a command typed in the line shell means are still Python run by the interpreter; `kos-boot` only checks them and starts them. Recovery keys, pairing codes and the passphrase of a move-out bundle still go through Python: moving them needs a cipher written by hand, which the rules forbid. The owner chose on 2026-12-31 to stop here. Python also still holds the derived keys it asks for while it uses them, and a Python that was taken over could ask for any of them. Python also still decides *which* paths, limits and image an app gets.
+- **Assembly is not Rust.** Nothing proves that `kos-core` stays inside its buffers. A build for tests in which leaving one is a
+  crash (`tests/guardbuild.py`) runs the other tests and gets broken requests (`tests/fuzzcore.py`); that found no such mistake, which is
+  not a proof. The stack is not covered.
 - **Enforcement is not an app.** The password overlay, sandbox, device reading and command validation are
   still OS code. Making them apps is against README rules 2 and 6 (an app could cover or fake the overlay); it was
   asked for and needs the owner to change those rules first, so nothing here does it.

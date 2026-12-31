@@ -31,12 +31,21 @@ class TestSeal(Native):
             data = rng.randbytes(rng.choice((0, 1, 55, 64, 5000, 70000)))
             seal = compute_seal(self.KEY, name, version, hashlib.sha256(data).hexdigest())
             self.assertTrue(corecheck.seal_ok(self.KEY, name, version, data, seal))
+            self.assertEqual(corecheck.make_seal(self.KEY, name, version, hashlib.sha256(data).hexdigest()), seal)
             for args in ((bytes(32), name, version, data, seal), (self.KEY, name + "b", version, data, seal),
                          (self.KEY, name, version + "1", data, seal), (self.KEY, name, version, data + b"\0", seal),
                          (self.KEY, name, version, data, seal[:-1] + ("0" if seal[-1] != "0" else "1"))):
                 self.assertFalse(corecheck.seal_ok(*args))
                 with python():
                     self.assertFalse(corecheck.seal_ok(*args))
+
+    def test_what_cannot_be_sealed(self):
+        good = "00" * 32
+        for key, name, version, digest in ((self.KEY, "a" * 1025, "1", good), (self.KEY, "a", "1" * 1025, good), (self.KEY, "a", "1", good[2:]),
+                                           (self.KEY, "a", "1", good + "00"), (self.KEY, "a", "1", "zz" * 32)):
+            for ctx in (python(), contextlib.nullcontext()):
+                with ctx, self.assertRaises((CheckError, ValueError)):
+                    corecheck.make_seal(key, name, version, digest)
 
     def test_a_malformed_seal_file_is_a_no(self):
         good = compute_seal(self.KEY, "a", "1", hashlib.sha256(b"d").hexdigest())
@@ -69,6 +78,14 @@ class TestBrokenRequests(Native):
             data[at] ^= 1 << rng.randrange(8)
             r = self.ask(["seal", str(fd)], data, [fd])
             self.assertIn((r.returncode, r.stdout), ((1, b""), (126, b"")), (i, at))    # never a crash, never a yes
+            r = self.ask(["seal", "make"], data)
+            self.assertIn((r.returncode, len(r.stdout)), ((0, 64), (126, 0)), (i, at))
+            self.assertNotEqual(r.stdout, want.hex().encode())
+        for data in (b"", seal[:20], seal[:-1], seal + b"x"):
+            r = self.ask(["seal", "make"], data)
+            self.assertEqual((r.returncode, r.stdout), (126, b""))
+        for args in (["seal", "mak"], ["seal", "makes"], ["seal"], ["seal", "make", "x"]):
+            self.assertEqual(self.ask(args, seal).returncode, 126)
 
     def test_a_crash_or_a_missing_core_is_never_a_yes(self):
         with tempfile.TemporaryDirectory() as d:
@@ -78,11 +95,13 @@ class TestBrokenRequests(Native):
                 with self.assertRaises(CheckError):
                     corecheck.seal_ok(bytes(32), "a", "1", b"", "00" * 32)
                 exe = fake.joinpath("kos-core")
-                for body in ("exit 126", "exit 2", "kill -9 $$"):
+                for body in ("exit 126", "exit 2", "kill -9 $$", "exit 0"):
                     exe.write_text(f"#!/bin/sh\n{body}\n")
                     exe.chmod(0o755)
-                    with self.assertRaises(CheckError):
+                    with self.assertRaises(CheckError) if body != "exit 0" else contextlib.nullcontext():
                         corecheck.seal_ok(bytes(32), "a", "1", b"", "00" * 32)
+                    with self.assertRaises(CheckError):
+                        corecheck.make_seal(bytes(32), "a", "1", "00" * 32)
 
 
 if __name__ == "__main__":

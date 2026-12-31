@@ -39,6 +39,7 @@ from .display import Modal
 from .devices import DeviceError
 from .guard import Guard
 from .kapp import wire_mode
+from .prompt import secret_key, typed_in_secret
 from .protocol import Channel, ProtocolError, validate_app_message
 
 BOOT_ORDER = ("mouse", "keyboard")
@@ -103,12 +104,42 @@ class SessionPrompter:
             self.s.show_modal(None)
         return False
 
-    def password(self, prompt: str) -> Optional[bytes]:
-        buf = bytearray()
+    def _box(self, prompt: str) -> Modal:
         lines = ["Type your password, then Enter. Esc cancels."]
         if getattr(self.s.devices, "reads_us_for_passwords", False):
             lines.append("Here the keys are the US ones, as at start-up.")
-        modal = Modal(prompt, lines, secret_len=0)
+        return Modal(prompt, lines, secret_len=0)
+
+    @property
+    def fd(self) -> int:
+        return self.s.devices.secret_fd
+
+    @property
+    def hidden(self):
+        """KOS's own passwords go from the program that reads the keys to the one that holds the password, and not
+        through this one (kos/auth.py type_password). None where the devices cannot do that: then ``password``."""
+        return None if getattr(self.s.devices, "secret_fd", None) is None else self._hidden
+
+    def _hidden(self, prompt: str, read):
+        modal = self._box(prompt)
+
+        def show(length: int) -> None:
+            modal.secret_len = length
+            self.s.show_modal(modal)
+        show(0)
+        try:
+            done = typed_in_secret(self.s.devices, self._read_keys(), show)
+            if done is None:
+                if self.s.detach_on_interrupt:
+                    self.s.detached = True
+                self.s.stop_requested = True
+            return read() if done else None
+        finally:
+            self.s.show_modal(None)
+
+    def password(self, prompt: str) -> Optional[bytes]:
+        buf = bytearray()
+        modal = self._box(prompt)
         self.s.show_modal(modal)
         try:
             for ev in self._read_keys():
@@ -125,12 +156,7 @@ class SessionPrompter:
                     return bytes(buf)
                 if k == "escape":
                     return None
-                if k == "backspace":
-                    if buf:
-                        buf.pop()
-                elif len(k) == 1:
-                    buf += k.encode()
-                modal.secret_len = len(buf)
+                modal.secret_len = secret_key(buf, k)
                 self.s.show_modal(modal)
         finally:
             for i in range(len(buf)):

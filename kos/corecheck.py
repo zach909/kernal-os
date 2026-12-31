@@ -1,4 +1,4 @@
-"""The app seal check, done by ``kos-core`` (store/core/native/check.s). The password check is in corekeys.py.
+"""Making and checking the seal of an app, done by ``kos-core`` (store/core/native/check.s). The password check is in corekeys.py.
 
 This file only writes the question down and reads the answer. The HMAC and the comparison happen in the
 compiled program, which answers yes or no; "could not tell" is an error and never a yes. Where
@@ -38,6 +38,21 @@ def _ask(args: list[str], request: bytes, pass_fds=()) -> tuple[bool, bytes]:
     if r.returncode not in (0, 1):
         raise CheckError("kos-core could not make the check")
     return r.returncode == 0, r.stdout
+
+
+def make_seal(key: bytes, name: str, version: str, sha256_hex: str) -> str:
+    """The seal of the app with this SHA-256, as ``name`` ``version``."""
+    raw_name, raw_version, digest = name.encode(), version.encode(), bytes.fromhex(sha256_hex)
+    if len(digest) != 32 or max(len(raw_name), len(raw_version)) > MAX_LABEL:
+        raise CheckError("that app cannot be sealed")
+    if not _native():
+        from .kapp import compute_seal
+        return compute_seal(key, name, version, digest.hex())
+    ok, seal = _ask(["seal", "make"], SEAL_HEAD.pack(b"KOSSEAL1", SEAL_HEAD.size + len(raw_name) + len(raw_version), 0, key,
+                                                     digest, len(raw_name), len(raw_version)) + raw_name + raw_version)
+    if not ok or len(seal) != 64:
+        raise CheckError("kos-core could not make the seal")
+    return seal.decode("ascii")
 
 
 def seal_ok(key: bytes, name, version, data: bytes, seal) -> bool:

@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .auth import Authority, Grant
 from . import corecheck
-from .kapp import ID_RE, MAX_ARCHIVE, KApp, KAppError, Manifest, compute_seal
+from .kapp import ID_RE, MAX_ARCHIVE, KApp, KAppError, Manifest
 from .paths import Paths, atomic_write
 from . import breach, proof
 from .scan import ScanResult, scan_bytes
@@ -88,7 +88,7 @@ class AppStore:
                 atomic_write(qpath, a.data)
                 raise VirusFoundError(a.manifest.name, result, qpath)
         with authority.authorize("app.install.all", label) as grant:
-            seals = [compute_seal(grant.key(SEAL_KEY_LABEL), a.manifest.name, a.manifest.version, a.sha256) for a in apps]
+            seals = [corecheck.make_seal(grant.key(SEAL_KEY_LABEL), a.manifest.name, a.manifest.version, a.sha256) for a in apps]
         self.paths.ensure()
         for a, seal in zip(apps, seals):
             kapp_path, seal_path = self._files(a.manifest.name)
@@ -167,7 +167,7 @@ class AppStore:
             grant_or_authority.check(action, m.name)
             cm = grant_or_authority
         with cm as grant:
-            seal = compute_seal(grant.key(SEAL_KEY_LABEL), m.name, m.version, app.sha256)
+            seal = corecheck.make_seal(grant.key(SEAL_KEY_LABEL), m.name, m.version, app.sha256)
         self.paths.ensure()
         kapp_path, seal_path = self._files(m.name)
         atomic_write(kapp_path, app.data)
@@ -262,7 +262,7 @@ class AppStore:
             if (meta.get("name"), meta.get("version")) != (app.name, app.version) \
                     or not self._seal_ok(old.key(SEAL_KEY_LABEL), meta, data):
                 raise TamperedError(f"{app.name}: seal invalid; not re-sealing a tampered app")
-            meta["seal"] = compute_seal(new_key, app.name, app.version, digest)
+            meta["seal"] = corecheck.make_seal(new_key, app.name, app.version, digest)
             atomic_write(seal_path, json.dumps(meta, indent=2).encode())
             count += 1
         return count
