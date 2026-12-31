@@ -232,6 +232,95 @@ def _named(path: str) -> tuple[str, str]:
     return real, escape_text(real if real == named else f"{real} (that is where {named} leads)")
 
 
+def _fitting(n: int, answer: Callable[[int], dict]) -> dict:
+    """The longest answer that may be sent: ``answer(n)`` gives at most n rows."""
+    while True:
+        out = answer(n)
+        if n <= 1 or len(json.dumps(scrub(out))) <= MAX_REPLY - 1000:
+            return out
+        n //= 2
+
+
+@service("files.hash")
+def _files_hash(ctx: Ctx, path: str) -> dict:
+    from . import filebytes, textfile
+    try:
+        real, shown = _named(path)
+        with ctx.authority.authorize("file.view", shown):
+            return {"path": real, **filebytes.digest(real)}
+    except (textfile.TextFileError, filebytes.BytesError) as e:
+        raise ServiceError(str(e)) from None
+
+
+@service("files.bytes")
+def _files_bytes(ctx: Ctx, path: str, at: int, n: int) -> dict:
+    from . import filebytes, textfile
+    try:
+        real, shown = _named(path)
+        with ctx.authority.authorize("file.view", shown):
+            return {"path": real, **filebytes.part(real, at, n)}
+    except textfile.TextFileError as e:
+        raise ServiceError(str(e)) from None
+
+
+@service("files.same")
+def _files_same(ctx: Ctx, path: str) -> dict:
+    from . import filebytes, textfile
+    try:
+        real, shown = _named(path)
+        with ctx.authority.authorize("file.view", shown + " (every file in it, to compare them)"):
+            out = filebytes.same(real)
+    except (textfile.TextFileError, filebytes.BytesError) as e:
+        raise ServiceError(str(e)) from None
+    return _fitting(len(out["groups"]), lambda n: {**out, "groups": out["groups"][:n]})
+
+
+# ---- disks and running programs --------------------------------------------------------------------
+
+@service("disks.list")
+def _disks_list(ctx: Ctx) -> dict:
+    from . import diskuse
+    with ctx.authority.authorize("system.read", "disks"):
+        return {"disks": diskuse.disks()}
+
+
+@service("disks.usage")
+def _disks_usage(ctx: Ctx, path: str, again: bool) -> dict:
+    """One password counts a whole tree. The folders in it are then answered from that count, in this running app
+    only: the prompt said the whole tree, and asking again for each folder would teach the owner to stop reading."""
+    from . import diskuse, textfile
+    held = ctx.held.get("disk")
+    if again or held is None or not held.holds(path):
+        try:
+            real, shown = _named(path)
+            with ctx.authority.authorize("file.view", shown + " (names and sizes in the whole tree)"):
+                held = diskuse.Tree(real)
+        except (textfile.TextFileError, diskuse.DiskError) as e:
+            raise ServiceError(str(e)) from None
+        ctx.held["disk"], path = held, real
+    out = held.rows(path)
+    return _fitting(len(out["rows"]), lambda n: {**out, "rows": out["rows"][:n]})
+
+
+@service("programs.list")
+def _programs_list(ctx: Ctx) -> dict:
+    from . import programs
+    with ctx.authority.authorize("programs.read"):
+        return programs.read()
+
+
+@service("programs.stop")
+def _programs_stop(ctx: Ctx, pid: int, started: int, force: bool) -> dict:
+    from . import programs
+    try:
+        with programs.Held(pid, started) as p:          # held before the owner is asked: the name in the prompt is
+            shown = f"{escape_text(p.name)} (program {pid}{', without letting it save' if force else ''})"
+            with ctx.authority.authorize("programs.stop", shown):       # the program that is stopped
+                return {"name": p.name, "ended": p.stop(force)}
+    except programs.ProgramsError as e:
+        raise ServiceError(str(e)) from None
+
+
 @service("picture.list")
 def _picture_list(ctx: Ctx, path: str) -> dict:
     from . import picfile

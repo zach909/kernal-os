@@ -1,0 +1,15 @@
+{
+  "name": "hex-viewer",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:files"
+  ],
+  "description": "Hex Viewer - Any file of any size as raw bytes, in hex and as text: go to a byte, find text or bytes. Reads only: it cannot change a file. `kos hex`."
+}

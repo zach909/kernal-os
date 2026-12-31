@@ -36,6 +36,11 @@ APP_FOR_COMMAND = {
     "searchfolders": "search-folders",
     "autofill": "autofill",
     "connections": "connections",
+    "programs": "running-programs",
+    "disks": "disk-usage",
+    "checksum": "checksum",
+    "hex": "hex-viewer",
+    "duplicates": "duplicate-finder",
 }
 
 BOOTSTRAP = {

@@ -97,7 +97,7 @@ LOOK = frozenset({
     "ai.audit", "search.read", "camera.list", "sensor.list", "sensor.read", "sensor.sweep", "clock.read",
     "norestart.read", "credential.list", "autofill.read", "autofill.fill", "shortcuts.read",
     "ai.command",          # it picks a command; that command is then judged by its own group
-    "connections.read",
+    "connections.read", "programs.read",
 })
 
 CHANGE = frozenset({
@@ -118,6 +118,7 @@ CHANGE = frozenset({
 ASK = frozenset({
     "app.network", layers.MOD, "scan.unprotect", "firewall.change", "ai.ask", "ai.config", "agent.run", "agent.tool",
     "link.connect", "link.listen", "sync.apply", "camera.capture", "norestart.auto", "connections.radio",
+    "programs.stop",
 })
 
 PASSWORD = frozenset({

@@ -28,7 +28,8 @@ TIERS_IN_ORDER = (LOOK, CHANGE, LASTING, ADMIN)
 TIER = {
     "activity": LOOK, "audit": LOOK, "cat": LOOK, "doctor": LOOK, "explore": LOOK, "firmware": LOOK, "help": LOOK,
     "list": LOOK, "ls": LOOK, "owed": LOOK, "ps": LOOK, "security": LOOK, "spaces": LOOK, "view": LOOK,
-    "dirs": LOOK, "skills": LOOK, "line": LOOK,
+    "dirs": LOOK, "skills": LOOK, "line": LOOK, "disks": LOOK, "checksum": LOOK, "hex": LOOK, "duplicates": LOOK,
+    "programs": CHANGE,
     "ai": CHANGE, "aios": CHANGE, "attach": CHANGE, "backup": CHANGE, "boot": CHANGE, "cell": CHANGE,
     "close": CHANGE, "convert": CHANGE, "desktop": CHANGE, "do": CHANGE, "exec": CHANGE, "extend": CHANGE,
     "folders": CHANGE, "go": CHANGE, "grant": CHANGE, "hardware": CHANGE, "install": CHANGE, "model": CHANGE,

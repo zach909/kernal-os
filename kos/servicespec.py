@@ -156,6 +156,17 @@ SPECS: dict[str, Spec] = _specs(
     Spec("files.text", {"path": path(), "at": num(-1, 1 << 60, 0), "back": flag(False), "codes": flag(False)},
          "one part of a text file of any size as lines, from byte at, or (back) the part that ends there; -1 is the end"),
     # pictures only (kos/picfile.py): what an app that works on a picture needs, and no way to read anything else
+    Spec("files.hash", {"path": path()}, "the MD5, SHA-1, SHA-256 and SHA-512 checksums of one file"),
+    Spec("files.bytes", {"path": path(), "at": num(0, 1 << 60, 0), "n": num(1, 131_072, 65_536)},
+         "a part of any file as it is on the disk, in hex"),
+    Spec("files.same", {"path": path()}, "which files below a folder hold the same bytes; changes nothing"),
+    # disks and running programs (kos/diskuse.py, kos/programs.py)
+    Spec("disks.list", {}, "every disk in use: where it is, how big, how full"),
+    Spec("disks.usage", {"path": path(), "again": flag(False)},
+         "what takes the space in a folder; its folders are answered from the same count, until again"),
+    Spec("programs.list", {}, "every running program: name, user, memory, processor use; never its command line"),
+    Spec("programs.stop", {"pid": num(1, 1 << 30, required=True), "started": num(0, 1 << 60, required=True),
+                           "force": flag(False)}, "ask one running program to end, or (force) end it"),
     Spec("picture.list", {"path": path()}, "the folders and pictures in one folder, names only"),
     Spec("picture.open", {"path": path(), "at": num(0, 1 << 30, 0)},
          "one part of a picture file's bytes, as base64; the password is asked for the first part and covers that file"),

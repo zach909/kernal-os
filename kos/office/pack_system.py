@@ -1256,6 +1256,399 @@ def make_text_opener(host, entry=None):
     return home
 
 
+# ---- utilities: running programs, disk usage, checksums, raw bytes, duplicates ----
+def size_text(n) -> str:
+    """Bytes for a person to read, cut and never rounded up: 1,536 is '1.5 KB'."""
+    for unit, name in ((1 << 40, "TB"), (1 << 30, "GB"), (1 << 20, "MB"), (1 << 10, "KB")):
+        if n >= unit:
+            return f"{n // unit}.{n % unit * 10 // unit} {name}"
+    return f"{n} bytes"
+
+
+def share_bar(part, whole, width=20) -> str:
+    n = min(width, part * width // whole) if whole > 0 else 0
+    return "#" * n + "." * (width - n)
+
+
+def make_programs(host, entry=None):
+    """The programs running now (kos/programs.py). The list is asked for once; sorting and finding need no password."""
+    orders = {"m": ("memory", lambda p: (-p["memory"], p["pid"])), "c": ("processor", lambda p: (-p["cpu"], -p["memory"], p["pid"])),
+              "n": ("name", lambda p: (p["name"].lower(), p["pid"]))}
+    state = {"all": [], "by": "m", "find": "", "count": 0, "kernel": 0, "processors": 1}
+
+    def show(screen):
+        want = state["find"].lower()
+        items = sorted((p for p in state["all"] if want in p["name"].lower() or want == p["user"].lower()), key=orders[state["by"]][1])
+        screen.items = items
+        screen.rows = [f"{_s(p['name'], 20):20} {_s(p['user'], 12):12} {size_text(p['memory']):>10} {p['cpu'] // 10:>6}.{p['cpu'] % 10}%"
+                       for p in items]
+        screen.nav.resize(len(items))
+        screen.intro = [f"{state['count']} programs, by {orders[state['by']][0]}" + (f", only '{_s(state['find'], 30)}'" if want else ""),
+                        "  " + f"{'NAME':20} {'USER':12} {'MEMORY':>10} {'PROCESSOR':>9}"]
+
+    def load():
+        try:
+            d = ask(host, "programs.list")
+        except Refused as e:
+            home.msg = "refused: " + _s(e, 160)
+            return
+        state.update(all=d["programs"], count=d["count"], kernel=d["kernel"], processors=d["processors"])
+        home.msg = ""
+        show(home)
+
+    def sort(by):
+        def go(screen):
+            if state["all"]:
+                state["by"], screen.nav.sel = by, 0
+                show(screen)
+        return go
+
+    def find(screen):
+        def got(text):
+            state["find"], screen.nav.sel = text.strip(), 0
+            show(screen)
+        return ("push", Prompt("Find", "Part of a program's name, or a user (empty: all):", state["find"], got))
+
+    def about(screen):
+        p = screen.current()
+        if p is None:
+            return None
+        states = {"R": "running", "S": "waiting for something to do", "D": "waiting for a disk", "I": "idle", "T": "paused",
+                  "t": "paused by a debugger", "Z": "ended, not cleared away yet"}
+        return message(p["name"], [f"Number      {p['pid']}", f"User        {p['user']}", f"Doing       {states.get(p['state'], p['state'])}",
+                                   f"Memory      {p['memory']:,} bytes", f"Processor   {p['cpu'] // 10}.{p['cpu'] % 10}% of one "
+                                   f"processor in the second before the list (this computer has {state['processors']})", "",
+                                   "Memory that programs share is counted in each of them.",
+                                   "What a program was started with is never shown: passwords end up there."])
+
+    def stop(force):
+        def go(screen):
+            p = screen.current()
+            if p is None:
+                return None
+
+            def yes():
+                try:
+                    d = ask(screen.host, "programs.stop", pid=p["pid"], started=p["started"], force=force)
+                except Refused as e:
+                    return message("Stop", [f"Refused: {e}", "", "Nothing was stopped."])
+                if not d["ended"]:
+                    return message("Stop", [f"{p['name']} was asked to stop and is still running.",
+                                            "It may be saving its work. K ends it without letting it save."])
+                state["all"] = [q for q in state["all"] if q is not p]
+                state["count"] -= 1
+                show(screen)
+                return message("Stop", [f"{p['name']} has stopped."])
+            how = "End it now? What it has not saved is lost" if force else "Ask it to stop"
+            return ("push", Confirm(f"{how}: {p['name']} ({p['pid']})?", yes, "Stop"))
+        return go
+
+    home = Manager(host, "Running Programs", ["Every program that is running, whoever started it."], None,
+                   {"enter": about, "/": find, "s": stop(False), "K": stop(True), **{k: sort(k) for k in orders}},
+                   "r read  m memory  c processor  n name  / find  Enter about  s stop  K end now",
+                   "(press r to look: it takes a second, to see who is busy)")
+    home.load = load
+    return home
+
+
+class FolderSizes(Screen):
+    """What is in one folder, the largest first. Going into a folder needs no new password: the whole tree was counted."""
+
+    def __init__(self, host, data):
+        self.host, self.nav, self.msg = host, ListNav(0), ""
+        self.take(data)
+
+    def take(self, data):
+        self.data, self.title = data, "Disk Usage"
+        self.nav.sel = self.nav.top = 0
+        self.nav.resize(len(data["rows"]))
+
+    def go(self, path, again=False, back_to=""):
+        try:
+            self.take(ask(self.host, "disks.usage", path=path, again=again))
+            self.msg = ""
+        except Refused as e:
+            self.msg = "refused: " + _s(e, 160)
+        for i, r in enumerate(self.data["rows"]):
+            if back_to and r["folder"] and r["name"] == back_to:
+                self.nav.sel = i
+
+    def render(self, w, h):
+        d = self.data
+        head = [f"  {d['path']}", f"  {size_text(d['size'])} in {d['count']:,} things"]
+        if d["cut"]:
+            head.append("  NOT ALL COUNTED: this folder is too large to count in one go. Look at a folder inside it.")
+        if d["closed"]:
+            head.append(f"  {d['closed']:,} folders could not be opened, so the sizes may be too small.")
+        head.append("")
+        if not d["rows"]:
+            return head + ["  (nothing in here)"]
+        top, end = self.nav.window(max(1, h - len(head)))
+        return [l[:w] for l in head] + [
+            ((">" if i == self.nav.sel else " ") + f" {size_text(r['size']) if r['counted'] else 'not counted':>11}  "
+             f"{share_bar(r['size'], d['size'])}  {r['name']}" + ("/" if r["folder"] else ""))[:w]
+            for i, r in ((i, d["rows"][i]) for i in range(top, end))]
+
+    def status(self):
+        left = self.data["count"] - len(self.data["rows"])
+        return self.msg or (f"({left:,} smaller ones not shown)  " if left else "") + "Enter open  left go up  r count again  Esc back"
+
+    def key(self, k):
+        if self.nav.key(k):
+            return None
+        d = self.data
+        if k == "escape": return ("pop", None)
+        if k == "r": self.go(d["path"], again=True)
+        elif k in ("left", "backspace"):
+            if d["path"] == d["top"]:
+                return ("pop", None)
+            up, _, name = d["path"].rpartition("/")
+            self.go(up or "/", back_to=name)
+        elif k in ("enter", "right") and d["rows"]:
+            r = d["rows"][self.nav.sel]
+            if not r["folder"]: self.msg = f"{_s(r['name'], 60)} is a file: {r['size']:,} bytes on the disk"
+            elif not r["counted"]: self.msg = "that folder was not counted: g on the first screen counts it alone"
+            else: self.go(d["path"].rstrip("/") + "/" + r["name"])
+
+
+def make_disk_usage(host, entry=None):
+    """How full the disks are, and what fills them (kos/diskuse.py). Looks only: it deletes nothing."""
+    def fetch(h):
+        disks = ask(h, "disks.list")["disks"]
+        return [f"{_s(d['at'], 24):24} {share_bar(d['used'], d['size'])} "
+                + (f"read only, {size_text(d['size'])}" if d["read_only"] else f"{size_text(d['free'])} free of {size_text(d['size'])}")
+                for d in disks], disks
+
+    def count(path):
+        path = path.strip()
+        if not path:
+            return None
+        try:
+            return ("push", FolderSizes(host, ask(host, "disks.usage", path=path, again=True)))
+        except Refused as e:
+            return message("Not counted", [path, "", f"Refused: {e}"])
+
+    def ask_folder(screen):
+        return ("push", Prompt("Count a folder", "Folder (the whole path, or ~/ for your home folder):", "~/", count))
+    return Manager(host, "Disk Usage", ["How full each disk is, and which folders fill it. Deletes nothing."], fetch,
+                   {"enter": lambda s: count(s.current()["at"]) if s.current() else None, "g": ask_folder},
+                   "r read the disks   Enter count this disk   g count a folder   Esc quit",
+                   "(press r to see the disks, or g to count one folder)")
+
+
+SUM_NAMES = (("sha256", "SHA-256"), ("sha512", "SHA-512"), ("sha1", "SHA-1"), ("md5", "MD5"))
+
+
+def compare_sum(sums, given) -> list:
+    """Is the checksum someone gave you the one of this file? ``given`` may be the whole line of a checksum file."""
+    words = [w.strip("*:=()").lower() for w in given.split()]
+    found = [w for w in words if len(w) in (32, 40, 64, 128) and all(c in "0123456789abcdef" for c in w)]
+    if len(found) != 1:
+        return ["That is not one whole checksum." if not found else "That is more than one checksum: paste only the one of this file.",
+                "", "A checksum is 32, 40, 64 or 128 of the characters 0 to 9 and a to f."]
+    kind, name = next((k, n) for k, n in SUM_NAMES if len(sums[k]) == len(found[0]))
+    if sums[kind] != found[0]:
+        return [f"NOT THE SAME ({name})", "", f"You were given   {found[0]}", f"This file has    {sums[kind]}", "",
+                "The file is damaged, or it is another file. Do not use it."]
+    return [f"THE SAME ({name})", "", "This is exactly the file that checksum was made from."] + ([
+        "", f"But {name} is old: someone who wants to can make a different file with the same one.",
+        "It shows a download is not damaged. Ask for a SHA-256 to know it is the right file."] if kind in ("md5", "sha1") else [])
+
+
+def make_checksum(host, entry=None):
+    """The checksum of a file, and whether it is the one you were given (kos/filebytes.py)."""
+    state = {"file": None}
+
+    def got(path):
+        path = path.strip()
+        if not path:
+            return None
+        try:
+            d = state["file"] = ask(host, "files.hash", path=path)
+        except Refused as e:
+            return message("No checksum", [path, "", f"Refused: {e}"])
+        home.lines, home.top, home.msg = [d["path"], f"{d['size']:,} bytes", ""], 0, "c compare with the checksum you were given   o another file   Esc quit"
+        for kind, name in SUM_NAMES:
+            s = d["sums"][kind]
+            home.lines += [name + ("  (old: shows damage, not who made it)" if kind in ("md5", "sha1") else "")]
+            home.lines += ["  " + s[i:i + 64] for i in range(0, len(s), 64)]
+
+    def ask_path(screen):
+        return ("push", Prompt("Checksum", "File (the whole path, or ~/ for your home folder):", "", got))
+
+    def compare(screen):
+        if state["file"] is None:
+            return ask_path(screen)
+        return ("push", Prompt("Compare", "Paste the checksum you were given:", "",
+                               lambda t: message("Compare", compare_sum(state["file"]["sums"], t)) if t.strip() else None))
+    home = Report(host, "Checksum", ["A checksum is a short number made from every byte of a file. If yours is the one on the",
+                                     "download page, the file arrived whole.", "", "Press o and type the path of a file."],
+                  None, {"o": ask_path, "c": compare, "enter": ask_path}, "o choose a file   c compare   Esc quit")
+    home.load = lambda: None                        # every reading is of a file you name: r alone reads nothing
+    return home
+
+
+class HexView(Screen):
+    """One file as bytes, 16 to a row, a part at a time."""
+
+    PART = 65_536
+
+    def __init__(self, host, path, data):
+        self.host, self.path, self.find, self.page, self.msg = host, path, b"", 20, ""
+        self.take(data, data["at"])
+
+    def take(self, d, at):
+        self.data, self.bytes = d, bytes.fromhex(d["hex"])
+        self.title = _s(d["path"].rsplit("/", 1)[-1], 40)
+        self.show(at)
+
+    def show(self, at):
+        self.at = at
+        self.top = (at - self.data["at"]) // 16
+
+    def fetch(self, start, at=None):
+        start = max(0, start - start % 16)
+        try:
+            d = ask(self.host, "files.bytes", path=self.path, at=start, n=self.PART)
+        except Refused as e:
+            self.msg = "refused: " + _s(e, 160)
+            return
+        self.take(d, start if at is None else at)
+
+    def end(self): return self.data["at"] + len(self.bytes)
+
+    def render(self, w, h):
+        d = self.data
+        self.page = max(1, h - 2)
+        self.top = max(0, min(self.top, (len(self.bytes) + 15) // 16 - self.page))
+        out = [f"  {d['path']}   {d['size']:,} bytes" + (f", {d['looks']}" if d["looks"] else ""), ""]
+        for i in range(self.top * 16, min(len(self.bytes), (self.top + self.page) * 16), 16):
+            row, at = self.bytes[i:i + 16], d["at"] + i
+            mark = ">" if self.find and at <= self.at < at + 16 else " "
+            text = "".join(chr(b) if 32 <= b < 127 else "." for b in row)
+            out.append(f"{mark}{at:08x}  {row[:8].hex(' '):23}  {row[8:].hex(' '):23}  {text}")
+        return [l[:w] for l in out] if self.bytes else out[:1] + ["", "  (nothing here: this is past the end)" if d["size"] else "  (this file is empty)"]
+
+    def status(self):
+        more = "" if not self.data["at"] and self.end() >= self.data["size"] else "] [ parts  "
+        return self.msg or f"byte {self.data['at'] + self.top * 16:,}  {more}g go to a byte  / find  n next  Esc back"
+
+    def search(self, start):
+        i = self.bytes.find(self.find, max(0, start - self.data["at"]))
+        if i >= 0:
+            self.show(self.data["at"] + i)
+        else:
+            self.msg = "not found in this part" + (": ] reads the next one" if self.end() < self.data["size"] else "")
+
+    def ask_find(self):
+        def got(text):
+            if not text:
+                return
+            want = text.encode("utf-8")
+            if text.lower().startswith("0x"):
+                try:
+                    want = bytes.fromhex(text[2:])
+                except ValueError:
+                    self.msg = "after 0x type pairs of 0 to 9 and a to f, such as 0x7f 45 4c 46"
+                    return
+            if want:
+                self.find = want
+                self.search(self.data["at"] + self.top * 16)
+        return ("push", Prompt("Find", "Text, or bytes after 0x (0x7f 45):", "", got))
+
+    def ask_byte(self):
+        def got(text):
+            try:
+                at = int(text.strip().replace(",", ""), 16 if text.strip().lower().startswith("0x") else 10)
+            except ValueError:
+                at = -1
+            if not 0 <= at < max(1, self.data["size"]):
+                self.msg = f"type a byte from 0 to {max(0, self.data['size'] - 1):,}, or 0x and hex"
+            elif self.data["at"] <= at < self.end():
+                self.show(at)
+            else:
+                self.fetch(at, at)
+        return ("push", Prompt("Go to", "Byte (a number, or 0x and hex):", "", got))
+
+    def key(self, k):
+        self.msg = ""
+        moves = {"up": -1, "down": 1, "enter": 1, "pageup": -self.page, "pagedown": self.page, " ": self.page}
+        if k in moves: self.top += moves[k]
+        elif k == "home": self.top = 0
+        elif k == "end": self.top = len(self.bytes)
+        elif k in ("escape", "q"): return ("pop", None)
+        elif k == "g": return self.ask_byte()
+        elif k == "/": return self.ask_find()
+        elif k == "n":
+            if self.find: self.search(self.at + 1)
+            else: self.msg = "nothing to find yet: press /"
+        elif k == "]":
+            if self.end() < self.data["size"]: self.fetch(self.end())
+            else: self.msg = "this is the end of the file"
+        elif k == "[":
+            if self.data["at"]: self.fetch(self.data["at"] - self.PART)
+            else: self.msg = "this is the start of the file"
+
+
+def make_hex_viewer(host, entry=None):
+    """Any file as raw bytes (kos/filebytes.py). Reads only."""
+    def got(path):
+        path = path.strip()
+        if not path:
+            return None
+        try:
+            return ("push", HexView(host, path, ask(host, "files.bytes", path=path)))
+        except Refused as e:
+            return message("Not opened", [path, "", f"Refused: {e}"])
+
+    def ask_path(screen):
+        return ("push", Prompt("Open", "File (the whole path, or ~/ for your home folder):", "", got))
+    home = Report(host, "Hex Viewer", ["Shows any file as the bytes it is made of: programs, pictures, damaged files.", "It reads only.", "",
+                                       "Press o and type the path of a file."], None, {"o": ask_path, "enter": ask_path},
+                  "o open a file   Esc quit")
+    home.load = lambda: None
+    return home
+
+
+def make_duplicates(host, entry=None):
+    """Files that are the same, byte for byte (kos/filebytes.py). Shows them; deletes nothing."""
+    state = {"path": ""}
+
+    def fetch(h):
+        if not state["path"]:
+            raise Refused("press g and choose a folder first")
+        d = ask(h, "files.same", path=state["path"])
+        home.intro = [d["path"], f"{d['found']:,} files are there more than once, among {d['files']:,}. The copies take {size_text(d['wasted'])}."]
+        if d["cut"]:
+            home.intro.append("NOT ALL COMPARED: this folder is too large for one go. Look at a folder inside it.")
+        if d["closed"] or d["unread"]:
+            home.intro.append(f"Not looked at, because they could not be opened: {d['closed']:,} folders, {d['unread']:,} files.")
+        home.empty = "(no two files here are the same)"
+        return [f"{size_text(g['size']):>11}  x {g['count']:<4} {_s(g['paths'][0].rsplit('/', 1)[-1], 80)}" for g in d["groups"]], d["groups"]
+
+    def choose(screen):
+        def got(text):
+            if text.strip():
+                old, state["path"] = state["path"], text.strip()
+                screen.nav.sel = 0
+                screen.load()
+                if screen.msg:
+                    state["path"] = old             # refused: the list on the screen is still the last folder's
+        return ("push", Prompt("Look in", "Folder (the whole path, or ~/ for your home folder):", state["path"] or "~/", got))
+
+    def where(screen):
+        g = screen.current()
+        if g is None:
+            return None
+        left = g["count"] - len(g["paths"])
+        return ("push", TextView("The same file", [f"{g['count']} files with the same {g['size']:,} bytes:", ""] + g["paths"]
+                                 + ([f"(and {left} more)"] if left else [])))
+    home = Manager(host, "Duplicate Finder", ["Finds files that are the same, byte for byte, whatever they are called. Deletes nothing."], fetch,
+                   {"g": choose, "enter": where}, "g choose a folder   Enter where they are   r look again   Esc quit",
+                   "(press g and choose a folder)")
+    return home
+
+
 def _scan_lines(d):
     out = [d["summary"], f"sha256 {d['sha256']}", ""]
     out += [f"[{f['severity']}] {f['rule']} in {f['path']}: {f['note']}" for f in d["findings"]]
@@ -1727,6 +2120,22 @@ ENTRIES: list = [
         "Opens any Unix text file by its path: scripts, logs, settings, files with no ending, any size. Line numbers, "
         "find, wrap, end of file. Reads only. Replaces `kos view`.",
         name="text-opener", services=["files"]),
+    app("Running Programs", make_programs, "partial",
+        "Every running program with its user, memory and processor use; sort, find, and stop one after your password. No "
+        "history and no disk or network use per program. `kos programs`.",
+        name="running-programs", services=["programs"]),
+    app("Disk Usage", make_disk_usage, "full",
+        "How full each disk is and which folders fill it, largest first; one password counts a whole folder tree. Deletes "
+        "nothing. `kos disks`.", name="disk-usage", services=["disks"]),
+    app("Checksum", make_checksum, "full",
+        "The SHA-256, SHA-512, SHA-1 and MD5 of a file, and whether it is the checksum you were given. `kos checksum`.",
+        name="checksum", services=["files"]),
+    app("Hex Viewer", make_hex_viewer, "partial",
+        "Any file of any size as raw bytes, in hex and as text: go to a byte, find text or bytes. Reads only: it cannot "
+        "change a file. `kos hex`.", name="hex-viewer", services=["files"]),
+    app("Duplicate Finder", make_duplicates, "partial",
+        "Files in a folder tree that are the same byte for byte, and the space the copies take. It shows where they are and "
+        "deletes nothing: no KOS app may delete your files. `kos duplicates`.", name="duplicate-finder", services=["files"]),
     app("Scanner", make_scanner, "partial",
         "Scans one file or zip for known-bad patterns. Replaces `kos scan file`. Watching a folder is still `kos scan watch`.",
         name="scanner", services=["scan"]),

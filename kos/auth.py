@@ -189,6 +189,9 @@ ACTIONS: dict[str, str] = {
     # what this computer is connected to (kos/connections.py)
     "connections.read": "see what this computer is connected to",
     "connections.radio": "switch a radio",
+    # running programs (kos/programs.py); disks and files are "system.read" and "file.view"
+    "programs.read": "see which programs are running",
+    "programs.stop": "stop a running program",
     "camera.list": "look at which cameras are plugged in",
     "camera.capture": "take pictures with a camera",
     "sensor.list": "look at which sensors are plugged in",

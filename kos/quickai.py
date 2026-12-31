@@ -76,6 +76,11 @@ FORMS: tuple[tuple[str, str, str], ...] = (
     ("security", "", "is this computer safe; check it"),
     ("doctor", "", "which protections the kernel has"),
     ("connections", "", "wifi, bluetooth, internet, linked devices"),
+    ("programs", "", "which programs run, what is slow or eats memory; stop one"),
+    ("disks", "", "how full the disk is, what fills it"),
+    ("checksum", "", "is a download intact; SHA-256 of a file"),
+    ("hex", "", "raw bytes of a file"),
+    ("duplicates", "", "files that are there twice"),
     ("firmware", "", "management chips such as Intel ME"),
     ("ls {}", "text", "what is in a folder"),
     ("view {}", "text", "show or read a file"),
@@ -109,7 +114,7 @@ _ARG_GRAMMAR = {"app": "[a-z] [a-z0-9-]{0,40}", "text": r"[^ \t\r\n\x00-\x1f\x7f
 
 # Lines that only read, or only open an app's own screen, though other uses of the same command change something.
 ALSO_RUN = frozenset({"open {}", "scan file {}", "backup list", "snapshot list", "shortcuts list", "folders list",
-                      "model status", "connections", "keyboard", "autofill", "aiaudit", "searchfolders"})
+                      "model status", "connections", "programs", "keyboard", "autofill", "aiaudit", "searchfolders"})
 
 RUN, CONFIRM, SHOW = "run", "confirm", "show"
 
