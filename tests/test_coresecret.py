@@ -3,6 +3,7 @@ to the one that holds passwords, and never in ours. Against the Python version, 
 
 import io
 import os
+import pty
 import random
 import select
 import signal
@@ -319,6 +320,31 @@ class TestOnRealKeyboards(Typed, Fake):
         self.type("event3", 28)
         self.after(d, DONE)
         self.assertEqual(self.waiting(d), b"ab\n")
+
+    def test_a_key_that_was_already_there_on_a_terminal(self):
+        """The same with kos-core tty: this came out as ordinary keys once."""
+        hold = self.tmp.joinpath("hold")
+        self.addCleanup(lambda: hold.unlink(missing_ok=True))
+        self.config.update(hold=str(hold), hold_size=4096, real_ioctl=True)
+        self.save()
+        far, near = pty.openpty()
+        self.addCleanup(os.close, far)
+        self.addCleanup(os.close, near)
+        with CoreTerminal(near, near, True) as t:
+            d = TerminalDevices(t, False)
+            d.fds()
+            hold.touch()
+            os.write(far, b"ab")
+            until = time.monotonic() + 10
+            while not self.asked("held"):
+                self.assertLess(time.monotonic(), until)
+                time.sleep(.01)
+            d.secret(True)
+            hold.unlink()
+            self.assertEqual(self.after(d, length(2)), [start(1), length(1), length(2)])
+            os.write(far, b"\r")
+            self.after(d, DONE)
+            self.assertEqual(self.waiting(d), b"ab\n")
 
     def test_the_mouse_gets_no_pipe(self):
         d = self.open()

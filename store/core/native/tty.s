@@ -177,31 +177,7 @@ cmd_tty:                                            # rdi = argv
     js      strict_exit
     cmp     word ptr [rip + tty_polls + 6], 0
     je      .Ltty_keys
-    lea     rbx, [rip + tty_size]                   # not needed any more
-    mov     rsi, rbx
-    mov     edx, 1
-    call    read_exactly
-    movzx   eax, byte ptr [rbx]
-    cmp     eax, 'k'
-    je      1f
-    cmp     eax, 's'
-    je      2f
-    cmp     eax, 'n'
-    je      3f
-    cmp     eax, 'm'
-    jne     strict_exit                             # also 'q'
-    lea     rsi, [rip + y_mouse]
-    mov     edx, y_mouse_len
-    call    tty_write
-    test    rax, rax
-    js      strict_exit
-    jmp     .Ltty_wait
-1:  mov     eax, dword ptr [rip + tty_in]
-    mov     dword ptr [rip + tty_polls + 8], eax
-    jmp     .Ltty_wait
-2:  call    secret_start
-    jmp     .Ltty_wait
-3:  call    secret_stop
+    call    tty_request
     jmp     .Ltty_wait
 
 .Ltty_keys:
@@ -215,6 +191,20 @@ cmd_tty:                                            # rdi = argv
     je      .Ltty_wait
     cmp     rax, -EAGAIN
     je      .Ltty_wait
+    # A request that came since the wait: the box for a password was on its way before what was just read was typed.
+    push    rax
+    push    rbx
+3:  lea     rdi, [rip + tty_polls]                  # only the OS side
+    mov     esi, 1
+    xor     edx, edx
+    mov     eax, SYS_poll
+    syscall
+    cmp     rax, 1
+    jne     3f
+    call    tty_request
+    jmp     3b
+3:  pop     rbx
+    pop     rax
     lea     r12, [rip + msg_out + 4]
     mov     byte ptr [r12], '['
     inc     r12
@@ -243,6 +233,31 @@ cmd_tty:                                            # rdi = argv
     call    put_int
     call    send_events
     jmp     strict_exit
+
+# One request of the OS.
+tty_request:
+    lea     rbx, [rip + tty_size]                   # not needed any more
+    mov     rsi, rbx
+    mov     edx, 1
+    call    read_exactly
+    movzx   eax, byte ptr [rbx]
+    cmp     eax, 'k'
+    je      1f
+    cmp     eax, 's'
+    je      secret_start
+    cmp     eax, 'n'
+    je      secret_stop
+    cmp     eax, 'm'
+    jne     strict_exit                             # also 'q'
+    lea     rsi, [rip + y_mouse]
+    mov     edx, y_mouse_len
+    call    tty_write
+    test    rax, rax
+    js      strict_exit
+    ret
+1:  mov     eax, dword ptr [rip + tty_in]
+    mov     dword ptr [rip + tty_polls + 8], eax
+    ret
 
 # strict_exit comes here while the terminal is ours.
 tty_give_back:

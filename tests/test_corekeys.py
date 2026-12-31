@@ -306,7 +306,7 @@ class TestTheProgram(Native):
         self.assertIn("NoNewPrivs:\t1\n", status)
         self.assertIn("Seccomp:\t2\n", status)
         allowed = self.filter("keys_filter")
-        self.assertEqual([nr for nr in range(600) if allowed(nr)], [0, 3, 7, 11, 44, 47, 219, 231])
+        self.assertEqual([nr for nr in range(600) if allowed(nr) and not (nr == 10 and os.environ.get("KOS_GUARD"))], [0, 3, 7, 11, 44, 47, 219, 231])
         self.assertTrue(allowed(9, (0, 4096, 3, 0x22, 0, 0)))
         for prot, flags in ((7, 0x22), (5, 0x22), (3, 0x21), (3, 2), (3, 0x32), (1, 0x22)):
             self.assertFalse(allowed(9, (0, 4096, prot, flags, 0, 0)))

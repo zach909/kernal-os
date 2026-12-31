@@ -2,7 +2,7 @@
 #
 #   kos-core launch SPECFD ARGV0 [ARG...]    sandbox this process, then become the app (launch.s)
 #   kos-core keys                            hold a typed password and its master key, give out derived keys (keys.s, scrypt.s)
-#   kos-core seal FD                         check an app against its seal (check.s)
+#   kos-core seal FD|make                    check an app against its seal, or make the seal (check.s)
 #   kos-core messages                        check and rebuild what apps send (messages.s)
 #   kos-core draw OUTFD WIDTH HEIGHT         draw the screen, pointer and password box (draw.s, pointer.s, font.s)
 #   kos-core screen TTYFD                    the same on the real display, which it opens itself

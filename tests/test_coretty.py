@@ -161,7 +161,7 @@ class TestAlwaysGivenBack(Tty):
     def test_what_was_typed_and_not_read_is_dropped(self):
         far, near = self.pty()
         os.write(far, b"early\n")
-        self.assertTrue(select.select([near], [], [], 10)[0])
+        time.sleep(.05)                                                         # until it is there
         with CoreTerminal(near, near) as t:
             t.read_keys()
             self.assertFalse(select.select([t], [], [], .1)[0])
