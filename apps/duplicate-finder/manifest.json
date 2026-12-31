@@ -1,0 +1,15 @@
+{
+  "name": "duplicate-finder",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:files"
+  ],
+  "description": "Duplicate Finder - Files in a folder tree that are the same byte for byte, and the space the copies take. It shows where they are and deletes nothing: no KOS app may delete your files. `kos duplicates"
+}

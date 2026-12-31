@@ -1,0 +1,15 @@
+{
+  "name": "disk-usage",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:disks"
+  ],
+  "description": "Disk Usage - How full each disk is and which folders fill it, largest first; one password counts a whole folder tree. Deletes nothing. `kos disks`."
+}

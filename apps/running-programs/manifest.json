@@ -1,0 +1,15 @@
+{
+  "name": "running-programs",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:programs"
+  ],
+  "description": "Running Programs - Every running program with its user, memory and processor use; sort, find, and stop one after your password. No history and no disk or network use per program. `kos programs`."
+}

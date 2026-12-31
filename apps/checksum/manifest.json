@@ -1,0 +1,15 @@
+{
+  "name": "checksum",
+  "version": "1.0",
+  "runtime": "python",
+  "entry": "app:main",
+  "modes": [
+    "tui",
+    "graphical"
+  ],
+  "permissions": [
+    "storage",
+    "service:files"
+  ],
+  "description": "Checksum - The SHA-256, SHA-512, SHA-1 and MD5 of a file, and whether it is the checksum you were given. `kos checksum`."
+}

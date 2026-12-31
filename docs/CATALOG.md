@@ -274,7 +274,7 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 | Native Graph File System | - | none | Not a file system. Semantic Graph keeps nodes and content hashes for one app's own items; `kos ls` still shows ordinary folders, and nothing in the OS indexes or deduplicates files. |
 | Matrix Workspaces and Layouts | - | none | Not built: there is no window manager (`kos boot desktop` lists apps one at a time), so no workspace matrix or semantic layouts. Semantic Graph's matrix only counts its own nodes. |
 | Deep State Snapshots | - | none | Not built: running apps cannot be paused, forked or restored, and registers and memory are out of reach. Semantic Graph can show its own data as of a past date. |
-| Universal Data Bus | - | none | Not built: apps cannot pass rich objects to each other. They share records only through shared folders the owner grants (`kos grant`, `kos spaces`); there is no common clipboard or drag-and-drop. |
+| Universal Data Bus | - | none | Not built: apps cannot pass rich objects to each other. They share records only through shared folders the owner grants (`kos grant`, `kos spaces`); copy and paste moves plain text only, and there is no drag-and-drop. |
 | Structured Terminal Pipelines | `structured-terminal-pipelines` | partial | Tables of records and pipelines of stages joined by / (from, where, sort, select, head, count, sum, group) that pass rows, not text. Works on tables you type in; it cannot pipe OS commands, which still print text. |
 | Atomic Component Applications | - | none | Not built: an app is a whole sandboxed program with its own screen, and one app cannot embed another's view. Shared folders are the only way apps combine today. |
 | Kernel Event Router | - | none | Not an app: the OS has no event bus and sandboxed apps cannot observe or change the system. Rule Router reacts only to events you fire inside it. |
@@ -337,7 +337,7 @@ Built after the first 149, from the capability lists in docs/REQUESTED2.txt. Eve
 
 The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in `pack_os`). Each asks the OS for what it shows or changes through the service layer (`kos/servicespec.py`); the permission it asks for is in the third column, and the password is typed in the OS's own prompt every time. `kos desktop install` installs them together.
 
-**25 apps.** The commands that now open them: `kos/launchmap.py`.
+**30 apps.** The commands that now open them: `kos/launchmap.py`.
 
 | App | Title | Asks the OS for | Opens for these commands | What it is / what it is not |
 |---|---|---|---|---|
@@ -350,6 +350,11 @@ The OS's own commands, as apps (`kos/office/pack_system.py`, and five titles in 
 | `security-check` | Security Check | `service:security` | `security` | Everything KOS can verify about itself; changes nothing. Replaces `kos security`. |
 | `files` | Files | `service:files`, `service:scan` | `ls`, `cat`, `explore` | Browse folders and zip files (never extracted), read text, scan what is selected. Replaces `kos ls`, `cat`, `explore`. Writing a file stays `kos write`: it needs the exclusive administrator keyboard. |
 | `text-opener` | Text Opener | `service:files` | `view` | Opens any Unix text file by its path: scripts, logs, settings, files with no ending, any size. Line numbers, find, wrap, end of file. Reads only. Replaces `kos view`. |
+| `running-programs` | Running Programs | `service:programs` | `programs` | Every running program with its user, memory and processor use; sort, find, and stop one after your password. No history and no disk or network use per program. `kos programs`. |
+| `disk-usage` | Disk Usage | `service:disks` | `disks` | How full each disk is and which folders fill it, largest first; one password counts a whole folder tree. Deletes nothing. `kos disks`. |
+| `checksum` | Checksum | `service:files` | `checksum` | The SHA-256, SHA-512, SHA-1 and MD5 of a file, and whether it is the checksum you were given. `kos checksum`. |
+| `hex-viewer` | Hex Viewer | `service:files` | `hex` | Any file of any size as raw bytes, in hex and as text: go to a byte, find text or bytes. Reads only: it cannot change a file. `kos hex`. |
+| `duplicate-finder` | Duplicate Finder | `service:files` | `duplicates` | Files in a folder tree that are the same byte for byte, and the space the copies take. It shows where they are and deletes nothing: no KOS app may delete your files. `kos duplicates`. |
 | `scanner` | Scanner | `service:scan` | `scan` | Scans one file or zip for known-bad patterns. Replaces `kos scan file`. Watching a folder is still `kos scan watch`. |
 | `cells` | Kernel Cells | `service:cells` | `cell` | List, start and stop cells: separate Linux kernels on their own cores. Needs KVM. Replaces `kos cell`. |
 | `permissions` | Shared Folders | `service:permissions` | `grant`, `spaces` | Who may use which shared folder; grant and revoke. Replaces `kos grant` and `kos spaces`. Run permits are in Software Updates. |
