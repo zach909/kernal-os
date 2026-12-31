@@ -220,13 +220,23 @@ class TestLineShell(unittest.TestCase):
     def test_the_same_when_started_at_boot(self):
         self.shell(signal.SIG_IGN)                # what kos/init.py leaves to the shell
 
+    def test_one_that_comes_where_the_command_does_not_look_for_it(self):
+        from kos.lang import run_shell
+        lines, said = iter(["list", "list", "exit"]), []
+        ran = []
+
+        def execute(argv):
+            ran.append(argv)
+            raise KeyboardInterrupt
+        run_shell(execute, lambda prompt: next(lines), said.append)
+        self.assertEqual(len(ran), 2)
+
     def shell(self, at_first):
         code = ("import sys, time; sys.path.insert(0, sys.argv[1])\n"
                 "from kos.prompt import line\n"
                 "from kos.lang import run_shell\nfrom kos.term import ctrl_c_stops_nothing\n"
                 "def execute(argv):\n"
-                "    print('RUNNING', flush=True)\n"
-                "    try: time.sleep(1.5); print('FINISHED', flush=True)\n"
+                "    try: print('RUNNING', flush=True); time.sleep(1.5); print('FINISHED', flush=True)\n"
                 "    except KeyboardInterrupt: print('STOPPED', flush=True)\n"
                 "    return 0\n"
                 "with ctrl_c_stops_nothing(): run_shell(execute, line, print)\n"
