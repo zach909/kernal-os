@@ -19,6 +19,7 @@ import fcntl
 import os
 import re
 import select
+import signal
 import termios
 import tty
 from contextlib import contextmanager
@@ -128,11 +129,13 @@ def ctrl_c_stops_nothing(fd: int = 0):
     new = termios.tcgetattr(fd)
     new[0] &= ~termios.IXON                  # Ctrl-Q would only mean "go on printing"
     new[6][termios.VINTR] = b"\x11"
+    was = signal.signal(signal.SIGINT, signal.default_int_handler)      # started at boot it is ignored (kos/init.py)
     try:
         termios.tcsetattr(fd, termios.TCSADRAIN, new)
         yield
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        signal.signal(signal.SIGINT, was or signal.SIG_DFL)
 
 
 def take(in_fd: int = 0, out_fd: int = 1, plain: bool = False) -> "RawTerminal | CoreTerminal":
@@ -210,6 +213,7 @@ class CoreTerminal(coreinput.Input):
         self._size = NO_SIZE
 
     def __enter__(self) -> "CoreTerminal":
+        termios.tcdrain(self.in_fd)                 # stops us here, if we are in the background of a shell
         self._saved = termios.tcgetattr(self.in_fd)
         fds: list[int] = []
         try:

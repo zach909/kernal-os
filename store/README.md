@@ -55,7 +55,7 @@ sealed (`kos-core seal`, `kos/corecheck.py`). A crash, a missing program or a br
 RFC 7914 and tested against the published vectors and hashlib. No encryption cipher is written here.
 
 The password and the master key stay inside it. `kos-core keys` (`kos/corekeys.py`) reads the password from the
-terminal itself, while Python only switches the echo off and on. It runs scrypt, mixes in the chip secret, checks the
+terminal itself, while `kos-core ask` shows the question and hides what is typed. It runs scrypt, mixes in the chip secret, checks the
 verifier and keeps the master key in memory that is locked out of swap, and gives out only keys derived under a label,
 which is all the rest of KOS needs. No request returns the password or the master key. Before the first request it
 gives up every system call except reading, answering on its sockets, waiting, closing and private memory for scrypt.
@@ -89,6 +89,13 @@ A terminal is taken by `kos-core tty` (`tty.s`, `kos/term.py`): it makes it raw,
 ends the session, also when KOS is killed. After that it can only read, write, wait, end and set the terminal.
 `tests/test_coretty.py` runs it on pseudo-terminals, against the Python version.
 
+Outside an app's screen `kos-core ask` (`ask.s`, `live.s`, `kos/prompt.py`) asks: one helper for each line of the
+line shell, each yes or no, and each thing typed hidden. It writes the question, with "?" for every character a terminal
+could obey, reads the line, and gives the terminal back, also when KOS is killed. For the assistant that reads along it
+says what is typed as it is typed and shows the guess dimmed behind the line. Like `tty.s` it can afterwards only read,
+write, wait, end and set the terminal. In the background of a shell it is stopped before it takes anything.
+`tests/test_coreask.py` runs it on pseudo-terminals, against the Python version.
+
 And it writes what KOS shows on a terminal. `kos-core terminal` is one helper per session shown on one
 (`kos/coreterm.py`), in strict seccomp: the text page, the plain transcript, a graphical app's picture in half blocks,
 the commands of the `cmd` mode, and the password box. In `chars` mode (`chars.s`) it keeps the grid too, and draws the app's shapes on it. Controls, marks that turn text around and half surrogate pairs come out as `?`, so the only escape
@@ -113,7 +120,7 @@ binaries, use the Python sandbox); it has not been run on the KOS kernel, only o
 
 - **Most of the core is still Python.** Only the sandbox launch, the typed password and the master key, the seal check, the reading of
   app messages, everything an app's screen shows (up to the copy to `/dev/fb0`), and opening and reading the real screen, keyboard and mouse are compiled (`store/core/native`, above). Deciding whether an app may have what a `request`, `vault` or `service` message asks for, and doing it, the
-  proof gate, and the line shell (with the settings of the terminal it types on) are still Python run by the interpreter; `kos-boot` only checks them and starts them. A password typed inside an app's screen is still collected by Python, which gets those keys from the helper, before it goes to `kos-core keys`; so are recovery keys, pairing codes and the passphrase of a move-out bundle. Python also still holds the derived keys it asks for while it uses them, and a Python that was taken over could ask for any of them. Python also still decides *which* paths, limits and image an app gets.
+  proof gate, and what a command typed in the line shell means are still Python run by the interpreter; `kos-boot` only checks them and starts them. A password typed inside an app's screen is still collected by Python, which gets those keys from the helper, before it goes to `kos-core keys`; so are recovery keys, pairing codes and the passphrase of a move-out bundle. Python also still holds the derived keys it asks for while it uses them, and a Python that was taken over could ask for any of them. Python also still decides *which* paths, limits and image an app gets.
 - **Enforcement is not an app.** The password overlay, sandbox, device reading and command validation are
   still OS code. Making them apps is against README rules 2 and 6 (an app could cover or fake the overlay); it was
   asked for and needs the owner to change those rules first, so nothing here does it.

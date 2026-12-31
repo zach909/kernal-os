@@ -53,8 +53,11 @@ from typing import Callable, Optional
 from .auth import AuditLog, AuthError
 from .cmdtiers import CHANGE, LOOK, TIER
 from .paths import Paths
+from .prompt import Ask, available, line as ask_line, only_enter, ours
+from .termtext import shown
 
 MAX_TYPED = 400                     # characters of one line the model reads
+MAX_LINE = 4096                     # characters of one line; what is typed after that is dropped
 MAX_TOKENS = 48                     # an answer is one command
 PAUSE_MS = 180                      # no key for this long: work the answer out already
 TIMEOUT = 60                        # seconds; only the first read of the command table comes near it
@@ -338,11 +341,12 @@ class Live:
 # ---- the keyboard ---------------------------------------------------------------------------------
 
 def _width(text: str) -> int:
-    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+    return sum(0 if unicodedata.category(c) in ("Mn", "Me") else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
 
 
 class LiveReader:
-    """``input()`` that says what is typed as it is typed. Backspace, Ctrl-U, Ctrl-C and Ctrl-D work as usual.
+    """``input()`` that says what is typed as it is typed. The fallback of ``CoreReader``: a change to one is a change
+    to both. Backspace, Ctrl-U, Ctrl-C and Ctrl-D work as usual.
     ``known(text)`` is the command the word list already has for a line, or None: then the model is asked."""
 
     def __init__(self, live: Live, known: Callable[[str], Optional[list[str]]] = lambda text: None, fd: int = 0,
@@ -398,7 +402,7 @@ class LiveReader:
             if typed == clean(text) and argv:
                 hint = "   kos " + " ".join(argv)
                 if _width(prompt) + _width(text) + _width(hint) < self._columns():
-                    self._out(f"\x1b7\x1b[2m{hint}\x1b[0m\x1b8")
+                    self._out(f"\x1b7\x1b[2m{shown(hint)}\x1b[0m\x1b8")
 
     def _line(self, prompt: str) -> str:
         text, decode, escape, quiet = "", codecs.getincrementaldecoder("utf-8")("replace"), "", False
@@ -424,7 +428,7 @@ class LiveReader:
             data = os.read(self.fd, 1024)
             if not data:
                 raise EOFError
-            before = text
+            changed = False
             for ch in decode.decode(data):
                 if escape:                                 # an arrow or function key: swallowed whole
                     escape += ch
@@ -439,20 +443,58 @@ class LiveReader:
                     raise EOFError
                 elif ch == "\x03":
                     self._out("\x1b[K^C\n" + prompt)
-                    text = ""
+                    changed, text = changed or bool(text), ""
                 elif ch in "\x7f\x08" and text:
                     w = _width(text[-1])
-                    text = text[:-1]
+                    changed, text = True, text[:-1]
                     self._out("\b" * w + "\x1b[K")
-                elif ch == "\x15":
+                elif ch == "\x15" and text:
                     w = _width(text)
-                    text = ""
+                    changed, text = True, ""
                     self._out("\b" * w + "\x1b[K")
-                elif ch.isprintable():
-                    text += ch
+                elif ch.isprintable() and len(text) < MAX_LINE:
+                    changed, text = True, text + ch
                     self._out(ch + "\x1b[K")
-            if text != before:
+            if changed:
                 quiet = False
+                self.live.typed(text)
+
+
+class CoreReader(LiveReader):
+    """The same with the keys, the line and what is drawn in ``kos-core ask FD live`` (store/core/native/live.s). What
+    is here is when to ask the model, and what it answered."""
+
+    def __call__(self, prompt: str) -> str:
+        sys.stdout.flush()
+        with Ask(self.fd, "live", prompt) as ask:
+            ask.begin()
+            text, changes, quiet = "", 0, False
+            keys = select.poll()
+            for fd in (ask.fileno(), self._wake_r):
+                keys.register(fd, select.POLLIN)
+            while True:
+                ready = [fd for fd, _ in keys.poll(None if quiet or not text else PAUSE_MS)]
+                if not ready:
+                    quiet = True
+                    have = self.known(text)
+                    if have is None:
+                        self.live.paused(text)
+                        continue
+                    self._guesses.append((clean(text), have))
+                elif self._wake_r in ready:
+                    os.read(self._wake_r, 4096)
+                while self._guesses:
+                    typed, argv = self._guesses.pop(0)
+                    if typed == clean(text) and argv:
+                        ask.hint(changes, self._columns(), "   kos " + " ".join(argv))
+                if ask.fileno() not in ready:
+                    continue
+                kind, now = ask.event()
+                if kind == 0:
+                    raise EOFError
+                if kind == 1:
+                    return now
+                text, changes, quiet = now, changes + 1, False
                 self.live.typed(text)
 
 
@@ -495,18 +537,6 @@ def carry_out(paths: Paths, argv: Optional[list[str]], execute: Callable[[list[s
     return execute(argv)
 
 
-def enter_means_yes(question: str) -> bool:
-    """Only a bare Enter, typed after the question appeared, on a real keyboard."""
-    import termios
-    if not sys.stdin.isatty():
-        return False
-    termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
-    try:
-        return input(question) == ""
-    except EOFError:
-        return False
-
-
 class Assistant:
     """What the line shell (kos/lang.py ``run_shell``) holds. ``known`` as in ``LiveReader``; ``get_authority`` is
     called only when the assistant is turned on. No thread of it is alive while a command runs: starting an app
@@ -538,17 +568,18 @@ class Assistant:
         """The next line. If the word list does not know it, the answer is ready when this returns."""
         self._answer = None
         if self.client is None:
-            return input(prompt)
+            return ask_line(prompt)
         live = Live(self.client)
         try:
             if sys.stdin.isatty():
-                reader = LiveReader(live, self.known, sys.stdin.fileno())
+                fd = sys.stdin.fileno()
+                reader = (CoreReader if ours(fd) and available() else LiveReader)(live, self.known, fd)
                 try:
                     line = reader(prompt)
                 finally:
                     reader.close()
             else:
-                line = input(prompt)
+                line = ask_line(prompt)
             if line.strip() and self.known(line) is None:
                 try:
                     self._answer = (line, live.ask(line), "")
@@ -567,4 +598,4 @@ class Assistant:
         if error:
             self.say(f"the assistant could not answer: {error}")
             return 1
-        return carry_out(self.paths, argv, execute, self.say, enter_means_yes)
+        return carry_out(self.paths, argv, execute, self.say, only_enter)

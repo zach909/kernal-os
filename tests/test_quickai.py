@@ -138,7 +138,7 @@ class TestTheGate(unittest.TestCase):
 
     def test_without_a_keyboard_nothing_is_confirmed(self):
         with mock.patch.object(sys, "stdin", open(os.devnull)) as f:
-            self.assertFalse(q.enter_means_yes("? "))
+            self.assertFalse(q.only_enter("? "))
             f.close()
 
 

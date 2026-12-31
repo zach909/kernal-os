@@ -626,10 +626,10 @@ def main(argv: Optional[list] = None, paths: Optional[Paths] = None) -> int:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             raise FlashError("flashing needs a terminal: there is no unattended mode")
         from .auth import Authority
-        from .prompt import TTYPrompter
+        from .prompt import TTYPrompter, line
         prompter = TTYPrompter()
         try:
-            results = flash(paths, bundle, Authority(paths, prompter), apply=True, typed=input,
+            results = flash(paths, bundle, Authority(paths, prompter), apply=True, typed=line,
                             only=set(a.only) if a.only else None)
         finally:
             prompter.close()

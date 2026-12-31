@@ -215,17 +215,25 @@ class TestLineShell(unittest.TestCase):
     """The KOS shell on a real terminal: Ctrl-C stops nothing, Ctrl-Q stops a command and never the shell."""
 
     def test_ctrl_c_does_not_end_the_shell_or_a_command(self):
+        self.shell(signal.SIG_DFL)
+
+    def test_the_same_when_started_at_boot(self):
+        self.shell(signal.SIG_IGN)                # what kos/init.py leaves to the shell
+
+    def shell(self, at_first):
         code = ("import sys, time; sys.path.insert(0, sys.argv[1])\n"
+                "from kos.prompt import line\n"
                 "from kos.lang import run_shell\nfrom kos.term import ctrl_c_stops_nothing\n"
                 "def execute(argv):\n"
                 "    print('RUNNING', flush=True)\n"
                 "    try: time.sleep(1.5); print('FINISHED', flush=True)\n"
                 "    except KeyboardInterrupt: print('STOPPED', flush=True)\n"
                 "    return 0\n"
-                "with ctrl_c_stops_nothing(): run_shell(execute, input, print)\n"
+                "with ctrl_c_stops_nothing(): run_shell(execute, line, print)\n"
                 "print('LEFT', flush=True)\n")
         pid, fd = pty.fork()
         if pid == 0:
+            signal.signal(signal.SIGINT, at_first)
             os.execv(sys.executable, [sys.executable, "-c", code, str(ROOT)])
         self.addCleanup(os.close, fd)
         self.addCleanup(lambda: os.waitpid(pid, 0))

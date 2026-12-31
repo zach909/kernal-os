@@ -109,7 +109,7 @@ from .kapp import MANIFEST, KApp, KAppError, has_program_below, pack, pack_tree
 from .paths import Paths
 from .permit import PermitError
 from .protect import ProtectError
-from .prompt import NoTTY, TTYPrompter, eprint
+from .prompt import NoTTY, TTYPrompter, eprint, line as ask_line
 from .registry import RegistryError
 from .runtimes import LanguageError
 from .sandbox import SandboxError, report
@@ -771,7 +771,7 @@ def cmd_explore(args, paths: Paths) -> int:
     print(f"kos explore - {vfs.pwd()}  (cd, ls, cat FILE, up, exit)")
     while True:
         try:
-            line = input(f"{vfs.pwd()}> ").strip()
+            line = ask_line(f"{vfs.pwd()}> ").strip()
         except EOFError:
             print()
             return 0
@@ -1065,8 +1065,11 @@ def cmd_ai(args, paths: Paths) -> int:
         ai.check_endpoint(args.url)                       # refuse a bad address before any prompt
         key = os.environ.get("KOS_AI_KEY", "")         # never on the command line: argv is public
         if not key and not args.url.startswith("http://") and sys.stdin.isatty():
-            import getpass
-            key = getpass.getpass("API key (hidden): ")
+            prompter = TTYPrompter()
+            try:
+                key = (prompter.password("API key (hidden): ") or b"").decode("utf-8", "replace")
+            finally:
+                prompter.close()
         authority, _ = _authority(paths)
         with authority.authorize("ai.config", "set") as grant:
             ep = ai.save(paths, args.url, args.provider, args.model, key.strip(), grant)
@@ -1822,7 +1825,7 @@ def cmd_do(args, paths: Paths) -> int:
                 eprint(f"the assistant could not answer: {e}")
                 return 1
             return quickai.carry_out(paths, quickai.parse(reply.get("text", "")), _execute_line, print,
-                                     quickai.enter_means_yes)
+                                     quickai.only_enter)
     if line.kind in ("command", "code"):
         return _execute_line(list(line.argv))
     if line.kind == "help":
@@ -1886,7 +1889,7 @@ def cmd_line(args, paths: Paths) -> int:
     if args.ai:
         assistant.switch(True)
     with ctrl_c_stops_nothing():
-        return run_shell(_execute_line, input, print, explain=args.explain, assistant=assistant)
+        return run_shell(_execute_line, ask_line, print, explain=args.explain, assistant=assistant)
 
 
 def cmd_help(args, paths: Paths) -> int:
