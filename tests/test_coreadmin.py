@@ -286,7 +286,10 @@ class TestTheSession(Place):
 
     def living(self):
         if not elevate._started(os.getsid(0)):
-            os.setsid()
+            try:
+                os.setsid()
+            except PermissionError:
+                raise unittest.SkipTest("the terminal session this runs in has lost its first process") from None
 
     def test_it_decides_every_action_as_the_python_version_does(self):
         self.living()

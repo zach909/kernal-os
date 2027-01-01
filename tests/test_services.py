@@ -582,10 +582,8 @@ class TestARealAppAsksTheOS(Base):
     def test_in_an_admin_session_the_same_app_gets_a_yes_or_no_question(self):
         from kos import elevate
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from test_elevate import leader_alive
-        alive = leader_alive(os.getsid(0))
-        alive.start()
-        self.addCleanup(alive.stop)
+        from test_elevate import living_leader
+        living_leader()
         for key, want in (("y", "RESULT ok=True"), ("n", "RESULT ok=False")):
             with self.authority(PW).authorize("admin.session") as g:
                 elevate.start(self.paths, g.share_master(), os.getsid(0), 5)

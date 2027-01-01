@@ -59,7 +59,10 @@ def living_leader():
     """The test runner may have outlived the shell that started it (nohup, some CI). A real admin session then ends
     at once, as it should; the tests that are not about that need a terminal session with its first process."""
     if not elevate._started(os.getsid(0)):
-        os.setsid()
+        try:
+            os.setsid()
+        except PermissionError:
+            raise unittest.SkipTest("the terminal session this runs in has lost its first process") from None
     return os.getsid(0)
 
 
