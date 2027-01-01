@@ -30,8 +30,18 @@ COUNTS = (2, 17, 65, 101, 257, 501, 1025, 1100, 2001, 2049, 4097, 5001, 16385, 1
 FILL = (b"a\0\0\0", b"a", b"\x3d\xd8\1\0", b"\1\0\0\0", b"\0\0\0\0", b"1,", b"[],", b"\\u0001", b"\xff\xff\xff\x7f", b'"a",')
 LARGEST = {"draw": 4 << 20, "messages": 1 << 20, "input": 24 << 16, "terminal": 9 << 20, "ask": 9 << 20}
 SIDES = (1, 2, 3, 10, 80, 199, 200, 201, 399, 400, 401, 1000, 1025, 2000, 5000, 16384, 16385, 99999)
-KINDS = ("draw", "messages", "input", "terminal", "keys", "seal", "launch", "ask")
+KINDS = ("draw", "messages", "input", "terminal", "keys", "seal", "launch", "ask", "audit", "throttle", "admin")
 u32 = struct.Struct("<I")
+REAPER = """import ctypes, os, sys
+ctypes.CDLL(None).prctl(36, 1)
+p = os.posix_spawn(sys.argv[1], ["kos-core", "admin", *sys.argv[2:]], {})
+for fd in sys.argv[2:5]:
+    os.close(int(fd))
+for _ in range(2):
+    code = os.waitstatus_to_exitcode(os.wait()[1])
+    if code:
+        break
+print(code)"""
 
 
 def chars(rng, n):
@@ -153,11 +163,33 @@ class Fuzz:
         kind = rng.choice(("hidden", "yesno", "fresh", "line", "enter", "live", "live"))
         return ["ask", "FD", kind], [(lambda s: u32.pack(len(s)) + s)(string(rng))]
 
+    def make_audit(self, rng):
+        texts = [string(rng, n=some(rng, 30, *edges)) for edges in ((240, 241, 1000), (16384, 16385), (240, 241, 1000))]
+        body = b"".join(texts)
+        tail = rng.choice((b"", b'{"t":1.5,"action":"a","target":"b","outcome":"c","p":"' + b"0" * 64 + b'","h":"' + b"1" * 64 + b'"}\n', b'"}', b"\n" * rng.choice((1, 5000)),
+                           b',"h":"' + b"1" * 64 + b'"}', b',"m":"' + b"1" * 64 + b'"}', b"x" * some(rng, 300, 4095, 4096, 4097)))
+        return ["audit", "DIR"], [struct.pack("<8sII32s", b"KOSAUDIT", 48 + len(body), rng.randrange(2), bytes(32)) + body, tail]
+
+    def make_throttle(self, rng):
+        return ["throttle", "DIR", rng.choice(("fail", "left", "left", "clear")), str(some(rng, 2000, 0, 999999999999))], \
+            [b'{"failures": %d, "last": %d.%d}' % (some(rng, 9, 999999999999, 10 ** 12), some(rng, 2 * 10 ** 9, 999999999999), rng.randrange(10 ** 7))]
+
+    def make_admin(self, rng):
+        def request():
+            what = rng.choice((1, 2, 2, 2, 2, 3, 3, 4))
+            body = b"" if what == 1 else b"l" * some(rng, 30, 1024, 1025, 2400, 60000) if what == 3 else u32.pack(rng.choice((0, 1, 2, os.getpid(), 1 << 31)))
+            if what == 2:
+                action = rng.choice((b"file.view", b"app.install", b"file.write", b"no.such", b"a" * some(rng, 9, 240, 241)))
+                body += u32.pack(len(action)) + action.decode().encode("utf-32-le") + string(rng, n=some(rng, 30, 16384, 16385)) + \
+                    u32.pack(5) + "hello".encode("utf-32-le")
+            return struct.pack("<II", what, 8 + len(body)) + body
+        return [], [request() for _ in range(rng.randrange(1, 9))]
+
     # ---- broken ones ----
     def blow(self, b, kind):
         """A count and as much as it says, or a request as large as one may be, or larger."""
         rng, b = self.rng, bytearray(b)
-        head = 0 if kind in ("keys", "launch", "seal") else 4 if kind == "ask" else 8
+        head = 0 if kind in ("keys", "launch", "seal", "audit", "throttle", "admin") else 4 if kind == "ask" else 8
         fill = rng.choice(FILL)
         if kind in LARGEST and rng.random() < (.6 if kind == "ask" else .12) and len(b) >= head:
             n = max(0, LARGEST[kind] + rng.choice((-24, -1, 0, 1, 24, 8192)) - (len(b) - head))
@@ -206,7 +238,11 @@ class Fuzz:
     @staticmethod
     def right_length(b, kind):
         """Otherwise the first check would end nearly all of them."""
-        if kind in ("seal", "launch"):
+        if kind == "throttle":
+            return b
+        if kind == "admin":
+            return b[:4] + u32.pack(len(b)) + b[8:] if len(b) >= 8 else b
+        if kind in ("seal", "launch", "audit"):
             return b[:8] + u32.pack(len(b)) + b[12:] if len(b) >= 12 else b
         head = 4 if kind == "ask" else 8
         return u32.pack(len(b) - head) + b[4:] if len(b) >= head else b
@@ -219,6 +255,17 @@ class Fuzz:
         if kind == "keys":
             return self.judge(kind, args, *self.run_keys(sent, how_often))
         whole = [self.broken(r, kind, sent) if rng.random() < how_often else r for r in sent]
+        if kind in ("audit", "throttle"):                                   # one of them is the file it finds
+            with tempfile.TemporaryDirectory() as d:
+                Path(d, "audit.log" if kind == "audit" else "auth-throttle.json").write_bytes(whole[-1])
+                p = self.start([d if a == "DIR" else a for a in args], [], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+                with contextlib.suppress(BrokenPipeError):
+                    p.stdin.write(whole[0] if kind == "audit" else b"")
+                with contextlib.suppress(BrokenPipeError):
+                    p.stdin.close()
+                return self.judge(kind, args, self.ended(p), whole)
+        if kind == "admin":
+            return self.judge(kind, args, *self.run_admin(whole))
         if kind == "ask":
             return self.judge(kind, args, *self.run_ask(args, whole))
         fds = []
@@ -273,6 +320,52 @@ class Fuzz:
             pass
         ours.close()
         return self.ended(p), sent
+
+    def run_admin(self, whole):
+        """Its work is done in a child nobody waits for, so a small program that gets such children looks how it ended."""
+        rng, sent = self.rng, []
+        with tempfile.TemporaryDirectory() as d:
+            listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            listener.bind(d + "/s")
+            listener.listen(8)
+            ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            keys = self.start(["keys"], [], stdin=theirs, stdout=theirs)
+            theirs.close()
+            for packet in (struct.pack("<III", 1, 13, 0) + b"p", struct.pack("<IIIIQIIII", 4, 136, 0, 0, 16, 1, 1, 0, 0) + bytes(96)):
+                ours.send(packet)
+                ours.recv(99)
+            ready_r, ready_w = os.pipe()
+            fds = [listener.fileno(), ours.fileno(), ready_w]
+            args = [*map(str, (*fds, os.getsid(0), 600, 600, 0)), d] + ([str(os.getpid()), "hello"] if rng.random() < .5 else [])
+            p = subprocess.Popen([sys.executable, "-I", "-S", "-c", REAPER, self.exe, *args], pass_fds=fds, cwd="/", stdout=subprocess.PIPE)
+            for fd in (ready_w, listener.detach(), ours.detach()):
+                os.close(fd)
+            os.read(ready_r, 1)
+            os.close(ready_r)
+            s, end = None, struct.pack("<II", 5, 8)
+            for packet in [*whole, end]:
+                try:
+                    if s is None or rng.random() < .3 or packet == end:
+                        if s:
+                            s.close()
+                        s = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+                        s.settimeout(5)
+                        s.connect(d + "/s")
+                    sent.append(packet)
+                    s.send(packet or b"x")
+                    s.recv(5000)
+                except OSError:                                             # too much for a socket, or it has ended
+                    s = s.close()
+            if s:
+                s.close()
+            try:
+                out = p.communicate(timeout=20)[0]
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.communicate()
+                return "it never ended", sent
+            self.ended(keys)
+            return int(out or b"1"), sent
 
     def run_ask(self, args, whole):
         rng = self.rng

@@ -44,7 +44,7 @@ The proof part is shown at real speed.)
 
 ## `core/native`: kos-core, the compiled part of the core
 
-`kos-core` is x86-64 assembly, about 4,400 lines with its comments and 1,400 lines of tables, with no C library, no dynamic linker and no heap.
+`kos-core` is x86-64 assembly, about 12,000 lines with its comments and 2,900 lines of tables, with no C library, no dynamic linker and no heap.
 Every app starts through it: Python writes the facts (paths, limits, the image's SHA-256) into a sealed memory file,
 and `kos-core` checks every byte of that file, hashes the app image again, applies the whole sandbox to itself in a
 fixed order and becomes the app. The facts have no way to ask for a weaker sandbox, and one failed step means nothing
@@ -61,6 +61,15 @@ which is all the rest of KOS needs. No request returns the password or the maste
 gives up every system call except reading, answering on its sockets, waiting, closing and private memory for scrypt.
 Every grant, admin session and administrator slot has its own hold on it; closing one wipes that copy, and the program
 ends with the last. `tests/test_corekeys.py` searches the memory of both programs for the password and the key.
+
+What an administrator may do without typing the password again is decided there as well. `kos-core admin`
+(`admin.s`, started by `kos/coreadmin.py`) is an admin session, or one app run as administrator. It has the only hold on
+that session's master key and is asked for every grant. It checks which process asks (user, terminal session, user
+namespace), looks the action up in its own table (`actions.s`, written by `mkactions.py` from the groups in
+`kos/elevate.py`), writes the line in the log, and only then says yes: no log, no grant. `kos-core audit` writes every
+other line of the authorization log, with the hash of the line before and the anchor, and `kos-core throttle` counts
+wrong passwords and works out the wait. `tests/test_coreadmin.py` compares all three with the Python versions: every
+action in every situation, damaged requests, and the log read back by the checker in `kos/auth.py`.
 
 And it reads what apps send. `kos-core messages` runs as one helper per app connection (`kos/corewire.py`). Before its
 first byte it enters strict seccomp, so whatever a hostile message did to it, it could only read, write and exit. It
