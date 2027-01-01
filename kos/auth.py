@@ -37,6 +37,7 @@ import os
 import stat
 import time
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -430,7 +431,8 @@ class Throttle:
 
     def delay(self) -> float:
         if self.base > 0 and coreadmin.native() and self.file.parent.is_dir():
-            return coreadmin.throttle(self.file.parent, "left", int(self.base * 1000)) / 1000
+            left = coreadmin.throttle(self.file.parent, "left", int(self.base * 1000))
+            return timedelta(milliseconds=left).total_seconds()
         failures, last = self._read()
         if failures < self.FREE_ATTEMPTS or self.base <= 0:
             return 0.0
