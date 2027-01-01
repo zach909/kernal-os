@@ -11,6 +11,9 @@
 #   kos-core tty INFD OUTFD full|plain [FD]       take the terminal, read it, give it back (tty.s)
 #   kos-core ask FD KIND                    one question or command line on a terminal, outside an app's screen (ask.s, live.s)
 #   kos-core terminal COLS ROWS [FD]         what to write on a terminal (terminal.s, chars.s, printable.s)
+#   kos-core admin LISTEN KEYS READY ...     an admin session: what it covers, its keys, its lines in the log (admin.s, actions.s)
+#   kos-core audit DIR                       add one decision to the authorization log (audit.s)
+#   kos-core throttle DIR fail|clear|left BASE   the wait after wrong passwords (throttle.s)
 #   kos-core sha256 FD                       print the SHA-256 of an open file (sha256.s; for tests)
 #
 # No C library, no dynamic linker, no heap: it talks to the kernel with `syscall` and nothing else,
@@ -136,8 +139,32 @@ _start:
     cmp     r12, 4
     je      cmd_ask
     jmp     usage
+1:  mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_admin]
+    call    same
+    jne     1f
+    mov     rdi, r13
+    mov     esi, r12d
+    cmp     r12, 10
+    je      cmd_admin
+    cmp     r12, 12
+    je      cmd_admin
+    jmp     usage
+1:  mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_throttle]
+    call    same
+    jne     1f
+    mov     rdi, r13
+    cmp     r12, 5
+    je      cmd_throttle
+    jmp     usage
 1:  cmp     r12, 3
     jne     usage
+    mov     rdi, qword ptr [r13 + 8]
+    lea     rsi, [rip + word_audit]
+    call    same
+    mov     rdi, qword ptr [r13 + 16]
+    je      cmd_audit
     mov     rdi, qword ptr [r13 + 8]
     lea     rsi, [rip + word_seal]
     call    same
@@ -255,5 +282,8 @@ parse_fd:
 .include "chars.s"
 .include "ask.s"
 .include "live.s"
+.include "audit.s"
+.include "throttle.s"
+.include "admin.s"
 
 .section .note.GNU-stack, "", @progbits             # the stack is never executable

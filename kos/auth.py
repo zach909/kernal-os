@@ -37,10 +37,11 @@ import os
 import stat
 import time
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import corekeys
+from . import coreadmin, corekeys
 from .corekeys import CheckError, Keys
 from .paths import Paths, atomic_write, hand_over
 
@@ -407,6 +408,9 @@ class Throttle:
     Stored on disk so that restarting the program does not reset the delay.
     The first three failures are free (typos happen); after that each failure
     doubles the wait, capped at five minutes.
+
+    ``kos-core throttle`` (store/core/native/throttle.s) keeps the count and works out the wait. The rest of
+    this class does the same where it is not built.
     """
 
     FREE_ATTEMPTS = 3
@@ -426,11 +430,14 @@ class Throttle:
             return 0, 0.0
 
     def delay(self) -> float:
+        if self.base > 0 and coreadmin.native() and self.file.parent.is_dir():
+            left = coreadmin.throttle(self.file.parent, "left", int(self.base * 1000))
+            return timedelta(milliseconds=left).total_seconds()
         failures, last = self._read()
         if failures < self.FREE_ATTEMPTS or self.base <= 0:
             return 0.0
-        d = min(self.base * 2 ** (failures - self.FREE_ATTEMPTS), self.MAX_DELAY)
-        return max(0.0, last + d - time.time())
+        d = min(self.base * 2 ** min(failures - self.FREE_ATTEMPTS, 20), self.MAX_DELAY)
+        return min(d, max(0.0, last + d - time.time()))     # a clock that was set back does not make it longer
 
     def wait(self, notify: Optional[Callable[[str], None]] = None) -> None:
         d = self.delay()
@@ -440,11 +447,18 @@ class Throttle:
             self._sleep(d)
 
     def fail(self) -> None:
-        failures, _ = self._read()
         self.file.parent.mkdir(parents=True, exist_ok=True)
+        if coreadmin.native():
+            coreadmin.throttle(self.file.parent, "fail")
+            return
+        failures, _ = self._read()
         atomic_write(self.file, json.dumps({"failures": failures + 1, "last": time.time()}).encode())
 
     def success(self) -> None:
+        if coreadmin.native():
+            if self.file.parent.is_dir():
+                coreadmin.throttle(self.file.parent, "clear")
+            return
         try:
             self.file.unlink()
         except FileNotFoundError:
@@ -569,7 +583,13 @@ class AuditLog:
 
     def record(self, action: str, target: str, outcome: str, key: Optional[bytes] = None) -> None:
         """Append one decision. Pass ``key`` (``grant.key(AUDIT_KEY_LABEL)``) when the
-        password was just verified, so the line is anchored to it."""
+        password was just verified, so the line is anchored to it. ``kos-core audit`` writes it
+        (store/core/native/audit.s); what is below does the same where that is not built."""
+        action, outcome, target = action[:coreadmin.MAX_NAME], outcome[:coreadmin.MAX_NAME], target[:coreadmin.MAX_TARGET]
+        if coreadmin.native():
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            coreadmin.audit_record(self.file.parent, action, target, outcome, key)
+            return
         facts = {"t": round(time.time(), 3), "action": action, "target": target, "outcome": outcome}
         with self._locked() as fd:
             prev = self._head(fd)

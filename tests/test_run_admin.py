@@ -32,7 +32,7 @@ from kos.protocol import ProtocolError, validate_app_message  # noqa: E402
 from kos.registry import Registry  # noqa: E402
 from kos.store import AppStore  # noqa: E402
 from kos.system import SystemBridge, bridge_for, open_background  # noqa: E402
-from test_elevate import leader_alive  # noqa: E402
+from test_elevate import living_leader  # noqa: E402
 import test_kos as tk  # noqa: E402
 from test_kos import PW, AdminEnv  # noqa: E402
 
@@ -61,9 +61,7 @@ def main():
 class RunEnv(AdminEnv):
     def setUp(self):
         super().setUp()
-        alive = leader_alive(os.getsid(0))
-        alive.start()
-        self.addCleanup(alive.stop)
+        living_leader()
         self.work = Path(self.tmp.name).joinpath("work")
         self.work.mkdir()
         AppStore(self.paths).install(self.kapp, self.authority(PW))
@@ -336,8 +334,7 @@ class TestFromTheAppLibrary(tk.DesktopSessionEnv):
         self.assertIsNotNone(self.outcome["switch"], self.output()[-1500:])
         inst = Registry(self.paths).get(self.outcome["switch"][1])
         self.addCleanup(lambda: os.kill(inst.broker_pid, signal.SIGTERM))
-        with leader_alive(os.getsid(0)):
-            self.assertTrue(elevate.app_run(self.paths, "hello", inst.admin_run))
+        self.assertTrue(elevate.app_run(self.paths, "hello", inst.admin_run))
         elevate.end(self.paths)
 
 

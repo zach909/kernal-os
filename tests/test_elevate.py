@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kos import elevate, system  # noqa: E402
+from kos import coreadmin, corecheck, elevate, system  # noqa: E402
 from kos.auth import ACTIONS, AuditLog, Authority, AuthorizationDenied, KdfParams, PasswordStore  # noqa: E402
 from kos.prompt import ScriptedPrompter  # noqa: E402
 from kos.corekeys import PythonKeys  # noqa: E402
@@ -55,20 +55,21 @@ class TestGroups(unittest.TestCase):
         self.assertLessEqual(Authority.OWNER_ONLY, elevate.PASSWORD)
 
 
-def leader_alive(sid):
+def living_leader():
     """The test runner may have outlived the shell that started it (nohup, some CI). A real admin session then ends
-    at once, as it should; the tests that are not about that pretend the leader is still there."""
-    real = elevate._started
-    return mock.patch.object(elevate, "_started", lambda pid: real(pid) or ("0" if pid == sid else ""))
+    at once, as it should; the tests that are not about that need a terminal session with its first process."""
+    if not elevate._started(os.getsid(0)):
+        try:
+            os.setsid()
+        except PermissionError:
+            raise unittest.SkipTest("the terminal session this runs in has lost its first process") from None
+    return os.getsid(0)
 
 
 class ElevatedEnv(Env):
     def setUp(self):
         super().setUp()
-        self.sid = os.getsid(0)
-        alive = leader_alive(self.sid)
-        alive.start()
-        self.addCleanup(alive.stop)
+        self.sid = living_leader()
 
     def tearDown(self):
         elevate.end(self.paths)
@@ -230,8 +231,8 @@ class TestHolderRefuses(ElevatedEnv):
     def raw(self, msg):
         s = elevate._connect(self.paths, self.sid)
         self.addCleanup(s.close)
-        s.send(msg if isinstance(msg, bytes) else json.dumps(msg).encode())
-        return s, json.loads(s.recv(65536))
+        s.send(msg if isinstance(msg, bytes) else coreadmin.pack_request(msg))
+        return s, coreadmin.unpack_reply("key" if isinstance(msg, bytes) else msg["op"], s.recv(65536))
 
     def test_the_holder_itself_enforces_the_groups(self):
         self.begin()
@@ -247,13 +248,14 @@ class TestHolderRefuses(ElevatedEnv):
         g = {"op": "grant", "action": "app.install", "target": "", "app": "", "yes": False}
         s, r = self.raw(g)
         self.assertTrue(r["ok"])
-        s.send(json.dumps(g).encode())
-        self.assertFalse(json.loads(s.recv(65536))["ok"])
+        self.assertEqual(elevate._ask(s, g), {"ok": False, "why": "one grant per connection"})
 
     def test_garbage_does_not_break_it(self):
         self.begin()
-        for bad in (b"\xff\xfe", b"[]", b"3", b"{}", b'{"op":[]}', b'{"op":"grant"}',
-                    b'{"op":"grant","action":["x"],"target":1,"app":null,"yes":1}', b"[" * 5000):
+        g = coreadmin.pack_request({"op": "grant", "action": "app.install", "target": "x", "app": "", "yes": False})
+        for bad in (b"\xff\xfe", b"[]", b"3", b"[" * 5000, b"[" * 70000, bytes(8), g[:-1], g + b"x", g[:4] + b"\xff" * 4 + g[8:],
+                    g[:8] + b"\2" + g[9:], g[:12] + b"\xff" * 4 + g[16:], coreadmin.HEAD.pack(6, 8), coreadmin.HEAD.pack(4, 8),
+                    coreadmin.HEAD.pack(1, 12) + bytes(4)):
             self.assertFalse(self.raw(bad)[1]["ok"], bad[:40])
         self.elevated().authorize("app.install", "x").close()
 
@@ -283,6 +285,28 @@ class TestHolderRefuses(ElevatedEnv):
         if got == "SKIP":
             self.skipTest("no user namespaces here")
         self.assertEqual(got, "OUT")
+
+
+class InPython:
+    """The same with the holder in Python, for where kos-core is not built."""
+
+    def setUp(self):
+        p = mock.patch.object(corecheck, "_native", lambda: False)
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
+
+class TestOwnerCommandsInPython(InPython, TestOwnerCommands):
+    pass
+
+
+class TestAppsAskingInPython(InPython, TestAppsAsking):
+    pass
+
+
+class TestHolderRefusesInPython(InPython, TestHolderRefuses):
+    pass
 
 
 class TestEnding(ElevatedEnv):
@@ -385,6 +409,7 @@ class TestAdminLogin(AdminEnv):
             AdminStore(self.paths).create(b"admin password 123", g.share_master(), KdfParams.fresh(n=2**10))
         for typed, want in (("admin password 123", True), (PW, False)):
             seen = {}
+            living_leader()
 
             def shell(console, as_root=False, started=None):
                 if started:
@@ -398,7 +423,6 @@ class TestAdminLogin(AdminEnv):
                 return 0
 
             with mock.patch.object(kinit, "TTYPrompter", lambda c: ScriptedPrompter([typed])), \
-                    leader_alive(os.getsid(0)), \
                     mock.patch.object(kinit, "AdminKeyboard", lambda paths: self.kb()), \
                     mock.patch.object(kinit, "start_shell", shell), \
                     mock.patch.object(kinit.time, "sleep", lambda s: None):

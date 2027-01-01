@@ -12,18 +12,35 @@
 .equ SYS_rt_sigaction, 13
 .equ SYS_ioctl, 16
 .equ SYS_pread64, 17
+.equ SYS_nanosleep, 35
 .equ SYS_sendto, 44
+.equ SYS_recvfrom, 45
 .equ SYS_recvmsg, 47
+.equ SYS_getsockopt, 55
+.equ SYS_fork, 57
 .equ SYS_execve, 59
 .equ SYS_exit, 60
 .equ SYS_restart_syscall, 219
 .equ SYS_exit_group, 231
+.equ SYS_clock_gettime, 228
+.equ SYS_openat, 257
+.equ SYS_newfstatat, 262
+.equ SYS_unlinkat, 263
+.equ SYS_renameat, 264
+.equ SYS_accept4, 288
+.equ SYS_getrandom, 318
 .equ SYS_fcntl, 72
+.equ SYS_flock, 73
+.equ SYS_fsync, 74
+.equ SYS_readlink, 89
+.equ SYS_fchown, 93
 .equ SYS_umask, 95
+.equ SYS_getuid, 102
 .equ SYS_geteuid, 107
 .equ SYS_setgroups, 116
 .equ SYS_setresuid, 117
 .equ SYS_setresgid, 119
+.equ SYS_getsid, 124
 .equ SYS_mlock, 149
 .equ SYS_prctl, 157
 .equ SYS_setrlimit, 160
@@ -32,25 +49,39 @@
 .equ SYS_landlock_add_rule, 445
 .equ SYS_landlock_restrict_self, 446
 
+.equ ENOENT, 2
 .equ EINTR, 4
 .equ EAGAIN, 11
 .equ EINVAL, 22
 .equ E2BIG, 7
 
 .equ POLLIN, 1
+.equ SIGHUP, 1
 .equ SIGINT, 2
 .equ SIGQUIT, 3
 .equ SIGPIPE, 13
 .equ SOL_SOCKET, 1
 .equ SCM_RIGHTS, 1
+.equ SO_PEERCRED, 17
 .equ MSG_CTRUNC, 8
 .equ MSG_TRUNC, 0x20
 .equ MSG_DONTWAIT, 0x40
 .equ MSG_NOSIGNAL, 0x4000
 
+.equ O_WRONLY, 1
 .equ O_RDWR, 2
+.equ O_CREAT, 0x40
+.equ O_EXCL, 0x80
+.equ O_APPEND, 0x400
 .equ O_NONBLOCK, 0x800
+.equ O_DIRECTORY, 0x10000
+.equ O_NOFOLLOW, 0x20000
 .equ O_CLOEXEC, 0x80000
+.equ AT_SYMLINK_NOFOLLOW, 0x100
+.equ LOCK_EX, 2
+.equ LOCK_NB, 4
+.equ CLOCK_MONOTONIC, 1
+.equ CLOCK_BOOTTIME, 7
 .equ O_PATH_CLOEXEC, 0x200000 | 0x80000
 .equ F_SETFD, 2
 .equ FD_CLOEXEC, 1
@@ -89,7 +120,13 @@
 .equ NOBODY, 65534
 
 .equ ST_MODE, 24                        # offset of st_mode in struct stat
+.equ ST_INO, 8
+.equ ST_NLINK, 16
+.equ ST_UID, 28
+.equ ST_GID, 32
+.equ ST_SIZE, 48
 .equ S_IFMT, 0xF000
+.equ S_IFREG, 0x8000
 .equ S_IFDIR, 0x4000
 
 # Landlock rights (include/uapi/linux/landlock.h)

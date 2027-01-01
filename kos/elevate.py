@@ -20,9 +20,11 @@ the OS does not ask for it again there. This is what ``sudo`` does, with three d
   the same target is not asked again; a ``CHANGE`` is asked every time; what is in ``APP_PASSWORD`` still
   needs the password. After ``MAX_REFUSALS`` refusals an app is answered no without asking you.
 
-* **The master key does not leave the holder.** A small process keeps it, in locked memory it does not let
-  other programs read. Commands ask that process for a grant and get only the derived keys that grant needs.
-  It decides the group itself, writes the audit line itself, and refuses what is not covered.
+* **The master key does not leave the holder.** A small process has the only hold on it. Commands ask that process
+  for a grant and get only the derived keys that grant needs. It decides the group itself, writes the audit line
+  itself, and refuses what is not covered. It is compiled code: ``kos-core admin`` (store/core/native/admin.s,
+  started by kos/coreadmin.py), with the groups below in its own table (actions.s, written by mkactions.py: run it
+  after changing a group). :class:`Holder` does the same in Python where ``kos-core`` is not built.
 
 One app as administrator
 ------------------------
@@ -57,7 +59,6 @@ from __future__ import annotations
 import base64
 import contextlib
 import hmac
-import json
 import os
 import re
 import select
@@ -68,11 +69,11 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import layers
+from . import coreadmin, layers
 from .auth import (ACTIONS, AUDIT_KEY_LABEL, AuditLog, AuthError, AuthorizationDenied, Grant, PasswordStore,
                    subkey)
 from .paths import Paths
-from .corekeys import Keys
+from .corekeys import Keys, NativeKeys
 from .secret import undumpable
 
 IDLE_S = 15 * 60
@@ -81,7 +82,7 @@ MAX_MINUTES = 8 * 60
 FINISH_S = 10 * 60          # after the end, a command already holding a grant may finish its work
 MAX_REFUSALS = 3
 MAX_CLIENTS = 32
-MAX_PACKET = 64 << 10
+MAX_PACKET = coreadmin.MAX_PACKET
 POLL_S = 2                  # how often the holder looks whether its terminal session is still there
 
 RUN = "run-"                # the socket of one app run as administrator: run-TOKEN.sock
@@ -202,7 +203,7 @@ def _started(pid: int) -> str:
 # ---- the holder ----------------------------------------------------------------------------------
 
 class Holder:
-    """The process that keeps the master key. One per terminal session."""
+    """The process that has the master key, in Python. One per terminal session. admin.s does the same: change both."""
 
     def __init__(self, paths: Paths, master: Keys, sid: int, seconds: int, *, via_admin: bool = False,
                  idle: int = IDLE_S, clock=_now, app: str = "", life: int = 0):
@@ -260,12 +261,15 @@ class Holder:
             self.master.wipe()
 
     # -- answering
-    def answer(self, sock: socket.socket, raw: bytes) -> dict:
+    def reply(self, sock: socket.socket, raw: bytes) -> bytes:
         try:
-            msg = json.loads(raw)
-            op = msg["op"]
-        except (ValueError, TypeError, KeyError):
-            return {"ok": False, "why": "malformed"}
+            msg = coreadmin.unpack_request(raw)
+        except ValueError:
+            return coreadmin.pack_reply("", {"ok": False, "why": "malformed"})
+        return coreadmin.pack_reply(msg["op"], self.answer(sock, msg))
+
+    def answer(self, sock: socket.socket, msg: dict) -> dict:
+        op, over = msg["op"], "the admin session is over"
         use, stop = self._peer_ok(sock)
         if op == "end" and stop:
             self.end("ended by the owner", at_once=True)
@@ -273,12 +277,9 @@ class Holder:
         if not use:
             return {"ok": False, "why": "not this terminal session"}
         if op == "key" and self.clients.get(sock) and self.master:
-            label = msg.get("label")
-            if isinstance(label, str) and label:
-                return {"ok": True, "key": subkey(self.master, label).hex()}
-            return {"ok": False, "why": "malformed"}
+            return {"ok": True, "key": subkey(self.master, msg["label"]).hex()}
         if self.check_end():
-            return {"ok": False, "why": self.ended}
+            return {"ok": False, "why": over}
         if op == "status":
             now = self.clock()
             return {"ok": True, "id": self.id, "verifier": subkey(self.master, "verifier").hex(),
@@ -298,9 +299,7 @@ class Holder:
         return {"ok": True}
 
     def _grant(self, sock: socket.socket, msg: dict) -> dict:
-        action, target, app, said_yes = (msg.get(k) for k in ("action", "target", "app", "yes"))
-        if not all(isinstance(v, str) for v in (action, target, app)) or type(said_yes) is not bool:
-            return {"ok": False, "why": "malformed"}
+        action, target, app, said_yes = (msg[k] for k in ("action", "target", "app", "yes"))
         if self.clients.get(sock):
             return {"ok": False, "why": "one grant per connection"}
         if self.app and app != self.app:
@@ -308,8 +307,11 @@ class Holder:
         kind = decide(action, bool(app), bool(self.app))
         if kind == NEEDS_PASSWORD or (kind == ASKED and not said_yes):
             return {"ok": False, "why": "not covered"}
-        self.audit.record(action, target, "granted-yes" if kind == ASKED else "granted-session",
-                          key=subkey(self.master, AUDIT_KEY_LABEL))       # logged first: no log, no grant
+        try:
+            self.audit.record(action, target, "granted-yes" if kind == ASKED else "granted-session",
+                              key=subkey(self.master, AUDIT_KEY_LABEL))       # logged first: no log, no grant
+        except OSError:
+            return {"ok": False, "why": "the log could not be written"}
         self.clients[sock] = (action, target)
         self.last = self.clock()
         return {"ok": True, "via_admin": self.via_admin}
@@ -333,7 +335,7 @@ class Holder:
                     try:
                         raw = s.recv(MAX_PACKET)
                         if raw:
-                            s.send(json.dumps(self.answer(s, raw)).encode())
+                            s.send(self.reply(s, raw))
                     except OSError:
                         raw = b""
                     if not raw:
@@ -356,7 +358,7 @@ def start(paths: Paths, master: Keys, sid: int, minutes: int = DEFAULT_MINUTES, 
 
 def start_for_app(paths: Paths, master: Keys, app: str, *, via_admin: bool = False) -> "AppRun":
     """Start the holder for one run of ``app`` as administrator. Until ``AppRun.follow`` it ends with this process."""
-    if not app:
+    if not app.isascii() or not app.isprintable() or not 0 < len(app) <= coreadmin.MAX_APP:
         raise ElevateError("no app to run as administrator")
     sid, token = os.getsid(0), os.urandom(8).hex()
     _launch(paths, master, sid, MAX_MINUTES, via_admin, f"{RUN}{token}.sock", app, os.getpid())
@@ -372,6 +374,12 @@ def _launch(paths: Paths, master: Keys, sid: int, minutes: int, via_admin: bool,
                 os.unlink(addr)
             listener.bind(addr)
         listener.listen(8)
+        if isinstance(master, NativeKeys):
+            if not coreadmin.start_session(listener, master.fileno(), paths.logs, sid, minutes * 60,
+                                           minutes * 60 if app else IDLE_S, via_admin, app, life):
+                raise ElevateError("the admin session could not start")
+            master.hand_over()
+            return
         ready_r, ready_w = os.pipe()
         pid = os.fork()
         if pid == 0:
@@ -456,9 +464,8 @@ class SessionGrant(Grant):
 
 def _ask(sock: socket.socket, msg: dict) -> dict:
     try:
-        sock.send(json.dumps(msg).encode())
-        reply = json.loads(sock.recv(MAX_PACKET))
-        return reply if isinstance(reply, dict) else {}
+        sock.send(coreadmin.pack_request(msg))
+        return coreadmin.unpack_reply(msg["op"], sock.recv(MAX_PACKET))
     except (OSError, ValueError):
         return {}
 

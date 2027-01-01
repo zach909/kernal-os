@@ -25,7 +25,9 @@ PLANTED = (("draw.s", "    cmp     edx, DRAW_MAX\n    ja      strict_exit\n", "d
            ("keys.s", "    cmp     rbp, 12 + PASSWORD_MAX\n    ja      keys_die\n", "keys"),
            ("keys.s", "    cmp     rbp, 8 + LABEL_MAX\n    ja      keys_die\n", "keys"),
            ("check.s", "    cmp     r12d, LABEL_MAX\n    ja      check_refused\n", "seal"),
-           ("ask.s", "    cmp     edx, TERM_REQUEST\n    ja      strict_exit\n", "ask"))
+           ("ask.s", "    cmp     edx, TERM_REQUEST\n    ja      strict_exit\n", "ask"),
+           ("audit.s", "    cmp     ecx, edx\n    ja      1f\n", "audit"),
+           ("admin.s", "    cmp     ecx, LABEL_MAX\n    ja      .Ladm_malformed\n", "admin"))
 
 
 @unittest.skipUnless(can_build(), "needs an x86-64 machine with make, as and ld")
@@ -69,8 +71,8 @@ class TestGuarded(unittest.TestCase):
             r = subprocess.run([sys.executable, "-W", "ignore", "-m", "unittest", f"tests.test_core{module}"], cwd=ROOT,
                                env={**os.environ, "KOS_GUARD": side}, capture_output=True, text=True, timeout=300)
             return f"{side} {module}: {r.stderr[-2000:]}" if r.returncode else ""
-        jobs = [(side, m) for m in ("devices", "secret", "keys", "tty", "term", "launch", "draw", "wire", "input", "check") for side in ("after", "before")
-                if side == "after" or m not in ("devices", "secret", "tty", "launch")]          # those take longest
+        jobs = [(side, m) for m in ("devices", "secret", "keys", "tty", "term", "launch", "draw", "wire", "input", "check", "admin") for side in ("after", "before")
+                if side == "after" or m not in ("devices", "secret", "tty", "launch", "admin")]          # those take longest
         with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as ex:
             self.assertEqual([failed for failed in ex.map(run, jobs) if failed], [])
 
