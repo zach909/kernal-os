@@ -249,7 +249,8 @@ class TestTheSession(Place):
         out = set()
         for p in Path("/proc").glob("[0-9]*"):
             with contextlib.suppress(OSError):
-                if p.joinpath("cmdline").read_bytes().startswith(b"kos-core\0admin\0") and p.joinpath("exe").resolve() == self.exe.resolve():
+                line = p.joinpath("cmdline").read_bytes()
+                if line.startswith(b"kos-core\0admin\0") and os.fsencode(self.paths.logs) in line:
                     out.add(int(p.name))
         return out
 
